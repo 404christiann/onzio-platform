@@ -11,6 +11,11 @@ import { fetchCinematicContactContent } from "@/lib/cinematic-contact-query";
 import { fetchCinematicShopContent, fetchCinematicShopPurchase } from "@/lib/cinematic-shop-query";
 import { fetchCinematicPartners } from "@/lib/cinematic-partners-query";
 import { starterCinematicPartnersContent } from "@/lib/cinematic-partners-content";
+import { cinematicHomepageStorageRecord, defaultCinematicHomepageContent, fetchCinematicHomepageContent } from "@/lib/cinematic-homepage-content";
+import { emptyTicketPageContent } from "@/lib/cinematic-ticket-pages-content";
+import { fetchTicketPage } from "@/lib/cinematic-ticket-pages-query";
+import { emptyTicketsContent, TICKET_ARTWORK_SLOTS } from "@/lib/tickets-content";
+import { fetchTicketsContent } from "@/lib/tickets-query";
 import { publicKit } from "@/lib/shop-editor/model";
 
 /** What staff type is what the public site links to, normalized once at save. */
@@ -54,21 +59,21 @@ describe("a saved bare email renders as a mailto: link on the public site", () =
   });
 });
 
+const ODD = "tel:+15551234567";
+const fakeClient = (rows: Record<string, unknown>) => {
+  const query = (table: string) => {
+    const result = { data: rows[table] ?? null, error: null };
+    const chain: Record<string, unknown> = {
+      select: () => chain, eq: () => chain, in: () => chain, is: () => chain, order: () => chain,
+      maybeSingle: async () => result, then: (resolve: (value: unknown) => unknown) => resolve(result),
+    };
+    return chain;
+  };
+  return { from: query } as never;
+};
+
 /** A stored link the current rule refuses (saved under an older rule) blanks that one button instead of failing the page. */
 describe("public pages load when a stored link no longer passes the rule", () => {
-  const ODD = "tel:+15551234567";
-  const fakeClient = (rows: Record<string, unknown>) => {
-    const query = (table: string) => {
-      const result = { data: rows[table] ?? null, error: null };
-      const chain: Record<string, unknown> = {
-        select: () => chain, eq: () => chain, in: () => chain, is: () => chain, order: () => chain,
-        maybeSingle: async () => result, then: (resolve: (value: unknown) => unknown) => resolve(result),
-      };
-      return chain;
-    };
-    return { from: query } as never;
-  };
-
   it("Contact: the Information button goes inactive", async () => {
     const content = { ...starterCinematicContactContent(), informationHref: ODD };
     const loaded = await fetchCinematicContactContent("club", fakeClient({ cinematic_contact_content: { content } }));
@@ -93,5 +98,39 @@ describe("public pages load when a stored link no longer passes the rule", () =>
     const content = { pages: { ...pages, opportunities: { ...pages.opportunities, ctaHref: ODD } } };
     const loaded = await fetchCinematicPartners("club", fakeClient({ cinematic_partners_content: { content }, cinematic_partners: [] }));
     expect(loaded?.content.pages.opportunities.ctaHref).toBe("");
+  });
+});
+
+/** A value the old rules allowed and the new one refuses: these JSON rows are not re-checked by the migration. */
+describe("public pages load when a legacy link no longer passes the rule", () => {
+  const LEGACY = "https://club.com/a|b";
+
+  it("Homepage: a legacy form destination goes blank and the homepage still loads", async () => {
+    const row = cinematicHomepageStorageRecord(defaultCinematicHomepageContent());
+    const content = { ...row.content, navigation: { ...row.content.navigation, destinations: { tryouts: LEGACY, mediaCredentials: LEGACY, nationalAnthem: "https://forms.gle/abc" } } };
+    const loaded = await fetchCinematicHomepageContent("club", fakeClient({ homepage_revamp_content: { ...row, content } }));
+    expect(loaded.navigation.destinations).toEqual({ tryouts: "", mediaCredentials: "", nationalAnthem: "https://forms.gle/abc" });
+  });
+
+  it("Season Membership: a legacy button link goes blank", async () => {
+    const stored = emptyTicketPageContent("season-membership");
+    const content = { ...stored, button: { ...stored.button, href: LEGACY } };
+    const view = await fetchTicketPage("club", "season-membership", fakeClient({ cinematic_ticket_pages: { content }, cinematic_ticket_page_images: [] }));
+    expect(view.button.href).toBe("");
+  });
+
+  it("Know Before You Go: a legacy live-stream link and donor link go blank", async () => {
+    const stored = emptyTicketPageContent("know-before-you-go");
+    const content = { ...stored, match: { ...stored.match, watchHref: LEGACY }, donor: { ...stored.donor, buttonHref: LEGACY } };
+    const view = await fetchTicketPage("club", "know-before-you-go", fakeClient({ cinematic_ticket_pages: { content }, cinematic_ticket_page_images: [] }));
+    expect([view.match.watchHref, view.donor.buttonHref]).toEqual(["", ""]);
+  });
+
+  it("Tickets: a legacy purchase link goes blank and Buy Tickets goes inactive", async () => {
+    const content = { ...emptyTicketsContent(), purchaseUrl: LEGACY };
+    const row = { content, ...Object.fromEntries(TICKET_ARTWORK_SLOTS.map(slot => [`${slot}_media_asset_id`, null])) };
+    const loaded = await fetchTicketsContent("club", fakeClient({ cinematic_tickets_content: row }));
+    expect(loaded.purchaseUrl).toBe("");
+    expect(loaded.title).toBe(content.title);
   });
 });

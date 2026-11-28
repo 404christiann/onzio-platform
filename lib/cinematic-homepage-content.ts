@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { SITE_PAGE_LINK, linkDestinationSchema } from "@/lib/link-destination";
+import { SITE_PAGE_LINK, linkDestinationSchema, renderableLink } from "@/lib/link-destination";
 import type { supabase } from "@/lib/supabase";
 
 
@@ -202,8 +202,12 @@ export async function fetchCinematicHomepageContent(clubId: string, client?: typ
     const asset = typeof id === "string" ? byId.get(id) : null;
     return { assetId: typeof id === "string" ? id : null, url: asset && asset.storage_bucket === "onzio-media" && process.env.NEXT_PUBLIC_SUPABASE_URL ? `${process.env.NEXT_PUBLIC_SUPABASE_URL}/storage/v1/object/public/onzio-media/${asset.storage_path.split("/").map(encodeURIComponent).join("/")}` : null, width: asset?.width ?? null, height: asset?.height ?? null, alt };
   };
+  // A form link saved under an older rule goes blank (the page shows its placeholder) instead of failing the homepage.
+  const destinations = stored.navigation?.destinations;
   return cinematicHomepageContentSchema.parse({
-    ...stored, raffle: { ...resolve("raffle", stored.raffle.alt), ...hiddenFlag(stored.raffle) }, ticket: { ...resolve("ticket", stored.ticket.alt), visible: stored.ticket.visible },
+    ...stored,
+    ...(destinations ? { navigation: { ...stored.navigation, destinations: { ...destinations, tryouts: renderableLink(destinations.tryouts), mediaCredentials: renderableLink(destinations.mediaCredentials), nationalAnthem: renderableLink(destinations.nationalAnthem) } } } : {}),
+    raffle: { ...resolve("raffle", stored.raffle.alt), ...hiddenFlag(stored.raffle) }, ticket: { ...resolve("ticket", stored.ticket.alt), visible: stored.ticket.visible },
     footerLogo: resolve("footerLogo", stored.footerLogo?.alt ?? ""),
     championship: { ...stored.championship, trophy: resolve("trophy", stored.championship.trophy.alt) },
     presentation: {
