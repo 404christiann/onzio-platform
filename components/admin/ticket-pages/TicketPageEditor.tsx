@@ -21,7 +21,7 @@ import type { PublicPageKey } from "@/lib/public-page-visibility";
 import { fetchCinematicHomepageContent, type CinematicHomepageContent } from "@/lib/cinematic-homepage-content";
 import { loadVisitorPageEditor, saveVisitorPageEditor } from "@/lib/visitor-page-editor";
 import {
-  emptyTicketPageContent, ticketPageView, ticketPageDraftFingerprint, ticketPageSaveSchema, ticketPageSchemas,
+  emptyTicketPageContent, loadedTicketPageDraft, ticketPageView, ticketPageDraftFingerprint, ticketPageDraftSchemas, ticketPageSaveSchema,
   type TicketPageContent, type TicketPageKey, type TicketPageSaveRequest, type TicketPageSnapshot, type TicketPageView,
 } from "@/lib/cinematic-ticket-pages-content";
 import { setTicketPageImage, unusedTicketPageUploads } from "@/lib/cinematic-ticket-pages-editor";
@@ -74,7 +74,7 @@ export default function TicketPageEditor<K extends TicketPageKey>({ spec, title,
   const crumbs = [{ label: "Website", href: "/admin/website-pages" as const }, { label: "Tickets and stadium" }];
   const saveSchema = ticketPageSaveSchema(pageKey);
   const recoverySchema = z.object({
-    content: ticketPageSchemas[pageKey], revision: z.string().regex(/^[0-9]+$/), designRevision: z.string(),
+    content: ticketPageDraftSchemas[pageKey], revision: z.string().regex(/^[0-9]+$/), designRevision: z.string(),
     pending: saveSchema.nullable(), uploads: z.array(z.uuid()), media: mediaSchema,
   }).strict();
   const [snapshot, setSnapshot] = useState<TicketPageSnapshot<K> | null>(null), [draft, setDraft] = useState<TicketPageContent<K> | null>(null);
@@ -179,7 +179,7 @@ export default function TicketPageEditor<K extends TicketPageKey>({ spec, title,
     setBusy(true);
     try {
       const loaded = await loadVisitorPageEditor<TicketPageContent<K>>(pageKey);
-      ticketPageSchemas[pageKey].parse(loaded.content ?? emptyTicketPageContent(pageKey));
+      const content = loadedTicketPageDraft(pageKey, loaded.content);
       if (generation !== epoch.current) return;
       if (keepDraft) {
         // Latest revision becomes the base, the edits stay, and images added in this session stay available.
@@ -188,7 +188,7 @@ export default function TicketPageEditor<K extends TicketPageKey>({ spec, title,
         setMessage("Latest saved version loaded. Your edits were kept. Replace any images removed in the newer version before saving.");
         setSnapshot(loaded);
       } else {
-        setSnapshot(loaded); setDraft(loaded.content ?? emptyTicketPageContent(pageKey)); setMedia(loaded.media); setUploads([]); setMessage(""); clearRecovery();
+        setSnapshot(loaded); setDraft(content); setMedia(loaded.media); setUploads([]); setMessage(""); clearRecovery();
       }
       setConflict(false); setFailed(false); setSaveFailed(false); setValidation("");
     } catch (error) { if (generation === epoch.current) { setFailed(true); setMessage(error instanceof Error ? error.message : `Unable to reload ${title}.`); } }

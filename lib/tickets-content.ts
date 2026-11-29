@@ -26,6 +26,8 @@ export const ticketsContentSchema = z.object({
 }).strict();
 export const ticketsDraftSchema = ticketsContentSchema.extend({ purchaseUrl: z.string().max(2000) });
 export function ticketsDraftFingerprint(content: TicketsContent): string { return JSON.stringify(ticketsDraftSchema.parse(content)); }
+/** A loaded page as an editor draft: a purchase link the current rule refuses stays as saved, for its field to flag. */
+export function loadedTicketsDraft(content: TicketsContent | null): TicketsContent { return ticketsDraftSchema.parse(content ?? emptyTicketsContent()); }
 export type TicketsContent = z.infer<typeof ticketsContentSchema>;
 export type TicketsArtwork = {
     assetId: string | null;
