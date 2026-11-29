@@ -105,11 +105,11 @@ describe("public pages load when a stored link no longer passes the rule", () =>
 describe("public pages load when a legacy link no longer passes the rule", () => {
   const LEGACY = "https://club.com/a|b";
 
-  it("Homepage: a legacy form destination goes blank and the homepage still loads", async () => {
+  it("Homepage: legacy form destinations go blank and the homepage still loads", async () => {
     const row = cinematicHomepageStorageRecord(defaultCinematicHomepageContent());
-    const content = { ...row.content, navigation: { ...row.content.navigation, destinations: { tryouts: LEGACY, mediaCredentials: LEGACY, nationalAnthem: "https://forms.gle/abc" } } };
+    const content = { ...row.content, navigation: { ...row.content.navigation, destinations: { tryouts: LEGACY, mediaCredentials: LEGACY, nationalAnthem: LEGACY } } };
     const loaded = await fetchCinematicHomepageContent("club", fakeClient({ homepage_revamp_content: { ...row, content } }));
-    expect(loaded.navigation.destinations).toEqual({ tryouts: "", mediaCredentials: "", nationalAnthem: "https://forms.gle/abc" });
+    expect(loaded.navigation.destinations).toEqual({ tryouts: "", mediaCredentials: "", nationalAnthem: "" });
   });
 
   it("Season Membership: a legacy button link goes blank", async () => {

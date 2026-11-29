@@ -14,7 +14,7 @@ import {
 import { createClient } from "@/lib/admin-client";
 import { loadTicketsEditor, saveTicketsEditor } from "@/lib/tickets-editor";
 import {
-  emptyTicketsContent, hydrateTicketsContent, ticketsContentSchema, ticketsDraftFingerprint, ticketsDraftSchema, ticketsSaveSchema,
+  emptyTicketsContent, hydrateTicketsContent, loadedTicketsDraft, ticketsDraftFingerprint, ticketsDraftSchema, ticketsSaveSchema,
   type TicketArtworkSlot, type TicketVisibilityKey, type TicketsContent, type TicketsSaveRequest, type TicketsSnapshot,
 } from "@/lib/tickets-content";
 import CinematicShell from "@/components/cinematic/CinematicShell";
@@ -151,7 +151,7 @@ export default function TicketsEditor() {
     setBusy(true);
     try {
       const loaded = await loadTicketsEditor();
-      ticketsContentSchema.parse(loaded.content ?? emptyTicketsContent());
+      const content = loadedTicketsDraft(loaded.content);
       if (generation !== epoch.current) return;
       if (keepDraft) {
         // Latest revision becomes the base, the edits stay, and images added in this session stay available.
@@ -160,7 +160,7 @@ export default function TicketsEditor() {
         setMessage("Latest saved version loaded. Your edits were kept. Replace any images removed in the newer version before saving.");
         setSnapshot(loaded);
       } else {
-        setSnapshot(loaded); setDraft(loaded.content ?? emptyTicketsContent()); setMedia(loaded.media); setRetired([]); setMessage(""); clearRecovery();
+        setSnapshot(loaded); setDraft(content); setMedia(loaded.media); setRetired([]); setMessage(""); clearRecovery();
       }
       setConflict(false); setFailed(false); setSaveFailed(false); setValidation("");
     } catch (error) { if (generation === epoch.current) { setFailed(true); setMessage(error instanceof Error ? error.message : `Unable to reload ${PAGE}.`); } }
