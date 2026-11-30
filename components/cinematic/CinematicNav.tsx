@@ -216,7 +216,7 @@ export default function CinematicNav({ editing = false }: { editing?: boolean })
 
   return <>
     <header {...navigationPiece} className="club-header" ref={header} data-navigation-editing={editing || undefined} data-keyboard-input={keyboardInput || undefined}>
-      <Link className="crest-link" href="/" aria-label={`${club.name} home`}>{clubLogoUrl && <NativeImage src={clubLogoUrl} alt={`${club.name} crest`} />}</Link>
+      <Link className="crest-link" href="/" aria-label={`${club.name} home`}>{clubLogoUrl && <NativeImage src={clubLogoUrl} alt={`${club.name} crest`} width={72} height={72} />}</Link>
       <nav ref={desktopNav} className="desktop-nav" aria-label="Main navigation">
         {items.map(item => item.children?.length ? <div key={item.id} className={`nav-group${open === item.id ? " open" : ""}`} data-group={item.id}>
           <button type="button" className={`nav-item${currentGroup === item.id ? " active" : ""}`} data-nav-id={item.id} aria-expanded={open === item.id} aria-controls={`${prefix}-${item.id}`} onClick={event => {
@@ -233,7 +233,7 @@ export default function CinematicNav({ editing = false }: { editing?: boolean })
         </div> : <Link key={item.id} data-nav-id={item.id} className={`nav-item${isCurrent(item.href) ? " active" : ""}`} href={item.href ?? "/"} aria-current={isCurrent(item.href) ? "page" : undefined}>{label(item.id, item.label)}</Link>)}
         <span ref={indicator} className="nav-indicator" aria-hidden="true" />
       </nav>
-      {shownPartner?.url && <div className="header-partner" data-transparent-mark={foothillPartner || undefined}><NativeImage src={foothillPartner ? "/images/cinematic/foothill-going-good-places.png" : shownPartner.url} alt={shownPartner.alt} hideOnError /></div>}
+      {shownPartner?.url && <div className="header-partner" data-transparent-mark={foothillPartner || undefined}><NativeImage src={foothillPartner ? "/images/cinematic/foothill-going-good-places.png" : shownPartner.url} alt={shownPartner.alt} width={foothillPartner ? 1951 : shownPartner.width ?? undefined} height={foothillPartner ? 313 : shownPartner.height ?? undefined} hideOnError /></div>}
       <button ref={menuButton} type="button" className="menu-toggle" aria-label="Open navigation" aria-expanded={mobileOpen} aria-controls={`${prefix}-drawer`} onClick={openPhone}><span className="menu-word">Menu</span><NavIcon name="menu" /></button>
     </header>
     <dialog ref={drawer} id={`${prefix}-drawer`} className="mobile-drawer" aria-label={`${club.name} navigation`} data-keyboard-input={keyboardInput || undefined} onCancel={event => { event.preventDefault(); closePhone(true); }} onClose={() => {

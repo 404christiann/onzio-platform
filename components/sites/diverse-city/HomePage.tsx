@@ -1,12 +1,15 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
+import { preload } from "react-dom";
 import nextDynamic from "next/dynamic";
+import { DIVERSE_CITY_HERO_VIDEO } from "@/lib/bunny-video";
 import { useClubContext } from "@/components/ClubContextProvider";
 import { useHomepagePreview } from "@/lib/homepage-editor/preview-context";
 import type { DBHomepageHeroContent } from "@/lib/db-types";
 import type { HomepageStoryContent } from "@/lib/homepage-story-content";
 import {
+  ACADEMY_HERO_FRAME,
   AcademyHeroLoadingSkeleton,
   AcademyShopLoadingSkeleton,
   AcademyMatchLoadingSkeleton,
@@ -16,14 +19,15 @@ import {
 
 function Loading({ section }: { section: "hero" | "shop" | "match" | "story" | "other" }) {
   const club = useClubContext();
-  if (section === "hero") return <AcademyHeroLoadingSkeleton clubName={club.name} />;
+  if (section === "hero") return <div className={ACADEMY_HERO_FRAME}><AcademyHeroLoadingSkeleton clubName={club.name} /></div>;
   if (section === "shop") return <AcademyShopLoadingSkeleton />;
   if (section === "match") return <AcademyMatchLoadingSkeleton />;
   if (section === "story") return <AcademyStoryLoadingSkeleton />;
   return <AcademySectionLoadingSkeleton />;
 }
 
-const Hero = nextDynamic(() => import("./Hero"), { ssr: false, loading: () => <Loading section="hero" /> });
+// Server-rendered so the poster and the hero's frame are in the first HTML (LCP and no layout shift).
+const Hero = nextDynamic(() => import("./Hero"), { loading: () => <Loading section="hero" /> });
 const HomeShop = nextDynamic(() => import("@/components/AcademyHomeShopFeature"), { ssr: false, loading: () => <Loading section="shop" /> });
 const NextMatch = nextDynamic(() => import("@/components/AcademyNextMatch"), { ssr: false, loading: () => <Loading section="match" /> });
 const Story = nextDynamic(() => import("@/components/DevelopingNextGeneration"), { ssr: false, loading: () => <Loading section="story" /> });
@@ -38,6 +42,8 @@ export default function DiverseCityHomePage({ initialHeroContent, initialStoryCo
   initialStoryContent?: HomepageStoryContent | null;
   championsBadge: ReactNode;
 }) {
+  // The hero poster is the page's LCP; hint it in <head> ahead of the body that holds it.
+  preload(DIVERSE_CITY_HERO_VIDEO.posterSrc, { as: "image", fetchPriority: "high" });
   const preview = useHomepagePreview();
   const [academyHeroReady, setAcademyHeroReady] = useState(false);
   const covered = preview === null && !academyHeroReady;

@@ -9,7 +9,7 @@ import { useHomepagePiece, useHomepagePreview } from "@/lib/homepage-editor/prev
 import { EMPTY_HOMEPAGE_HERO_CONTENT } from "@/lib/homepage-content";
 import { fetchHomepageHeroContent } from "@/lib/queries";
 import type { DBHomepageHeroContent } from "@/lib/db-types";
-import { AcademyHeroLoadingSkeleton } from "./LoadingSkeleton";
+import { ACADEMY_HERO_FRAME, AcademyHeroLoadingSkeleton } from "./LoadingSkeleton";
 import { loadAcademyHeroContent } from "./hero-content-load";
 import { academyHref } from "./routes";
 import { SITE_PAGE_LINK, renderableLink } from "@/lib/link-destination";
@@ -62,7 +62,7 @@ export default function Hero({
   }, [club.id, hasServerContent, editing]);
 
   if (!editing && heroLoading) {
-    return <AcademyHeroLoadingSkeleton clubName={club.name} />;
+    return <div className={ACADEMY_HERO_FRAME}><AcademyHeroLoadingSkeleton clubName={club.name} /></div>;
   }
 
   const headlineOne = heroContent.headline_line_one.trim() || club.name;
@@ -77,7 +77,7 @@ export default function Hero({
   // renders in the sky accent, primary CTA is the sharp-cornered red
   // button with the darken-on-hover state. Content stays admin-editable.
   return (
-    <section className="relative h-[100svh] min-h-[600px] max-h-[720px] overflow-hidden bg-[#1E3653] text-white md:h-[82svh] md:max-h-[760px]">
+    <section className={`relative ${ACADEMY_HERO_FRAME} overflow-hidden bg-[#1E3653] text-white`}>
       <div className="absolute inset-0">
         <ResilientBunnyVideo
           guid={DIVERSE_CITY_HERO_VIDEO.guid}
@@ -85,6 +85,7 @@ export default function Hero({
           alt={`${club.name} hero video`}
           className="h-full w-full object-cover"
           showPosterUntilPlaying
+          priority
           onVisualReady={() => {
             setAcademyMediaReady(true);
             onAcademyMediaReady?.();
