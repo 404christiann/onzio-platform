@@ -3,11 +3,9 @@ import ShopPage from "@/app/(public)/shop/page";
 import { getClubContextBySlug } from "@/lib/club-context";
 import { siteShopPageFor } from "@/lib/site-public-pages/shop";
 
-export const dynamic = "force-dynamic";
-
 /**
- * The public Shop exists only while the club's operator-only store switch is on. A club's site package may
- * server-render it; every other club renders the shared client page.
+ * The public Shop exists only while the club's operator-only store switch is on (read from the cached, club-tagged
+ * context). A club's site package may server-render it; every other club renders the shared client page.
  */
 export default async function TenantShopPage({
   params,

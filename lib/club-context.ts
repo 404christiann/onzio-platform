@@ -1,5 +1,6 @@
 import { cache } from "react";
 import { failContract } from "@/lib/contract-error";
+import { cachedPublicClubRead } from "@/lib/public-club-cache";
 import { normalizeHostname } from "@/lib/tenant";
 import {
   isActiveTemplateKey,
@@ -202,11 +203,9 @@ export function resolveActivePresentationTemplateKey(configuration: unknown): Ac
   failContract("UNKNOWN_TENANT");
 }
 
-const resolveClubContextBySlug = cache(
-  async (slug: string, userId: string | null): Promise<ClubContext> => {
-    if (!/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(slug)) {
-      failContract("UNKNOWN_TENANT");
-    }
+const SLUG_PATTERN = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+
+async function loadClubContextBySlug(slug: string, userId: string | null): Promise<ClubContext> {
     const { createClient, createPublicClient } = await import("@/lib/supabase-server");
     const supabase = userId ? await createClient() : createPublicClient();
     const onzio = supabase.schema("onzio");
@@ -263,6 +262,25 @@ const resolveClubContextBySlug = cache(
       presentationTemplateKey,
       storeEnabled: club.store_enabled,
     };
+}
+
+// Signed-in (membership) resolution stays on the cookie client and is never cached. Public
+// resolution (no user) finds the club id with a small uncached read, then serves the full context
+// from the club-tagged Data Cache so revalidateClub() refreshes it.
+const resolveClubContextBySlug = cache(
+  async (slug: string, userId: string | null): Promise<ClubContext> => {
+    if (!SLUG_PATTERN.test(slug)) failContract("UNKNOWN_TENANT");
+    if (userId) return loadClubContextBySlug(slug, userId);
+
+    const { createPublicClient } = await import("@/lib/supabase-server");
+    const { data, error } = await createPublicClient()
+      .schema("onzio")
+      .from("clubs")
+      .select("id")
+      .eq("slug", slug)
+      .maybeSingle();
+    if (error || !data) failContract("UNKNOWN_TENANT");
+    return cachedPublicClubRead(data.id, ["club-context", slug], () => loadClubContextBySlug(slug, null));
   },
 );
 

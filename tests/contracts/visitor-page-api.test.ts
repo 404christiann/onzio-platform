@@ -3,7 +3,8 @@ import { beforeEach, expect, it, vi } from "vitest";
 import { emptyChickFilAContent } from "@/lib/chick-fil-a-content";
 import { emptyStadiumContent } from "@/lib/stadium-content";
 import { emptyRobinsonContent } from "@/lib/cinematic-robinson-content";
-const mocks = vi.hoisted(() => ({ fresh: vi.fn(), context: vi.fn(), mutate: vi.fn(), access: vi.fn(), rpc: vi.fn(), retire: vi.fn() }));
+const mocks = vi.hoisted(() => ({ fresh: vi.fn(), context: vi.fn(), mutate: vi.fn(), access: vi.fn(), rpc: vi.fn(), retire: vi.fn(), revalidate: vi.fn() }));
+vi.mock("@/lib/revalidate-club", () => ({ revalidateClub: mocks.revalidate }));
 vi.mock("@/lib/auth-session", () => ({ requireFreshClubSession: mocks.fresh }));
 vi.mock("@/lib/authorization", () => ({ authorizeMutation: mocks.mutate, authorizeAdminAccess: mocks.access }));
 vi.mock("@/lib/club-context", () => ({ getClubContext: mocks.context }));
@@ -28,6 +29,18 @@ it.each(["stadium", "chick-fil-a"])("uses the verified tenant and user-scoped sa
   expect(mocks.rpc.mock.calls[0][0]).toBe(page === "stadium" ? "save_stadium_editor" : "save_chick_fil_a_editor");
   expect(mocks.rpc.mock.calls[0][1].p_club_id).toBe("verified-tenant");
   expect(mocks.mutate).toHaveBeenCalledWith(expect.objectContaining({ userId: "actor", feature: "homepage" }));
+});
+it("revalidates the club's public pages after a committed save only", async () => {
+  expect((await handleVisitorPageRequest(request(emptyStadiumContent()), "stadium", true)).status).toBe(200);
+  expect(mocks.revalidate).toHaveBeenCalledTimes(1);
+  expect(mocks.revalidate).toHaveBeenCalledWith("verified-tenant");
+});
+it("does not revalidate on a failed save or on a plain load", async () => {
+  mocks.rpc.mockResolvedValue({ data: null, error: { message: "VISITOR_PAGE_CHANGED" } });
+  expect((await handleVisitorPageRequest(request(emptyStadiumContent()), "stadium", true)).status).toBe(409);
+  mocks.rpc.mockResolvedValue({ data: { revision: "1", media: [] }, error: null });
+  await handleVisitorPageRequest(new Request("http://rose-city.localhost/api/admin/visitor-pages/stadium"), "stadium", false);
+  expect(mocks.revalidate).not.toHaveBeenCalled();
 });
 it("rejects a cross-origin mutation before reading auth or writing", async () => {
   expect((await handleVisitorPageRequest(request(emptyStadiumContent(), { origin: "https://other.test" }), "stadium", true)).status).toBe(403);

@@ -8,6 +8,7 @@ import { cinematicHomepageSaveRequestSchema, homepageSaveRequestSchema } from "@
 import { hydrateHomepageSnapshot } from "@/lib/homepage-editor/server";
 import { retirePublishedMedia } from "@/lib/media-processing";
 import { createClient } from "@/lib/supabase-server";
+import { revalidateClub } from "@/lib/revalidate-club";
 
 export const dynamic = "force-dynamic";
 
@@ -93,6 +94,7 @@ async function handle(request: Request, mutation: boolean) {
     if (result.error) return databaseFailure(result.error);
     if (!result.data) return failure("DATABASE_OPERATION_FAILED", 500);
     if (mutation) {
+      revalidateClub(club.id);
       const data = result.data as { retiredMediaAssetIds?: unknown };
       const retired = Array.isArray(data.retiredMediaAssetIds) ? data.retiredMediaAssetIds : [];
       delete data.retiredMediaAssetIds;

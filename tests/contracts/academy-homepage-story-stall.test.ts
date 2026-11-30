@@ -35,6 +35,9 @@ describe("academy homepage response", () => {
     const modules: Record<string, unknown> = {
       "@/components/HomePageClient": { default: () => null },
       "@/lib/club-context": { getClubContextBySlug: getClub },
+      "@/lib/public-club-cache": {
+        cachedPublicClubRead: (_clubId: string, _key: unknown, load: () => unknown) => load(),
+      },
       "@/lib/queries": {
         fetchHomepageHeroContent: fetchHero,
         fetchHomepageStorySection: fetchStory,

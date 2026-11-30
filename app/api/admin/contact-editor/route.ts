@@ -8,6 +8,7 @@ import { contactEditorSaveSchema, type ContactEditorSnapshot } from "@/lib/conta
 import { retirePublishedMedia } from "@/lib/media-processing";
 import { fetchContactContent } from "@/lib/queries";
 import { createClient } from "@/lib/supabase-server";
+import { revalidateClub } from "@/lib/revalidate-club";
 
 export const dynamic = "force-dynamic";
 
@@ -89,6 +90,7 @@ async function handle(request: Request, mutation: boolean) {
     const data = response.data as ContactEditorSnapshot;
     const committed = mutation ? data : data.operation?.status === "committed" ? data.operation.receipt : null;
     if (committed) {
+      revalidateClub(club.id);
       const retired = committed.retiredMediaAssetIds ?? [];
       delete committed.retiredMediaAssetIds;
       await Promise.all(retired.map((assetId) => retirePublishedMedia({ clubId: club.id, actorId: userId, assetId })

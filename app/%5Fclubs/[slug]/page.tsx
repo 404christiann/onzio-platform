@@ -3,6 +3,7 @@ import { getClubContextBySlug } from "@/lib/club-context";
 import { siteHomePageFor } from "@/lib/site-public-pages/home";
 import { fetchHomepageHeroContent } from "@/lib/queries";
 import { createPublicClient } from "@/lib/supabase-server";
+import { cachedPublicClubRead } from "@/lib/public-club-cache";
 
 // Resolves the homepage hero server-side (same pattern as
 // app/%5Fclubs/[slug]/club/about/page.tsx) so the first paint already shows
@@ -18,7 +19,7 @@ export default async function TenantHomePage({
 }) {
   const club = await getClubContextBySlug((await params).slug);
   const onzio = createPublicClient().schema("onzio");
-  const heroContent = await fetchHomepageHeroContent(club.id, onzio).catch(
+  const heroContent = await cachedPublicClubRead(club.id, ["homepage-hero"], () => fetchHomepageHeroContent(club.id, onzio)).catch(
     (error: unknown) => {
       console.error("TenantHomePage hero:", error);
       return null;

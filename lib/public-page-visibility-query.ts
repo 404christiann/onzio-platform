@@ -1,5 +1,6 @@
 import { cache } from "react";
 import { readPageVisibility } from "@/lib/page-visibility-read";
+import { cachedPublicClubRead } from "@/lib/public-club-cache";
 import type { PublicPageVisibility } from "@/lib/public-page-visibility";
 import { createPublicClient } from "@/lib/supabase-server";
 
@@ -11,6 +12,8 @@ import { createPublicClient } from "@/lib/supabase-server";
 // It uses the anon public client (no cookies), so public pages never touch request cookies:
 // every reader gets what anon may read. Admin uses lib/admin-page-visibility-query.ts instead.
 // Server code only; client components read the result through PublicPageVisibilityProvider.
+// Cached under the club tag; revalidateClub() runs after the admin saves the switches.
 export const fetchPublicPageVisibility = cache(
-  (clubId: string): Promise<PublicPageVisibility> => readPageVisibility(createPublicClient, clubId),
+  (clubId: string): Promise<PublicPageVisibility> =>
+    cachedPublicClubRead(clubId, ["page-visibility"], () => readPageVisibility(createPublicClient, clubId)),
 );

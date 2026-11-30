@@ -2,8 +2,8 @@ import { Suspense } from "react";
 import { notFound } from "next/navigation";
 import CinematicShell from "@/components/cinematic/CinematicShell";
 import CinematicDisplayFont from "@/components/cinematic/CinematicDisplayFont";
-import { fetchCinematicHomepageContent, withoutHiddenHomepageSections } from "@/lib/cinematic-homepage-content";
-import { createPublicClient } from "@/lib/supabase-server";
+import { withoutHiddenHomepageSections } from "@/lib/cinematic-homepage-content";
+import { readCinematicHomepageContent } from "@/lib/public-cinematic-reads";
 import Nav from "@/components/Nav";
 import Footer from "@/components/Footer";
 import { ClubContextProvider } from "@/components/ClubContextProvider";
@@ -23,11 +23,6 @@ import type { Metadata, Viewport } from "next";
 import { codeSiteFor } from "@/lib/code-site";
 import { SiteTelemetry } from "@/components/telemetry/TelemetryContext";
 import { clubHasTelemetry } from "@/lib/telemetry/entitlement";
-
-// Temporary hold (PR 1a): cookie and Host reads are gone, so Next could start caching
-// public HTML. Keep uncached responses until the follow-up PR adds tagged invalidation,
-// which removes this line.
-export const dynamic = "force-dynamic";
 
 export async function generateViewport({ params }: { params: Promise<{ slug: string }> }): Promise<Viewport> {
   const club = await getClubContextBySlug((await params).slug);
@@ -111,7 +106,7 @@ export default async function TenantLayout({
   if (club.presentationTemplateKey === "cinematic@2") {
     // The "Visible to visitors" map is its own fail-open read (never part of tenant resolution).
     const pageVisibilityRead = fetchPublicPageVisibility(club.id);
-    const initialContent = await fetchCinematicHomepageContent(club.id, createPublicClient().schema("onzio")).then(withoutHiddenHomepageSections).catch(() => null);
+    const initialContent = await readCinematicHomepageContent(club.id).then(withoutHiddenHomepageSections).catch(() => null);
     const pageVisibility = await pageVisibilityRead;
     return <ClubContextProvider club={club}><PublicPageVisibilityProvider visibility={pageVisibility}>{withTelemetry(<><CinematicDisplayFont /><ClubTimeZoneProvider timeZone={timeZone}><ClubBrandingProvider><CinematicShell initialContent={initialContent}>{children}</CinematicShell></ClubBrandingProvider></ClubTimeZoneProvider></>)}</PublicPageVisibilityProvider></ClubContextProvider>;
   }

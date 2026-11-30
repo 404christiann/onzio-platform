@@ -8,6 +8,7 @@ import { retirePublishedMedia } from "@/lib/media-processing";
 import { shopSaveRequestSchema, shopSurfaceSchema, type ShopSnapshot } from "@/lib/shop-editor/contract";
 import { hydrateShopSnapshot } from "@/lib/shop-editor/server";
 import { createClient } from "@/lib/supabase-server";
+import { revalidateClub } from "@/lib/revalidate-club";
 
 export const dynamic = "force-dynamic";
 
@@ -101,6 +102,7 @@ async function handle(request: Request, mutation: boolean) {
     const committed = mutation ? snapshot : snapshot.operation?.status === "committed"
       ? snapshot.operation.receipt as ShopSnapshot & { retiredMediaAssetIds?: unknown } : undefined;
     if (committed) {
+      revalidateClub(club.id);
       const retired = Array.isArray(committed.retiredMediaAssetIds) ? committed.retiredMediaAssetIds : [];
       delete committed.retiredMediaAssetIds;
       await Promise.all(retired.map((assetId) => retirePublishedMedia({ clubId: club.id, actorId: userId, assetId: String(assetId) })

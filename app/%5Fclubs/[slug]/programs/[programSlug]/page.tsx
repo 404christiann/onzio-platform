@@ -4,6 +4,7 @@ import AcademyProgramDetailPage from "@/components/sites/diverse-city/AcademyPro
 import { getClubContextBySlug } from "@/lib/club-context";
 import { fetchProgramBySlug, fetchPrograms } from "@/lib/queries";
 import { createPublicClient } from "@/lib/supabase-server";
+import { cachedPublicClubRead } from "@/lib/public-club-cache";
 
 export default async function TenantProgramDetailPage({
   params,
@@ -17,8 +18,8 @@ export default async function TenantProgramDetailPage({
   // The sibling list feeds the mockup-parity "Explore other programs."
   // button row.
   const [program, programs] = await Promise.all([
-    fetchProgramBySlug(club.id, programSlug, onzio),
-    fetchPrograms(club.id, onzio),
+    cachedPublicClubRead(club.id, ["program", programSlug], () => fetchProgramBySlug(club.id, programSlug, onzio)),
+    cachedPublicClubRead(club.id, ["programs"], () => fetchPrograms(club.id, onzio)),
   ]);
   if (!program) notFound();
   const otherPrograms = programs.filter(

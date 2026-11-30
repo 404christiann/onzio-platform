@@ -2,8 +2,9 @@ import Stripe from "stripe";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
-  subscription: vi.fn(), customer: vi.fn(), invoices: vi.fn(), rpc: vi.fn(),
+  subscription: vi.fn(), customer: vi.fn(), invoices: vi.fn(), rpc: vi.fn(), revalidateClub: vi.fn(),
 }));
+vi.mock("@/lib/revalidate-club", () => ({ revalidateClub: mocks.revalidateClub }));
 vi.mock("@/lib/stripe-client", () => ({
   getStripeClient: () => ({
     subscriptions: { retrieve: mocks.subscription },
@@ -83,6 +84,23 @@ describe("signed webhook paid-invoice projection", () => {
       p_status: "past_due", p_paid_through: "2026-10-11T23:16:28.000Z",
       p_grace_ends_at: "2026-10-31T23:16:28.000Z", p_public_access: "grace",
     }));
+  });
+
+  it("revalidates the club's public pages only when the projection was applied", async () => {
+    expect((await POST(request())).status).toBe(200);
+    expect(mocks.revalidateClub).toHaveBeenCalledExactlyOnceWith(clubId);
+  });
+
+  it.each(["duplicate", "stale", "rejected"])("does not revalidate for a %s event", async (action) => {
+    mocks.rpc.mockResolvedValue({ data: { action }, error: null });
+    expect((await POST(request())).status).toBe(200);
+    expect(mocks.revalidateClub).not.toHaveBeenCalled();
+  });
+
+  it("does not revalidate when applying the projection fails", async () => {
+    mocks.rpc.mockResolvedValue({ data: null, error: { message: "rollback" } });
+    expect((await POST(request())).status).toBe(500);
+    expect(mocks.revalidateClub).not.toHaveBeenCalled();
   });
 
   it("retries when paid invoice verification is unavailable without applying or rejecting the event", async () => {

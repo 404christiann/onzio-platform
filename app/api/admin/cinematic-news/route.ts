@@ -7,6 +7,7 @@ import { NEWS_LIMITS, newsArticleSaveSchema, type NewsArticleSave } from "@/lib/
 import { ContractError } from "@/lib/contract-error";
 import { retirePublishedMedia } from "@/lib/media-processing";
 import { createClient } from "@/lib/supabase-server";
+import { revalidateClub } from "@/lib/revalidate-club";
 
 export const dynamic = "force-dynamic";
 
@@ -84,6 +85,7 @@ async function handle(request: Request, mutation: boolean) {
     const data = response.data as Committed & { operation?: { status: string; receipt?: Committed } };
     const committed = mutation ? data : data.operation?.status === "committed" ? data.operation.receipt : undefined;
     if (committed) {
+      revalidateClub(club.id);
       const retired = Array.isArray(committed.retiredMediaAssetIds) ? committed.retiredMediaAssetIds : [];
       delete committed.retiredMediaAssetIds;
       // A cover still used elsewhere is kept; cleanup failure never undoes the committed save.

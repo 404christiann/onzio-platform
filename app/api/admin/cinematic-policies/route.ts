@@ -6,6 +6,7 @@ import { getClubContext } from "@/lib/club-context";
 import { cinematicPolicySaveSchema, type CinematicPolicySnapshot } from "@/lib/cinematic-policies-content";
 import { ContractError } from "@/lib/contract-error";
 import { createClient } from "@/lib/supabase-server";
+import { revalidateClub } from "@/lib/revalidate-club";
 
 export const dynamic = "force-dynamic";
 
@@ -75,6 +76,7 @@ async function handle(request: Request, mutation: boolean) {
       return failure(code, code === "CINEMATIC_POLICY_CHANGED" || code === "DESIGN_CHANGED" || code === "OPERATION_REUSED" ? 409 : code === "NOT_AUTHORIZED" ? 403 : code === "PAGE_UNAVAILABLE" ? 404 : code === "DATABASE_OPERATION_FAILED" ? 500 : 400);
     }
     if (!response.data) return failure("DATABASE_OPERATION_FAILED", 500);
+    if (mutation) revalidateClub(club.id);
     return NextResponse.json(response.data as CinematicPolicySnapshot, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     if (process.env.NODE_ENV !== "production") console.error("Cinematic policies editor request failed", error);

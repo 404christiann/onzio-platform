@@ -6,6 +6,7 @@ import { getClubContext } from "@/lib/club-context";
 import { ContractError } from "@/lib/contract-error";
 import { tryoutsPageSaveSchema } from "@/lib/tryouts-page-editor/contract";
 import { createClient } from "@/lib/supabase-server";
+import { revalidateClub } from "@/lib/revalidate-club";
 import { resolveMediaReferences } from "@/lib/media-assets";
 import { retirePublishedMedia } from "@/lib/media-processing";
 import { loadLinkedOpenRegistrationForms } from "@/lib/queries";
@@ -85,6 +86,7 @@ async function handle(request: Request, mutation: boolean) {
     const operation = data.operation as { status?: string; receipt?: Record<string, unknown> } | undefined;
     const committed = mutation ? data : operation?.status === "committed" ? operation.receipt : undefined;
     if (committed) {
+      revalidateClub(club.id);
       const retired = Array.isArray(committed.retiredMediaAssetIds) ? committed.retiredMediaAssetIds : [];
       delete committed.retiredMediaAssetIds;
       await Promise.all(retired.map((assetId) => retirePublishedMedia({ clubId: club.id, actorId: userId, assetId: String(assetId) })

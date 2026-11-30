@@ -14,6 +14,7 @@ import { authorizeAdminAccess, authorizeMutation } from "@/lib/authorization";
 import { ContractError } from "@/lib/contract-error";
 import { getClubContext } from "@/lib/club-context";
 import { createClient } from "@/lib/supabase-server";
+import { revalidateClub } from "@/lib/revalidate-club";
 
 export const dynamic = "force-dynamic";
 
@@ -195,6 +196,7 @@ export async function POST(request: Request) {
   if (result.error) {
     return errorResponse("DATABASE_OPERATION_FAILED", 400, result.error.message);
   }
+  if (input.operation !== "select") revalidateClub(club.id);
 
   let data = result.data ?? null;
   const mediaReferences = ADMIN_SELECT_MEDIA_REFERENCES[input.table];

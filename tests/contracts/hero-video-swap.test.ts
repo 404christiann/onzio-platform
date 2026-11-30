@@ -4,8 +4,9 @@ import { DIVERSE_CITY_HERO_VIDEO, DIVERSE_CITY_STORY_VIDEO } from "@/lib/bunny-v
 const m = vi.hoisted(() => ({
   rpc: vi.fn(), maybeSingle: vi.fn(),
   findOrCreateCollection: vi.fn(), createVideo: vi.fn(), getVideo: vi.fn(), listCollectionVideos: vi.fn(),
-  deleteVideo: vi.fn(), tusUploadAuthorization: vi.fn(), retireHeroPoster: vi.fn(), prepareHeroPoster: vi.fn(),
+  revalidateClub: vi.fn(), deleteVideo: vi.fn(), tusUploadAuthorization: vi.fn(), retireHeroPoster: vi.fn(), prepareHeroPoster: vi.fn(),
 }));
+vi.mock("@/lib/revalidate-club", () => ({ revalidateClub: m.revalidateClub }));
 vi.mock("@/lib/hero-video-poster", () => ({ prepareHeroPoster: m.prepareHeroPoster, retireHeroPoster: m.retireHeroPoster }));
 vi.mock("@/lib/supabase-service-role", () => ({
   createServiceRoleClient: () => ({
@@ -24,7 +25,7 @@ import { BunnyStreamError } from "@/lib/bunny-stream";
 import { HERO_POSTER_FRAME_MS, HERO_VIDEO_LIVE_NOTICE_MS, HERO_VIDEO_MP4_GRACE_MS } from "@/lib/hero-video-lifecycle";
 import {
   checkReadiness, getHeroVideoState, HERO_VIDEO_MAX_BYTES, HERO_VIDEO_MAX_SECONDS, HERO_VIDEO_MAX_STORED_BYTES, HERO_VIDEO_REPLACES_PER_DAY, HeroVideoError, revertHeroVideo,
-  safeDeleteHeroVideo, startHeroVideoUpload,
+  applyHeroVideoEvent, safeDeleteHeroVideo, startHeroVideoUpload,
 } from "@/lib/hero-video-swap";
 
 const club = "club-1";
@@ -405,5 +406,31 @@ describe("revertHeroVideo", () => {
     expect([e.status, e.code]).toEqual([409, code]);
     expect(m.deleteVideo).not.toHaveBeenCalled();
     expect(m.rpc.mock.calls.every((c) => c[0] === "revert_hero_video")).toBe(true);
+    expect(m.revalidateClub).not.toHaveBeenCalled();
+  });
+});
+
+describe("public cache revalidation", () => {
+  const eventRow = (outcome: string) => ({ outcome, delete_guid: null, phase: "live", replace_counted: true, revision_before: null, revision_after: null, used: 1, collection_id: COL });
+  const apply = (event: "ready" | "land" | "abandon" | "reject", outcome: string) => {
+    rpcByName({ hero_video_event: [eventRow(outcome)] });
+    return applyHeroVideoEvent({ clubId: club, videoGuid: NEW, event, expected: ["uploading", "preparing"] });
+  };
+  it("revalidates the club when a ready event swaps the video live", async () => {
+    await apply("ready", "swapped");
+    expect(m.revalidateClub).toHaveBeenCalledExactlyOnceWith(club);
+  });
+  it("does not revalidate a stale ready", async () => {
+    await apply("ready", "stale");
+    expect(m.revalidateClub).not.toHaveBeenCalled();
+  });
+  it.each(["land", "abandon", "reject"] as const)("does not revalidate a %s event", async (event) => {
+    await apply(event, "swapped");
+    expect(m.revalidateClub).not.toHaveBeenCalled();
+  });
+  it.each(["reverted", "already_live"])("revalidates after a %s revert", async (outcome) => {
+    rpcByName({ revert_hero_video: [{ outcome, live_guid: OLD, previous_guid: NEW }] });
+    await revertHeroVideo(club, { expectedLiveGuid: NEW, targetGuid: OLD });
+    expect(m.revalidateClub).toHaveBeenCalledExactlyOnceWith(club);
   });
 });

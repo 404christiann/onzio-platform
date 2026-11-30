@@ -11,6 +11,7 @@ import { hydrateAboutEditorMedia } from "@/lib/about-editor/media";
 import { resolveMediaReferences } from "@/lib/media-assets";
 import { onzioMediaStoragePathFromPublicUrl } from "@/lib/media-url";
 import { createClient } from "@/lib/supabase-server";
+import { revalidateClub } from "@/lib/revalidate-club";
 
 export const dynamic = "force-dynamic";
 const messages: Record<string,string> = {
@@ -81,6 +82,7 @@ async function handle(request:Request,mutation:boolean) {
   const data=response.data as AboutEditorSnapshot;
   const committed=mutation?data:data.operation?.status==="committed"?data.operation.receipt:null;
   if(committed){
+   revalidateClub(club.id);
    const retired=committed.retiredMediaAssetIds??[];let pending=false;
    await Promise.all(retired.map(assetId=>retirePublishedMedia({clubId:club.id,actorId:userId,assetId}).then(result=>{if(result.cleanupQueued)pending=true;}).catch(()=>{pending=true;})));
    delete committed.retiredMediaAssetIds;committed.cleanupPending=pending;

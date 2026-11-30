@@ -5,6 +5,7 @@ import { verifyMediaAuthorizationToken } from "@/lib/media-authorization-token";
 import { describeFinalizeFailure } from "@/lib/media-finalize-errors";
 import { publishAuthorizedMedia } from "@/lib/media-processing";
 import { requireMediaRouteAuthorization } from "@/lib/media-route-auth";
+import { revalidateClub } from "@/lib/revalidate-club";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -38,6 +39,7 @@ export async function POST(request: Request) {
       throw new ContractError("CROSS_CLUB_MEDIA");
     }
     const result = await publishAuthorizedMedia(authorization);
+    revalidateClub(club.id);
     return NextResponse.json({ data: result, error: null });
   } catch (error) {
     const { status, code, message } = describeFinalizeFailure(error);
