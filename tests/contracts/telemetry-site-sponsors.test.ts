@@ -38,6 +38,8 @@ vi.mock("@/components/ClubTimeZoneProvider", () => ({ ClubTimeZoneProvider: () =
 vi.mock("@/components/TemplateFontScope", () => ({ default: () => null }));
 vi.mock("@/components/sites/diverse-city/RouteLoadingSkeleton", () => ({ default: () => null }));
 vi.mock("@/components/sites/diverse-city/Shell", () => ({ default: () => null }));
+vi.mock("@/components/sites/diverse-city/Nav", () => ({ default: () => null }));
+vi.mock("@/components/sites/diverse-city/Footer", () => ({ default: () => null }));
 
 import TenantLayout from "@/app/%5Fclubs/[slug]/layout";
 import { ClubContextProvider } from "@/components/ClubContextProvider";

@@ -74,9 +74,29 @@ describe("the Academy shell shared by public pages and the editor preview", () =
     expect(html).not.toContain(footerGuard);
   });
 
+  it("renders the public layout's header and footer slots beside the page, in place of its own", () => {
+    const html = renderToStaticMarkup(
+      createElement(ClubContextProvider, {
+        club,
+        children: createElement(ClubBrandingProvider, {
+          initialBranding: branding,
+          children: createElement(AcademyShell, {
+            header: createElement("div", { id: "slot-header" }),
+            footer: createElement("div", { id: "slot-footer" }),
+            children: createElement("p", { id: "page-content" }, "Page content"),
+          }),
+        }),
+      }),
+    );
+    expect(html).toContain('<div id="slot-header"></div><main><p id="page-content">Page content</p></main><div id="slot-footer"></div>');
+    expect(html).not.toContain("<header");
+    expect(html).not.toContain("<footer");
+    expect(html).toContain(footerGuard);
+  });
+
   it("is the frame both callers render, with no second preview implementation", () => {
     const read = (path: string) => readFileSync(resolve(process.cwd(), path), "utf8");
-    expect(read("app/%5Fclubs/[slug]/layout.tsx")).toContain("<AcademyShell>{children}</AcademyShell>");
+    expect(read("app/%5Fclubs/[slug]/layout.tsx")).toContain("<AcademyShell header={header} footer={footer}>{children}</AcademyShell>");
     expect(read("components/admin/homepage/HomepageEditor.tsx")).toContain("<AcademyShell>{preview}</AcademyShell>");
   });
 });
