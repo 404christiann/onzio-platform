@@ -8,6 +8,13 @@ vi.mock("@/lib/supabase-server", () => ({ createClient: async () => ({ schema: m
 vi.mock("@/lib/stadium-query", () => ({ fetchStadiumContent: mocks.transit }));
 vi.mock("@/lib/tickets-query", () => ({ fetchTicketsContent: mocks.tickets }));
 vi.mock("next/navigation", () => ({ notFound: () => { throw new Error("not found"); } }));
+vi.mock("next/cache", () => ({
+  unstable_noStore: () => {},
+  unstable_cache: (load: () => Promise<unknown>) => load,
+  revalidateTag: () => undefined,
+}));
+vi.mock("@/lib/public-club-time-zone", () => ({ readPublicClubTimeZone: async () => "America/Los_Angeles" }));
+vi.mock("@/lib/public-page-visibility-query", () => ({ fetchPublicPageVisibility: async () => ({}) }));
 vi.mock("@/components/cinematic/CinematicStadium", () => ({ default: ({ content }: { content: { title: string } }) => createElement("div", null, content.title) }));
 
 import FoothillTransitPage from "@/app/%5Fclubs/[slug]/stadium/foothill-transit/page";

@@ -1,7 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// A failed visibility read must resolve {} (fail open) WITHOUT being stored in the Data Cache, so one bad read is not pinned for the
-// revalidate window. The fake cache only saves a resolved loader value; a throw propagates and nothing is stored.
+// A failed public visibility read must reject (never fail open to {}) and must NOT be stored in the Data Cache. The fake cache only saves a resolved loader value; a throw propagates and nothing is stored.
 // Plain functions (not vi.fn): vitest.setup.ts runs vi.resetAllMocks() before each test.
 const { store, unstable_cache, revalidateTag } = vi.hoisted(() => {
   const store = new Map<string, unknown>();
@@ -47,15 +46,22 @@ beforeEach(() => {
 });
 
 describe("a failed read is not cached", () => {
-  it("resolves {} for a failed read without storing it, then returns the real map next time", async () => {
+  it("rejects a failed read without storing it, then returns the real map next time", async () => {
     db.maybeSingle.mockResolvedValueOnce({ data: null, error: { code: "57014", message: "timeout" } });
     const first = await load();
-    await expect(first(CLUB_ID)).resolves.toEqual({});
+    await expect(first(CLUB_ID)).rejects.toThrow();
     expect(store.size).toBe(0);
 
     db.maybeSingle.mockResolvedValueOnce({ data: { public_page_visibility: { stadium: false } }, error: null });
     const second = await load();
     await expect(second(CLUB_ID)).resolves.toEqual({ stadium: false });
+    expect(store.size).toBe(1);
+  });
+
+  it("still stores a successful empty map {}", async () => {
+    db.maybeSingle.mockResolvedValueOnce({ data: { public_page_visibility: {} }, error: null });
+    const fetch = await load();
+    await expect(fetch(CLUB_ID)).resolves.toEqual({});
     expect(store.size).toBe(1);
   });
 });

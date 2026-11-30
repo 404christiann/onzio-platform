@@ -14,6 +14,12 @@ vi.mock("@/lib/club-context", () => ({ getClubContextBySlug: mocks.club }));
 vi.mock("@/lib/cinematic-identity", () => ({ fetchClubIdentity: mocks.identity }));
 vi.mock("@/components/cinematic/CinematicDestination", () => ({ default: ({ labelId }: { labelId: string }) => createElement("p", null, `Placeholder ${labelId}`) }));
 vi.mock("next/navigation", () => ({ notFound: () => { throw new Error("not found"); } }));
+vi.mock("next/cache", () => ({
+  unstable_noStore: () => {},
+  unstable_cache: (load: () => Promise<unknown>) => load,
+  revalidateTag: () => undefined,
+}));
+vi.mock("@/lib/public-club-time-zone", () => ({ readPublicClubTimeZone: async () => "America/Los_Angeles" }));
 
 /** A stand-in for the trusted server client: every filter chains, awaiting returns the table's rows. */
 function table(name: string) {

@@ -32,6 +32,12 @@ vi.mock("@/components/cinematic/CinematicSponsors", () => ({
   default: ({ sponsors }: { sponsors: Array<{ name: string }> }) => createElement("p", null, `Partners: ${sponsors.map((s) => s.name).join(",") || "none"}`),
 }));
 vi.mock("next/navigation", () => ({ notFound: () => { throw new Error("not found"); } }));
+vi.mock("next/cache", () => ({
+  unstable_noStore: () => {},
+  unstable_cache: (load: () => Promise<unknown>) => load,
+  revalidateTag: () => undefined,
+}));
+vi.mock("@/lib/public-club-time-zone", () => ({ readPublicClubTimeZone: async () => "America/Los_Angeles" }));
 
 import NewsPage from "@/app/%5Fclubs/[slug]/news/page";
 import NewsArticlePage from "@/app/%5Fclubs/[slug]/news/[articleSlug]/page";

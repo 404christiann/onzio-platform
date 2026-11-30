@@ -40,11 +40,13 @@ describe("where the zone comes from", () => {
     expect(layout).toContain("<ClubTimeZoneProvider timeZone={timeZone}><ClubBrandingProvider><CinematicShell");
   });
 
-  it("the public read is time-boxed and falls back to Los Angeles", () => {
+  it("the public read is time-boxed and throws on failure instead of falling back to Los Angeles", () => {
     const reader = read("lib/public-club-time-zone.ts");
     expect(reader).toContain("const BUDGET_MS = 1_500;");
     expect(reader).toContain('.select("time_zone")');
-    expect(reader).toMatch(/catch \{\s*return DEFAULT_CLUB_TIME_ZONE;/);
+    expect(reader).not.toMatch(/catch\s*\{[^}]*DEFAULT_CLUB_TIME_ZONE/);
+    expect(reader).not.toMatch(/resolve\(DEFAULT_CLUB_TIME_ZONE\)/);
+    expect(reader).toContain("reject(");
   });
 
   it("tenant resolution and ClubContext never carry the zone (the 2026-08-14 outage)", () => {

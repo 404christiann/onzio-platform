@@ -74,9 +74,8 @@ export async function generateMetadata({
 }
 
 async function AcademyBrandedShell({ club, children }: { club: ClubContext; children: React.ReactNode }) {
-  // Keep the first-paint crest when the request is healthy, but never hold
-  // every route behind an unbounded branding read. The provider can retry on
-  // the client when this request fails or exceeds the budget.
+  // Keep the first-paint crest; the read is time-boxed and throws on failure or timeout so the
+  // ISR page is never written without it.
   const branding = await loadAcademyShellBranding(club.id);
 
   return (
@@ -98,23 +97,26 @@ export default async function TenantLayout({
   try {
     club = await getClubContextBySlug(slug);
   } catch (error) {
-    if (error instanceof ContractError) notFound();
+    // Only a confirmed miss is a 404. A query failure rethrows so Next keeps the last good page
+    // instead of caching a 404 that no club tag can clear.
+    if (error instanceof ContractError && error.code === "UNKNOWN_TENANT") notFound();
     throw error;
   }
 
-  // ADMIN-RE-03: fail-safe and time-boxed; Los Angeles if the read fails.
+  // ADMIN-RE-03: time-boxed; a failed or slow read throws rather than baking Los Angeles into the cached page.
   const timeZone = await readPublicClubTimeZone(club.id);
   // TELEMETRY-01/03: the page beacon, time-on-page heartbeat and sponsor-logo
   // tracking mount only for clubs with the paid add-on (an optimisation, cached
-  // per instance; the database drops events for every other club anyway). Fails
-  // closed: other clubs render no provider and no telemetry code runs for them.
+  // per instance; the database drops events for every other club anyway). A club
+  // without the add-on renders no provider; a failed check throws instead of
+  // caching "telemetry off" into the ISR page.
   const telemetry = await clubHasTelemetry(club.id);
   const withTelemetry = (content: React.ReactNode) => (telemetry ? <SiteTelemetry>{content}</SiteTelemetry> : content);
 
   if (club.presentationTemplateKey === "cinematic@2") {
-    // The "Visible to visitors" map is its own fail-open read (never part of tenant resolution).
+    // The "Visible to visitors" map is its own strict read (never part of tenant resolution); a failed read throws.
     const pageVisibilityRead = fetchPublicPageVisibility(club.id);
-    const initialContent = await readCinematicHomepageContent(club.id).then(withoutHiddenHomepageSections).catch(() => null);
+    const initialContent = await readCinematicHomepageContent(club.id).then(withoutHiddenHomepageSections);
     const pageVisibility = await pageVisibilityRead;
     return <ClubContextProvider club={club}><PublicPageVisibilityProvider visibility={pageVisibility}>{withTelemetry(<><CinematicDisplayFont /><ClubTimeZoneProvider timeZone={timeZone}><ClubBrandingProvider><CinematicShell initialContent={initialContent}>{children}</CinematicShell></ClubBrandingProvider></ClubTimeZoneProvider></>)}</PublicPageVisibilityProvider></ClubContextProvider>;
   }

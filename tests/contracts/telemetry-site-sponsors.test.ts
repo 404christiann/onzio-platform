@@ -27,6 +27,7 @@ vi.mock("@/lib/supabase-server", () => ({ createClient: async () => ({ schema: (
 vi.mock("@/lib/cinematic-homepage-content", () => ({ fetchCinematicHomepageContent: async () => null, withoutHiddenHomepageSections: (content: unknown) => content }));
 vi.mock("@/lib/public-club-time-zone", () => ({ readPublicClubTimeZone: async () => "America/Los_Angeles" }));
 vi.mock("@/lib/academy-shell-branding", () => ({ loadAcademyShellBranding: async () => null }));
+vi.mock("@/lib/public-page-visibility-query", () => ({ fetchPublicPageVisibility: async () => ({}) }));
 vi.mock("@/components/cinematic/CinematicShell", () => ({ default: () => null }));
 vi.mock("@/components/cinematic/CinematicDisplayFont", () => ({ default: () => null }));
 vi.mock("@/components/Nav", () => ({ default: () => null }));
