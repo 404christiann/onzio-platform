@@ -1,3 +1,4 @@
+// DELIBERATE DRIFT: prove npm run db:types:check fails in CI. Revert this commit.
 export type Json =
   | string
   | number
