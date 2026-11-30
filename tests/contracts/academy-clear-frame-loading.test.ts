@@ -89,7 +89,6 @@ describe("academy Header Stays loading", () => {
     expect(read("components/sites/diverse-city/AcademySchedulePage.tsx")).toContain(
       "loading && <AcademyScheduleLoadingSkeleton />",
     );
-    expect(read("app/%5Fclubs/[slug]/loading.tsx")).toContain("<TenantPageLoading />");
     expect(tenantLoadingSource).toContain("<AcademyRoutePageLoading />");
     expect(loadingSource).toContain("Loading club store…");
     expect(loadingSource).toContain("Loading next match…");

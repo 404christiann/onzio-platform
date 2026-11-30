@@ -25,7 +25,6 @@ describe("nested dynamic pages are on-demand ISR", () => {
   it.each([
     "news/[articleSlug]/page.tsx",
     "programs/[programSlug]/page.tsx",
-    "[...revamp]/page.tsx",
   ])("%s exports generateStaticParams returning []", (file) => {
     const page = source(file);
     expect(page).toMatch(EMPTY_STATIC_PARAMS);

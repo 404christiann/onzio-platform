@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
@@ -17,7 +17,9 @@ describe("cinematic route loading fallback", () => {
     expect(source("components/cinematic/CinematicShell.tsx")).toContain('import "./route-loading.css";');
   });
 
-  it("keeps one shared fallback file for every tenant route", () => {
-    expect(source("app/%5Fclubs/[slug]/loading.tsx")).toContain("<TenantPageLoading />");
+  // A loading.tsx above the dynamic segments streams the shell first, so a missing news article or program answered
+  // HTTP 200 instead of 404. The route file is gone on purpose; the component stays.
+  it("has no club-level route fallback file", () => {
+    expect(existsSync(resolve(process.cwd(), "app/%5Fclubs/[slug]/loading.tsx"))).toBe(false);
   });
 });

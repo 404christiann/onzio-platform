@@ -24,7 +24,7 @@ function walk(directory: string): string[] {
 
 // cinematic@2 (Rose City) destinations: these adapters render only for that
 // design (notFound otherwise), so they are not Academy pages.
-const CINEMATIC_ONLY_PATTERNS = new Set([...Object.keys(CINEMATIC_PLACEHOLDER_ROUTES), "/news/[articleSlug]", "/[...revamp]"]);
+const CINEMATIC_ONLY_PATTERNS = new Set([...Object.keys(CINEMATIC_PLACEHOLDER_ROUTES), "/news/[articleSlug]"]);
 
 function implementedPatterns() {
   return walk(adapters)

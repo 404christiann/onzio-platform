@@ -1,7 +1,4 @@
 {
-  "app/%5Fclubs/[slug]/[...revamp]/page.tsx": {
-    "read:presentationTemplateKey": 1
-  },
   "app/%5Fclubs/[slug]/club/about/page.tsx": {
     "literal:cinematic@2": 1,
     "read:presentationTemplateKey": 1
