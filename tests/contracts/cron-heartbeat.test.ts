@@ -294,7 +294,9 @@ describe("each heartbeat cron route pings its own monitor", () => {
       expect(pingedBodies()).toEqual([{ status: "failure", detail: route.details.failed }]);
     });
 
-    it("does not respond until the heartbeat fetch settles", async () => {
+    // Holds the ping fetch open and proves GET stays pending until it settles, so a
+    // fire-and-forget `void heartbeat(...)` on this path fails the test.
+    const expectRespondsOnlyAfterPing = async (expectedStatus: number, expectedUrl: string) => {
       let release!: (response: Response) => void;
       fetchMock.mockReturnValueOnce(new Promise<Response>((resolveFetch) => (release = resolveFetch)));
       let settled = false;
@@ -310,9 +312,25 @@ describe("each heartbeat cron route pings its own monitor", () => {
       release(new Response("OK", { status: 200 }));
       const response = await pending;
       expect(settled).toBe(true);
-      expect(response.status).toBe(200);
-      expect(pinged()).toEqual([BASE]);
+      expect(response.status).toBe(expectedStatus);
+      expect(pinged()).toEqual([expectedUrl]);
+    };
+
+    it("does not respond until the heartbeat fetch settles", async () => {
+      await expectRespondsOnlyAfterPing(200, BASE);
     });
+
+    it("does not respond until the /fail heartbeat fetch settles when the run throws", async () => {
+      route.runner.mockRejectedValue(new Error("private db detail"));
+      await expectRespondsOnlyAfterPing(500, `${BASE}/fail`);
+    });
+
+    if (route.incomplete !== undefined) {
+      it("does not respond until the /fail heartbeat fetch settles when the run reports failed > 0", async () => {
+        route.runner.mockResolvedValue(route.incomplete as never);
+        await expectRespondsOnlyAfterPing(500, `${BASE}/fail`);
+      });
+    }
   });
 });
 
