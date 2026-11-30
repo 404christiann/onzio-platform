@@ -2,7 +2,7 @@ import { notFound } from "next/navigation";
 import { getClubContextBySlug } from "@/lib/club-context";
 import { pageVisible } from "@/lib/public-page-visibility";
 import { fetchPublicPageVisibility } from "@/lib/public-page-visibility-query";
-import { createClient } from "@/lib/supabase-server";
+import { createPublicClient } from "@/lib/supabase-server";
 import { fetchRobinsonContent } from "@/lib/cinematic-robinson-query";
 import { fetchTicketsContent } from "@/lib/tickets-query";
 import CinematicRobinson from "@/components/cinematic/CinematicRobinson";
@@ -12,7 +12,7 @@ export default async function StadiumPage({ params }: { params: Promise<{ slug: 
   // An owner-hidden page is a 404 for visitors, never a redirect.
   const visibility = await fetchPublicPageVisibility(club.id);
   if (!pageVisible({ publicPageVisibility: visibility }, "stadium")) notFound();
-  const db = (await createClient()).schema("onzio");
+  const db = createPublicClient().schema("onzio");
   const [content, ticketing] = await Promise.all([fetchRobinsonContent(club.id, db), fetchTicketsContent(club.id, db)]);
   return <CinematicRobinson content={content} ticketing={ticketing} pageVisibility={visibility} />;
 }

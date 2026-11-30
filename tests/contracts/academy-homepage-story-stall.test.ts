@@ -13,7 +13,7 @@ describe("academy homepage response", () => {
       name: "Diverse City FC",
       presentationTemplateKey: "academy@1",
     });
-    const createClient = vi.fn().mockResolvedValue({
+    const createPublicClient = vi.fn().mockReturnValue({
       schema: vi.fn().mockReturnValue(scopedClient),
     });
     const fetchHero = vi.fn().mockResolvedValue(hero);
@@ -40,7 +40,7 @@ describe("academy homepage response", () => {
         fetchHomepageStorySection: fetchStory,
       },
       "@/lib/site-public-pages/home": { siteHomePageFor: () => null },
-      "@/lib/supabase-server": { createClient },
+      "@/lib/supabase-server": { createPublicClient },
       "react/jsx-runtime": { jsx: (_type: unknown, props: unknown) => ({ props }) },
     };
     runInNewContext(compiled, {

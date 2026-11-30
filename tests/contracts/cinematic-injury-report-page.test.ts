@@ -22,7 +22,7 @@ function table(name: string) {
   builder.then = (resolve: (value: unknown) => unknown) => Promise.resolve(rows()).then(resolve);
   return builder;
 }
-vi.mock("@/lib/supabase-server", () => ({ createClient: async () => ({ schema: () => ({ from: table }) }) }));
+vi.mock("@/lib/supabase-server", () => ({ createClient: async () => ({ schema: () => ({ from: table }) }), createPublicClient: () => ({ schema: () => ({ from: table }) }) }));
 
 import NewsArticleRoute from "@/app/%5Fclubs/[slug]/news/[articleSlug]/page";
 

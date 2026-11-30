@@ -5,7 +5,7 @@ import CinematicPartners from "@/components/cinematic/CinematicPartners";
 import { getClubContextBySlug } from "@/lib/club-context";
 import { fetchCinematicPartners } from "@/lib/cinematic-partners-query";
 import { fetchSiteSponsorLogos } from "@/lib/queries";
-import { createClient } from "@/lib/supabase-server";
+import { createPublicClient } from "@/lib/supabase-server";
 
 export default async function TenantSponsorsPage({
   params,
@@ -14,7 +14,7 @@ export default async function TenantSponsorsPage({
 }) {
   const club = await getClubContextBySlug((await params).slug);
   if (club.presentationTemplateKey === "cinematic@2") {
-    const partners = await fetchCinematicPartners(club.id, (await createClient()).schema("onzio"));
+    const partners = await fetchCinematicPartners(club.id, createPublicClient().schema("onzio"));
     return partners ? <CinematicPartners page="partners" {...partners} /> : <SponsorsPage />;
   }
   if (codeSiteFor(club) !== "diverse-city") return <SponsorsPage />;

@@ -11,7 +11,7 @@ const mocks = vi.hoisted(() => ({
   identity: vi.fn(), zone: vi.fn(), purchase: vi.fn(), content: vi.fn(),
 }));
 vi.mock("@/lib/club-context", () => ({ getClubContextBySlug: mocks.club }));
-vi.mock("@/lib/supabase-server", () => ({ createClient: async () => ({ schema: mocks.schema }) }));
+vi.mock("@/lib/supabase-server", () => ({ createClient: async () => ({ schema: mocks.schema }), createPublicClient: () => ({ schema: mocks.schema }) }));
 vi.mock("@/lib/queries", () => ({
   fetchRoster: mocks.roster, fetchStaff: mocks.staff, fetchActiveSeason: mocks.season, fetchSchedule: mocks.schedule,
   fetchShopKitVariants: mocks.kits, fetchShopCarouselPhotos: mocks.photos, fetchSiteSponsorLogos: mocks.sponsors,

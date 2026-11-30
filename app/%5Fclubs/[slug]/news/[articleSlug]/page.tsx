@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
 import { getClubContextBySlug } from "@/lib/club-context";
-import { createClient } from "@/lib/supabase-server";
+import { createPublicClient } from "@/lib/supabase-server";
 import { readPublicClubTimeZone } from "@/lib/public-club-time-zone";
 import { isNewsSlug } from "@/lib/cinematic-news";
 import { fetchNewsArticle } from "@/lib/cinematic-news-query";
@@ -14,7 +14,7 @@ export default async function NewsArticlePage({ params }: { params: Promise<{ sl
   const { slug, articleSlug } = await params;
   const club = await getClubContextBySlug(slug);
   if (club.presentationTemplateKey !== "cinematic@2") notFound();
-  const db = (await createClient()).schema("onzio");
+  const db = createPublicClient().schema("onzio");
   // "injury-report" is reserved from News addresses for Sam's Injury Report page (RC2027-INJURY-REPORT).
   if (articleSlug === "injury-report") {
     const [report, sponsors] = await Promise.all([fetchInjuryReport(club.id, db), newsPartnerSponsors(club.id, db)]);

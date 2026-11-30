@@ -17,7 +17,7 @@ vi.mock("@/lib/queries", () => ({ fetchSchedule: vi.fn(), fetchSiteSocialLinks: 
 vi.mock("@/lib/cinematic-identity", () => ({ fetchClubIdentity: vi.fn() }));
 vi.mock("next/navigation", () => ({ notFound: () => { throw new Error("NEXT_NOT_FOUND"); } }));
 vi.mock("@/lib/club-context", () => ({ getClubContextBySlug: async () => ({ id: "tenant", presentationTemplateKey: route.template }) }));
-vi.mock("@/lib/supabase-server", () => ({ createClient: async () => ({ schema: () => ({}) }) }));
+vi.mock("@/lib/supabase-server", () => ({ createClient: async () => ({ schema: () => ({}) }), createPublicClient: () => ({ schema: () => ({}) }) }));
 vi.mock("@/lib/cinematic-ticket-pages-query", () => ({ fetchTicketPage: route.fetch }));
 vi.mock("@/lib/public-club-time-zone", () => ({ readPublicClubTimeZone: async () => "America/Los_Angeles" }));
 import { fetchSchedule, fetchSiteSocialLinks } from "@/lib/queries";

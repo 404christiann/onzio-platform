@@ -2,7 +2,7 @@ import HomePageClient from "@/components/HomePageClient";
 import { getClubContextBySlug } from "@/lib/club-context";
 import { siteHomePageFor } from "@/lib/site-public-pages/home";
 import { fetchHomepageHeroContent } from "@/lib/queries";
-import { createClient } from "@/lib/supabase-server";
+import { createPublicClient } from "@/lib/supabase-server";
 
 // Resolves the homepage hero server-side (same pattern as
 // app/%5Fclubs/[slug]/club/about/page.tsx) so the first paint already shows
@@ -17,7 +17,7 @@ export default async function TenantHomePage({
   params: Promise<{ slug: string }>;
 }) {
   const club = await getClubContextBySlug((await params).slug);
-  const onzio = (await createClient()).schema("onzio");
+  const onzio = createPublicClient().schema("onzio");
   const heroContent = await fetchHomepageHeroContent(club.id, onzio).catch(
     (error: unknown) => {
       console.error("TenantHomePage hero:", error);

@@ -11,7 +11,7 @@ const mocks = vi.hoisted(() => ({
 }));
 vi.mock("@/lib/club-context", () => ({ getClubContextBySlug: mocks.club, getClubContext: mocks.byHost }));
 vi.mock("next/headers", () => ({ headers: mocks.host }));
-vi.mock("@/lib/supabase-server", () => ({ createClient: async () => ({ schema: mocks.schema }) }));
+vi.mock("@/lib/supabase-server", () => ({ createClient: async () => ({ schema: mocks.schema }), createPublicClient: () => ({ schema: mocks.schema }) }));
 vi.mock("@/lib/queries", () => ({ fetchFixtureById: mocks.fixture }));
 vi.mock("@/lib/cinematic-identity", () => ({ fetchClubIdentity: mocks.identity }));
 const { stub } = vi.hoisted(() => ({

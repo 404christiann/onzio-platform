@@ -33,8 +33,8 @@ beforeEach(() => {
   db.select.mockReturnValue({ eq: db.eq });
   db.from.mockReturnValue({ select: db.select });
   db.schema.mockReturnValue({ from: db.from });
-  db.createClient.mockReset();
-  db.createClient.mockResolvedValue({ schema: db.schema });
+  db.createPublicClient.mockReset();
+  db.createPublicClient.mockReturnValue({ schema: db.schema });
 });
 
 describe("fetchPublicPageVisibility", () => {
@@ -44,12 +44,12 @@ describe("fetchPublicPageVisibility", () => {
     await expect(fetchPublicPageVisibility(CLUB_ID)).resolves.toEqual({ stadium: false, "chick-fil-a": true });
   });
 
-  it("asks only for the one column, by club id, in the onzio schema, with the request's own (cookie) client, never the anon-only one", async () => {
+  it("asks only for the one column, by club id, in the onzio schema, with the anon public client, never the cookie one", async () => {
     db.maybeSingle.mockResolvedValue({ data: { public_page_visibility: {} }, error: null });
     const fetchPublicPageVisibility = await load();
     await fetchPublicPageVisibility(CLUB_ID);
-    expect(db.createClient).toHaveBeenCalledTimes(1);
-    expect(db.createPublicClient).not.toHaveBeenCalled();
+    expect(db.createPublicClient).toHaveBeenCalledTimes(1);
+    expect(db.createClient).not.toHaveBeenCalled();
     expect(db.schema).toHaveBeenCalledWith("onzio");
     expect(db.from).toHaveBeenCalledWith("clubs");
     expect(db.select).toHaveBeenCalledWith("public_page_visibility");
@@ -82,7 +82,7 @@ describe("fetchPublicPageVisibility", () => {
   });
 
   it("fails open when the client cannot even be created", async () => {
-    db.createClient.mockRejectedValue(new Error("missing NEXT_PUBLIC_SUPABASE_URL"));
+    db.createPublicClient.mockImplementation(() => { throw new Error("missing NEXT_PUBLIC_SUPABASE_URL"); });
     const fetchPublicPageVisibility = await load();
     await expect(fetchPublicPageVisibility(CLUB_ID)).resolves.toEqual({});
   });
@@ -119,12 +119,39 @@ describe("fetchPublicPageVisibility", () => {
 });
 
 describe("a club that is not live yet", () => {
-  it("still reads the owner's saved switches through the signed-in client, so their preview hides what they hid", async () => {
+  it("reads the saved switches through the anon public client (no cookies)", async () => {
     db.maybeSingle.mockResolvedValue({ data: { public_page_visibility: { stadium: false } }, error: null });
     const fetchPublicPageVisibility = await load();
     await expect(fetchPublicPageVisibility(CLUB_ID)).resolves.toEqual({ stadium: false });
+    expect(db.createPublicClient).toHaveBeenCalledTimes(1);
+    expect(db.createClient).not.toHaveBeenCalled();
+  });
+});
+
+describe("fetchAdminPageVisibility (member/admin, cookie session)", () => {
+  async function loadAdmin() {
+    vi.resetModules();
+    return (await import("@/lib/admin-page-visibility-query")).fetchAdminPageVisibility;
+  }
+
+  it("reads a not-yet-live club's saved switches through the signed-in cookie client, not the public one", async () => {
+    db.createClient.mockReset();
+    db.createClient.mockResolvedValue({ schema: db.schema });
+    db.maybeSingle.mockResolvedValue({ data: { public_page_visibility: { stadium: false } }, error: null });
+    const fetchAdminPageVisibility = await loadAdmin();
+    await expect(fetchAdminPageVisibility(CLUB_ID)).resolves.toEqual({ stadium: false });
     expect(db.createClient).toHaveBeenCalledTimes(1);
     expect(db.createPublicClient).not.toHaveBeenCalled();
+    expect(db.select).toHaveBeenCalledWith("public_page_visibility");
+    expect(db.eq).toHaveBeenCalledWith("id", CLUB_ID);
+  });
+
+  it("fails open to {} on error", async () => {
+    db.createClient.mockReset();
+    db.createClient.mockResolvedValue({ schema: db.schema });
+    db.maybeSingle.mockResolvedValue({ data: null, error: { code: "42703", message: "missing" } });
+    const fetchAdminPageVisibility = await loadAdmin();
+    await expect(fetchAdminPageVisibility(CLUB_ID)).resolves.toEqual({});
   });
 });
 
@@ -154,7 +181,7 @@ describe("tenant resolution stays out of it", () => {
     expect(walk("components/sites").filter(file => /public-page-visibility/.test(source(file)))).toEqual([]);
   });
 
-  it("only the cinematic@2 layout branch, the admin layout and the seven cinematic pages call the query", () => {
+  it("only the cinematic@2 layout branch, the seven cinematic pages call the query", () => {
     const callers = [...walk("app"), ...walk("lib")].filter(file => /public-page-visibility-query/.test(source(file))).sort();
     expect(callers).toEqual([
       "app/%5Fclubs/[slug]/contact/page.tsx",
@@ -165,7 +192,6 @@ describe("tenant resolution stays out of it", () => {
       "app/%5Fclubs/[slug]/stadium/parking/page.tsx",
       "app/%5Fclubs/[slug]/tickets/page.tsx",
       "app/%5Fclubs/[slug]/tickets/season-membership/page.tsx",
-      "app/admin/layout.tsx",
     ].sort());
     expect(callers.filter(file => file.startsWith("lib/"))).toEqual([]);
   });
@@ -181,7 +207,8 @@ describe("tenant resolution stays out of it", () => {
 
   it("the admin layout provides the map inside the club context so the switch can read it", () => {
     const layout = source("app/admin/layout.tsx");
-    expect(layout).toContain("fetchPublicPageVisibility(club.id)");
+    expect(layout).toContain("fetchAdminPageVisibility(club.id)");
+    expect(layout).not.toContain("public-page-visibility-query");
     expect(layout.indexOf("<ClubContextProvider")).toBeLessThan(layout.indexOf("<PublicPageVisibilityProvider"));
     expect(layout.indexOf("<PublicPageVisibilityProvider")).toBeLessThan(layout.lastIndexOf("{children}"));
   });

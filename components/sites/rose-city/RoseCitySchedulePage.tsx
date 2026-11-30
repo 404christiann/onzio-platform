@@ -2,7 +2,7 @@ import CinematicSchedulePage from "@/components/cinematic/CinematicSchedulePage"
 import type { getClubContextBySlug } from "@/lib/club-context";
 import { readPublicClubTimeZone } from "@/lib/public-club-time-zone";
 import { fetchActiveSeason, fetchSchedule } from "@/lib/queries";
-import { createClient } from "@/lib/supabase-server";
+import { createPublicClient } from "@/lib/supabase-server";
 
 type Club = Awaited<ReturnType<typeof getClubContextBySlug>>;
 
@@ -13,7 +13,7 @@ type Club = Awaited<ReturnType<typeof getClubContextBySlug>>;
 export default async function RoseCitySchedulePage({ club }: { club: Club }) {
   const nowIso = new Date().toISOString();
   const initial = await (async () => {
-    const client = (await createClient()).schema("onzio");
+    const client = createPublicClient().schema("onzio");
     const [season, timeZone] = await Promise.all([fetchActiveSeason(club.id, client), readPublicClubTimeZone(club.id)]);
     const fixtures = season ? await fetchSchedule(season.id, club.id, client) : [];
     return { data: { fixtures, seasonLabel: season?.label ?? "Current", timeZone }, failed: false, nowIso };

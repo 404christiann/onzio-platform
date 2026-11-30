@@ -32,30 +32,29 @@ it.each([null, { code: "42501" }])(
       data: { configuration: { template: { id: "editorial", version: 1 } } },
       error: null,
     });
-    const publicFrom = vi.fn().mockReturnValue({
-      select: () => ({ eq: () => ({ maybeSingle: publicRead }) }),
+    // No-userId path: one cookieless client serves clubs, club_domains and the document.
+    const publicFrom = vi.fn((table: string) => {
+      if (table === "clubs") {
+        const query = { select: () => query, eq: () => query,
+          maybeSingle: async () => ({ data: { id: "test-club", slug: "test-club" }, error: null }) };
+        return query;
+      }
+      if (table === "club_domains") {
+        const query = { select: () => query, eq: () => query, not: () => query,
+          single: async () => ({ data: { hostname: "test-club.localhost" } }) };
+        return query;
+      }
+      if (table === "presentation_state") {
+        const query = { select: () => query, eq: () => query,
+          maybeSingle: async () => ({ data: null, error: stateError }) };
+        return query;
+      }
+      expect(table).toBe("presentation_documents");
+      return { select: () => ({ eq: () => ({ maybeSingle: publicRead }) }) };
     });
     createPublicClient.mockReturnValue({ schema: () => ({ from: publicFrom }) });
-    createClient.mockResolvedValue({
-      schema: () => ({
-        from: (table: string) => {
-          if (table === "clubs") {
-            return { select: () => ({ eq: () => ({
-              maybeSingle: async () => ({ data: { id: "test-club", slug: "test-club" } }),
-            }) }) };
-          }
-          if (table === "club_domains") {
-            const query = { select: () => query, eq: () => query, not: () => query,
-              single: async () => ({ data: { hostname: "test-club.localhost" } }) };
-            return query;
-          }
-          expect(table).toBe("presentation_state");
-          return { select: () => ({ eq: () => ({
-            maybeSingle: async () => ({ data: null, error: stateError }),
-          }) }) };
-        },
-      }),
-    });
+    // Membership state is never consulted without a userId; the error only documents the scenario.
+    createClient.mockRejectedValue(stateError ?? new Error("session client must not be used"));
     await expect(getClubContextBySlug("test-club")).rejects.toThrowError(new ContractError("UNKNOWN_TENANT"));
     expect(publicFrom).toHaveBeenCalledWith("presentation_documents");
     expect(publicRead).toHaveBeenCalledOnce();

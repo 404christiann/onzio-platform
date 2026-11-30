@@ -7,7 +7,7 @@ import type { PublicPageVisibility } from "@/lib/public-page-visibility";
 
 const mocks = vi.hoisted(() => ({ club: vi.fn(), schema: vi.fn(), content: vi.fn(), visibility: vi.fn(), trusted: {} }));
 vi.mock("@/lib/club-context", () => ({ getClubContextBySlug: mocks.club }));
-vi.mock("@/lib/supabase-server", () => ({ createClient: async () => ({ schema: mocks.schema }) }));
+vi.mock("@/lib/supabase-server", () => ({ createClient: async () => ({ schema: mocks.schema }), createPublicClient: () => ({ schema: mocks.schema }) }));
 vi.mock("@/lib/cinematic-contact-query", () => ({ fetchCinematicContactContent: mocks.content }));
 vi.mock("@/lib/public-page-visibility-query", () => ({ fetchPublicPageVisibility: mocks.visibility }));
 vi.mock("@/components/cinematic/CinematicDestination", () => ({ default: () => createElement("p", null, "Contact pending") }));

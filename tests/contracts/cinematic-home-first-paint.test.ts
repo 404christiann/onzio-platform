@@ -22,7 +22,7 @@ vi.mock("@/lib/queries", () => ({
 }));
 vi.mock("@/lib/cinematic-identity", () => ({ fetchClubIdentity: mocks.fetchClubIdentity }));
 vi.mock("@/lib/club-context", () => ({ getClubContextBySlug: mocks.getClubContextBySlug }));
-vi.mock("@/lib/supabase-server", () => ({ createClient: mocks.createClient }));
+vi.mock("@/lib/supabase-server", () => ({ createPublicClient: mocks.createClient }));
 // The server renderer never runs effects, so the no-refetch check captures them and runs them by hand after the
 // render, the way the browser would after hydration. Server-side behaviour is unchanged (effects never run there).
 const effects = vi.hoisted(() => ({ captured: [] as Array<{ effect: () => unknown; deps?: readonly unknown[] }> }));
@@ -54,7 +54,7 @@ const serverClient = { schema: () => serverClient, marker: "request-client" };
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.getClubContextBySlug.mockResolvedValue(club);
-  mocks.createClient.mockResolvedValue({ schema: () => serverClient });
+  mocks.createClient.mockReturnValue({ schema: () => serverClient });
   mocks.fetchHomepageHeroContent.mockResolvedValue(null);
   mocks.fetchHomepageContent.mockResolvedValue({ hero: null, slideshowPhotos: [], slideshowSettings: null, behindTheRose: null });
   mocks.fetchSchedule.mockResolvedValue([fixture({})]);

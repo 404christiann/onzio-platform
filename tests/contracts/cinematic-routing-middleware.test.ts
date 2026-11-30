@@ -30,7 +30,7 @@ describe('published-template route guard', () => {
     state.published = document(2);
     const response = await middleware(request('/tickets'));
     expect(response.headers.get('x-middleware-rewrite')).toBe('http://alpha.localhost:3198/_clubs/alpha/tickets');
-    expect(state.calls).toEqual([1, 0]);
+    expect(state.calls).toEqual([0, 0]);
     expect(response.headers.get('x-onzio-cache-tenant')).toBe('11111111-1111-4111-8111-111111111111');
   });
   it('keeps existing tenant routes available without the new template', async () => {
@@ -38,6 +38,6 @@ describe('published-template route guard', () => {
       const response = await middleware(request(path));
       expect(response.headers.get('x-middleware-rewrite')).toContain('/_clubs/alpha');
     }
-    expect(state.calls).toEqual([1, 1, 1, 1, 1]);
+    expect(state.calls).toEqual([0, 0, 0, 0, 0]);
   });
 });

@@ -13,7 +13,7 @@ const mocks = vi.hoisted(() => ({
 }));
 vi.mock("@/lib/public-club-time-zone", () => ({ readPublicClubTimeZone: mocks.zone }));
 vi.mock("@/lib/cinematic-identity", () => ({ fetchClubIdentity: vi.fn(async () => null) }));
-vi.mock("@/lib/supabase-server", () => ({ createClient: async () => ({ schema: () => ({}) }) }));
+vi.mock("@/lib/supabase-server", () => ({ createClient: async () => ({ schema: () => ({}) }), createPublicClient: () => ({ schema: () => ({}) }) }));
 vi.mock("@/lib/queries", () => ({
   fetchActiveSeason: vi.fn(async () => ({ id: "season-1", label: "2027" })),
   fetchSchedule: vi.fn(async () => mocks.fixtures),
