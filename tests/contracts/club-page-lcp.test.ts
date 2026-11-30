@@ -30,14 +30,21 @@ describe("Rose City home: the raffle artwork is the mobile LCP image", () => {
     return renderToStaticMarkup(createElement(CinematicHome, { initialHeroContent: null }));
   };
 
-  it("loads the raffle eagerly at high priority, keeping its stored size", () => {
-    const raffle = imgFor(html(), "/raffle.webp");
+  it("loads the raffle eagerly, keeping its stored size, at high priority only on mobile where it is the LCP", () => {
+    const page = html();
+    const raffle = imgFor(page, "/raffle.webp");
     expect(raffle).not.toBe("");
     expect(raffle).toContain('loading="eager"');
-    expect(raffle.toLowerCase()).toContain('fetchpriority="high"');
     expect(raffle).not.toContain('loading="lazy"');
     expect(raffle).toContain('width="2264"');
     expect(raffle).toContain('height="3000"');
+    // High priority on the img itself would also apply on desktop, where the raffle is not the LCP.
+    expect(raffle.toLowerCase()).not.toContain("fetchpriority");
+    const preloads = page.match(/<link(?=[^>]*\srel="preload")(?=[^>]*\shref="\/raffle\.webp")[^>]*>/g) ?? [];
+    expect(preloads).toHaveLength(1);
+    const rafflePreload = preloads[0] ?? "";
+    expect(rafflePreload.toLowerCase()).toContain('fetchpriority="high"');
+    expect(rafflePreload).toContain('media="(max-width: 767px)"');
   });
 
   it("leaves the later ticket artwork lazy and at normal priority", () => {

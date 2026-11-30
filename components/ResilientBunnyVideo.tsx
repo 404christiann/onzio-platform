@@ -98,10 +98,13 @@ export default function ResilientBunnyVideo({
   useEffect(() => {
     if (!onVisualReady || editing || failed || (showPosterUntilPlaying ? playing : readyRef.current)) return;
     // A stalled network request may never emit loadeddata or error. Stop
-    // waiting after this budget; poster-first heroes already show the image.
-    const timeout = window.setTimeout(() => setFailed(true), 10_000);
+    // waiting after this budget; poster-first heroes already show the image, so clear the loader too.
+    const timeout = window.setTimeout(() => {
+      setFailed(true);
+      markVisualReady();
+    }, 10_000);
     return () => window.clearTimeout(timeout);
-  }, [onVisualReady, editing, failed, playing, showPosterUntilPlaying]);
+  }, [onVisualReady, editing, failed, playing, showPosterUntilPlaying]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const video = !editing && !failed ? (
     <video
