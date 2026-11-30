@@ -85,6 +85,7 @@ export default function Hero({
           alt={`${club.name} hero video`}
           className="h-full w-full object-cover"
           showPosterUntilPlaying
+          deferVideo
           priority
           onVisualReady={() => {
             setAcademyMediaReady(true);
