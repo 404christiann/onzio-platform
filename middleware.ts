@@ -15,6 +15,13 @@ export { isPublicTenantPath };
 // (it only skips images). Never under /api or /admin.
 const STATIC_PUBLIC_FILE = /^\/(?!api(?:\/|$)|admin(?:\/|$)|_clubs(?:\/|$)|%5fclubs(?:\/|$))[^?#]*\.(?:otf|ttf|woff2?|mp4|webm|txt|json)$/i;
 
+const UUID_PATTERN = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
+// /r/<sponsorId> and its internal rewrite /_clubs/<slug>/r/<sponsorId>.
+const SPONSOR_CLICK_PATH = new RegExp(
+  `^(?:/r|/(?:_clubs|%5fclubs)/[^/]+/r)/${UUID_PATTERN}$`,
+  "i",
+);
+
 function isInternalClubPath(pathname: string, slug: string): boolean {
   const internalPath = pathname.replace(/^\/%5fclubs(?=\/|$)/i, "/_clubs");
   return internalPath === `/_clubs/${slug}` || internalPath.startsWith(`/_clubs/${slug}/`);
@@ -59,6 +66,8 @@ type ResolvedTenant = {
  */
 export function isPublicClubPageRequest(method: string, pathname: string, slug: string | null): boolean {
   if (method !== "GET" && method !== "HEAD") return false;
+  // Sponsor click redirect: the handler records isStaff from the session, so auth must run.
+  if (SPONSOR_CLICK_PATH.test(pathname)) return false;
   if (isPublicTenantPath(pathname)) return true;
   return slug
     ? isInternalClubPath(pathname, slug)
@@ -197,8 +206,12 @@ async function handleTenantRequest(request: NextRequest, robotsState: RobotsStat
     onzio: OnzioClient,
     cacheResult: boolean,
   ): Promise<ResolvedTenant | null> => {
-    const cached = readCachedTenant(hostname);
-    if (cached) return cached;
+    // Only the public club page GET/HEAD lookup may read the identity cache; the
+    // session path (admin, API, billing) always hits the database.
+    if (cacheResult) {
+      const cached = readCachedTenant(hostname);
+      if (cached) return cached;
+    }
     const resolved = await lookupTenant(onzio);
     if (resolved && cacheResult && resolved.via !== "rpc") {
       writeCachedTenant(hostname, { ...resolved, via: resolved.via });

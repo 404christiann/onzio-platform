@@ -113,6 +113,16 @@ describe("public club page auth skip (middleware)", () => {
     expect(response.headers.get("x-middleware-rewrite")).toContain("/_clubs/club");
   });
 
+  it("GET /r/<sponsorId> with a session runs auth and forwards the user id", async () => {
+    const userId = "44444444-4444-4444-8444-444444444444";
+    state.getUser.mockResolvedValue({ data: { user: { id: userId } } });
+    const response = await middleware(
+      request("/r/55555555-5555-4555-8555-555555555555", "GET", "club.example", SESSION_COOKIE),
+    );
+    expect(state.getUser).toHaveBeenCalled();
+    expect(response.headers.get("x-middleware-request-x-onzio-user-id")).toBe(userId);
+  });
+
   it("a verified club_domains host skips too", async () => {
     const response = await middleware(request("/", "GET", "club.example"));
     expect(response.status).toBe(200);
@@ -188,6 +198,15 @@ describe("public tenant identity cache", () => {
     expect(state.domainLookups).toBe(2);
   });
 
+  it("only public GET/HEAD reads the cache; admin bypasses it", async () => {
+    await middleware(request("/", "GET", "club.example"));
+    expect(state.domainLookups).toBe(1);
+    await middleware(request("/admin", "GET", "club.example"));
+    expect(state.domainLookups).toBe(2);
+    await middleware(request("/schedule", "GET", "club.example"));
+    expect(state.domainLookups).toBe(2);
+  });
+
   it("expires after the TTL", async () => {
     vi.useFakeTimers();
     try {
@@ -208,6 +227,14 @@ describe("shouldSkipPublicAuth", () => {
     expect(shouldSkipPublicAuth({ method: "GET", pathname: "/", tenant: club })).toBe(true);
     expect(shouldSkipPublicAuth({ method: "HEAD", pathname: "/schedule", tenant: { slug: "club", via: "slug" } })).toBe(true);
     expect(shouldSkipPublicAuth({ method: "GET", pathname: "/_clubs/club/roster", tenant: club })).toBe(true);
+  });
+
+  it("never skips sponsor click redirects (auth must run for isStaff)", () => {
+    const id = "55555555-5555-4555-8555-555555555555";
+    expect(shouldSkipPublicAuth({ method: "GET", pathname: `/r/${id}`, tenant: club })).toBe(false);
+    expect(shouldSkipPublicAuth({ method: "GET", pathname: `/_clubs/club/r/${id}`, tenant: club })).toBe(false);
+    expect(isPublicClubPageRequest("GET", `/r/${id}`, null)).toBe(false);
+    expect(isPublicClubPageRequest("GET", `/_clubs/club/r/${id}`, "club")).toBe(false);
   });
 
   it("never skips other methods, admin, api, other tenants' internal paths, the rpc fallback or no tenant", () => {
