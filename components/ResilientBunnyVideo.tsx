@@ -96,15 +96,17 @@ export default function ResilientBunnyVideo({
   }, [failed, editing]);
 
   useEffect(() => {
-    if (!onVisualReady || editing || failed || (showPosterUntilPlaying ? playing : readyRef.current)) return;
+    if (!onVisualReady || editing || (showPosterUntilPlaying ? playing : readyRef.current)) return;
     // A stalled network request may never emit loadeddata or error. Stop
     // waiting after this budget; poster-first heroes already show the image, so clear the loader too.
+    // `failed` is deliberately neither a condition nor a dep: after an autoplay denial or video error the poster
+    // request can still hang, so the same clock (not a restarted one) must keep running to clear the loader.
     const timeout = window.setTimeout(() => {
       setFailed(true);
       markVisualReady();
     }, 10_000);
     return () => window.clearTimeout(timeout);
-  }, [onVisualReady, editing, failed, playing, showPosterUntilPlaying]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [onVisualReady, editing, playing, showPosterUntilPlaying]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const video = !editing && !failed ? (
     <video

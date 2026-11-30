@@ -92,4 +92,22 @@ describe("Diverse City hero: the loading cover clears when the media was ready b
     expect(container.querySelector("video")).toBeNull();
     expect(container.querySelector(POSTER)).not.toBeNull();
   });
+
+  it("clears after the 10s budget when autoplay is denied and the poster request hangs", async () => {
+    vi.useFakeTimers();
+    const play = vi.fn(() => Promise.reject(new DOMException("autoplay blocked", "NotAllowedError")));
+    media({ paused: true, readyState: 0, play, posterComplete: false });
+    const onReady = await renderHero();
+    expect(play).toHaveBeenCalled();
+    // The denial already swapped the video for the poster, which never fires load or error.
+    expect(container.querySelector("video")).toBeNull();
+    expect(container.querySelector(POSTER)).not.toBeNull();
+    await act(async () => { vi.advanceTimersByTime(9_999); });
+    expect(onReady).not.toHaveBeenCalled();
+    expect(container.textContent).toContain(COVER);
+    await act(async () => { vi.advanceTimersByTime(1); });
+    expect(onReady).toHaveBeenCalledTimes(1);
+    expect(container.textContent).not.toContain(COVER);
+    expect(container.querySelector(POSTER)).not.toBeNull();
+  });
 });
