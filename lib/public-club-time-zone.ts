@@ -6,9 +6,14 @@ import { createPublicClient } from "@/lib/supabase-server";
 // tenant resolution (lib/club-context.ts never selects it: the 2026-08-14
 // outage). Time-boxed like loadAcademyShellBranding. A successful row may
 // legitimately resolve to Los Angeles (clubTimeZoneOrDefault) and is cached. A
-// query error, missing row, thrown read or timeout THROWS: the public pages are
-// ISR, so a fallback would be baked into the Full Route Cache. Nothing failed is
-// stored in the Data Cache either (the loader throws inside it).
+// query error, missing row, thrown read or timeout THROWS, and nothing failed is
+// stored in the Data Cache (the loader throws inside it), so the next render
+// retries the read. This loader stays strict: it never returns a fallback.
+//
+// Callers fail open on purpose, at the call site (lib/fail-open.ts): a failed
+// read renders in DEFAULT_CLUB_TIME_ZONE rather than failing the page. The
+// public pages are ISR, so that fallback render CAN be baked into the Full
+// Route Cache until it revalidates (300s, or the next publish).
 
 const BUDGET_MS = 1_500;
 
