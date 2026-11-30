@@ -20,10 +20,12 @@ function QuietLoadingState({
   label,
   className,
   page = false,
+  ariaLabel = label,
 }: {
   label: string;
   className: string;
   page?: boolean;
+  ariaLabel?: string;
 }) {
   return (
     <div
@@ -31,7 +33,7 @@ function QuietLoadingState({
       className={"flex items-center justify-center bg-white px-6 " + className}
       aria-busy="true"
       role="status"
-      aria-label={label}
+      aria-label={ariaLabel}
     >
       <div className="flex flex-col items-center gap-4 text-center">
         <span
@@ -48,6 +50,14 @@ function QuietLoadingState({
 
 export function AcademyPageLoadingSkeleton({ label = "Loading page…" }: { label?: string }) {
   return <QuietLoadingState label={label} className="min-h-[100svh] pt-24 sm:pt-28" page />;
+}
+
+/**
+ * The page loader's look for a pending client navigation, fixed over the page and under the header. It is not a
+ * page loader: no data-academy-page-loading (the footer stays and nothing reflows) and no scroll lock.
+ */
+export function AcademyRouteChangeOverlay({ label = "Loading page…" }: { label?: string }) {
+  return <QuietLoadingState label={label} ariaLabel="Loading page" className="fixed inset-0 z-40 pt-24 sm:pt-28" />;
 }
 
 export function AcademyInteriorLoadingSkeleton({ shop = false }: { shop?: boolean }) {

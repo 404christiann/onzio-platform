@@ -2,7 +2,8 @@
 
 import CinematicFooter from "@/components/cinematic/CinematicFooter";
 import Image from "@/components/ResilientImage";
-import Link from "next/link";
+// In-club navigation: next/link plus the pending report behind the route-change indicator.
+import Link from "@/components/ClubPageLink";
 import { useEffect, useMemo, useState } from "react";
 import PoweredByOnzio from "@/components/PoweredByOnzio";
 import { useClubBranding } from "@/components/ClubBrandingProvider";
