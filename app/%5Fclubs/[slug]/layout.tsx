@@ -17,6 +17,7 @@ import { getClubContextBySlug } from "@/lib/club-context";
 import { loadAcademyShellBranding } from "@/lib/academy-shell-branding";
 import { readPublicClubTimeZone } from "@/lib/public-club-time-zone";
 import { DEFAULT_CLUB_TIME_ZONE } from "@/lib/club-time";
+import { failOpen } from "@/lib/fail-open";
 import AcademyRouteLoadingSkeleton from "@/components/sites/diverse-city/RouteLoadingSkeleton";
 import AcademyShell from "@/components/sites/diverse-city/Shell";
 import type { ClubContext } from "@/lib/club-context";
@@ -84,16 +85,6 @@ async function AcademyBrandedShell({ club, children }: { club: ClubContext; chil
       <AcademyShell>{children}</AcademyShell>
     </ClubBrandingProvider>
   );
-}
-
-// Runs a layout side read, logging and returning `fallback` if it fails. Never used for the club-context lookup.
-async function failOpen<T>(label: string, read: () => Promise<T>, fallback: T): Promise<T> {
-  try {
-    return await read();
-  } catch (error) {
-    console.error(`club layout: ${label} read failed`, error);
-    return fallback;
-  }
 }
 
 export default async function TenantLayout({

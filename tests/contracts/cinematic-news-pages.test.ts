@@ -6,7 +6,7 @@ import { NextRequest } from "next/server";
 const mocks = vi.hoisted(() => {
   process.env.NEXT_PUBLIC_SUPABASE_URL = "http://127.0.0.1:55321";
   process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = "test-anon-key";
-  return { club: vi.fn(), identity: vi.fn(), tables: {} as Record<string, unknown[]> };
+  return { club: vi.fn(), identity: vi.fn(), zone: vi.fn(), tables: {} as Record<string, unknown[]> };
 });
 vi.mock("@/lib/queries", () => ({ fetchSiteSponsorLogos: vi.fn(async () => []) }));
 vi.mock("@/components/cinematic/CinematicNewsPartners", () => ({ default: () => createElement("p", null, "Partner strip") }));
@@ -19,7 +19,7 @@ vi.mock("next/cache", () => ({
   unstable_cache: (load: () => Promise<unknown>) => load,
   revalidateTag: () => undefined,
 }));
-vi.mock("@/lib/public-club-time-zone", () => ({ readPublicClubTimeZone: async () => "America/Los_Angeles" }));
+vi.mock("@/lib/public-club-time-zone", () => ({ readPublicClubTimeZone: mocks.zone }));
 
 /** A stand-in for the trusted server client: every filter chains, awaiting returns the table's rows. */
 function table(name: string) {
@@ -64,6 +64,7 @@ describe("RC2027-NEWS public pages", () => {
     process.env.NEXT_PUBLIC_SUPABASE_URL = "http://127.0.0.1:55321";
     mocks.club.mockResolvedValue({ id: "rose-city-id", name: "Rose City FC", presentationTemplateKey: "cinematic@2" });
     mocks.identity.mockResolvedValue({ timeZone: "America/Los_Angeles" });
+    mocks.zone.mockResolvedValue("America/Los_Angeles");
     mocks.tables = { cinematic_news_articles: [foothill, community, removed], media_assets: [cover] };
   });
 
@@ -97,6 +98,16 @@ describe("RC2027-NEWS public pages", () => {
     expect(html).toContain('alt="Six Rose City FC lockers"');
     expect(html).toMatch(/<a[^>]*href="\/community\/partnership"[^>]*>Partner with us<\/a>/);
     expect(html).toContain("Partner strip");
+  });
+
+  it("a failed time zone read fails open to Los Angeles: the article still renders its Pacific date, not UTC", async () => {
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    mocks.tables.cinematic_news_articles = [foothill];
+    mocks.zone.mockRejectedValue(new Error("zone read failed"));
+    const html = renderToStaticMarkup(await NewsArticleRoute({ params: articleParams(SLUG) }));
+    expect(html).toContain("Friday, Nov 20, 2026 at 12:00 PM");
+    expect(html).not.toContain("8:00 PM");
+    spy.mockRestore();
   });
 
   it("returns not found for an unknown or removed article and for other site designs", async () => {

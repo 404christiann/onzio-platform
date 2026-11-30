@@ -2,6 +2,8 @@ import { notFound } from "next/navigation";
 import { getClubContextBySlug } from "@/lib/club-context";
 import { createPublicClient } from "@/lib/supabase-server";
 import { cachedPublicClubRead } from "@/lib/public-club-cache";
+import { failOpen } from "@/lib/fail-open";
+import { DEFAULT_CLUB_TIME_ZONE } from "@/lib/club-time";
 import { readPublicClubTimeZone } from "@/lib/public-club-time-zone";
 import { isNewsSlug } from "@/lib/cinematic-news";
 import { fetchNewsArticle } from "@/lib/cinematic-news-query";
@@ -32,7 +34,7 @@ export default async function NewsArticlePage({ params }: { params: Promise<{ sl
   }
   const [article, timeZone, sponsors] = await Promise.all([
     cachedPublicClubRead(club.id, ["news-article", articleSlug], () => fetchNewsArticle(club.id, articleSlug, db)),
-    readPublicClubTimeZone(club.id),
+    failOpen("time zone", () => readPublicClubTimeZone(club.id), DEFAULT_CLUB_TIME_ZONE),
     cachedPublicClubRead(club.id, ["news-partner-sponsors"], () => newsPartnerSponsors(club.id, db)),
   ]);
   if (!article) notFound();

@@ -5,7 +5,8 @@ import { readCinematicHomepageContent } from "@/lib/public-cinematic-reads";
 import { cachedPublicClubRead } from "@/lib/public-club-cache";
 import AcademyTryoutsPage from "@/components/sites/diverse-city/AcademyTryoutsPage";
 import { getClubContextBySlug } from "@/lib/club-context";
-import { clubToday } from "@/lib/club-time";
+import { clubToday, DEFAULT_CLUB_TIME_ZONE } from "@/lib/club-time";
+import { failOpen } from "@/lib/fail-open";
 import { readPublicClubTimeZone } from "@/lib/public-club-time-zone";
 import {
   fetchContactProfile,
@@ -32,7 +33,7 @@ export default async function TenantTryoutsPage({
   if (codeSiteFor(club) !== "diverse-city") notFound();
   const onzio = createPublicClient().schema("onzio");
   // A tryout closes the day after its date in the club's own time zone.
-  const today = clubToday(await readPublicClubTimeZone(club.id));
+  const today = clubToday(await failOpen("time zone", () => readPublicClubTimeZone(club.id), DEFAULT_CLUB_TIME_ZONE));
   const [tryouts, contactProfile, content] = await Promise.all([
     cachedPublicClubRead(club.id, ["tryouts", today], () => fetchTryouts(club.id, onzio, today)),
     cachedPublicClubRead(club.id, ["contact-profile"], () => fetchContactProfile(club.id, onzio)),
