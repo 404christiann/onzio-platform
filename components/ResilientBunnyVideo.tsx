@@ -17,6 +17,11 @@ type Props = {
   showPosterUntilPlaying?: boolean;
   /** The poster is the page's LCP image: fetch it at high priority. */
   priority?: boolean;
+  /**
+   * With `showPosterUntilPlaying`: render only the poster on the server and on first paint, then mount the video
+   * (preload="none") once the poster has loaded or the browser is idle, and crossfade it in over the poster.
+   */
+  deferVideo?: boolean;
 };
 
 /**
@@ -35,6 +40,7 @@ export default function ResilientBunnyVideo({
   onVisualReady,
   showPosterUntilPlaying = false,
   priority = false,
+  deferVideo = false,
 }: Props) {
   const preview = useHomepagePreview();
   const [reducedMotion, setReducedMotion] = useState(false);
@@ -47,6 +53,9 @@ export default function ResilientBunnyVideo({
   const editing = preview !== null && (!preview.playback || reducedMotion);
   const [failed, setFailed] = useState(false);
   const [playing, setPlaying] = useState(false);
+  const deferring = deferVideo && showPosterUntilPlaying;
+  const [videoEnabled, setVideoEnabled] = useState(!deferring);
+  const [posterHidden, setPosterHidden] = useState(false);
   const videoRef = useRef<HTMLVideoElement>(null);
   const frameRef = useRef<HTMLDivElement>(null);
   const readyRef = useRef(false);
@@ -57,17 +66,41 @@ export default function ResilientBunnyVideo({
   };
 
   // When server-rendered (the Diverse City hero), the poster can finish loading, or the video start playing, before
-  // React attaches onLoad/onPlaying. Catch up once on mount so the hero loader does not sit out the 10s budget.
+  // React attaches onLoad/onPlaying. Catch up on mount (and when a deferred video mounts) so the hero loader does
+  // not sit out the 10s budget.
   useEffect(() => {
     const video = videoRef.current;
     if (video && !video.paused && video.readyState >= 3) {
       setPlaying(true);
+      setPosterHidden(true);
       markVisualReady();
     } else if (video && !showPosterUntilPlaying && video.readyState >= 2) {
       markVisualReady();
     }
-    if (frameRef.current?.querySelector("img")?.complete) markVisualReady();
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+    if (frameRef.current?.querySelector("img")?.complete) {
+      markVisualReady();
+      setVideoEnabled(true);
+    }
+  }, [videoEnabled]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // A deferred video waits for the poster's load (above, or its onLoad) or the first idle period, so the poster
+  // keeps the bandwidth until it is painted. Without requestIdleCallback it mounts right after hydration.
+  useEffect(() => {
+    if (videoEnabled) return;
+    if (typeof window.requestIdleCallback !== "function") {
+      setVideoEnabled(true);
+      return;
+    }
+    const handle = window.requestIdleCallback(() => setVideoEnabled(true), { timeout: 2_000 });
+    return () => window.cancelIdleCallback(handle);
+  }, [videoEnabled]);
+
+  // Crossfade: once the video plays, the poster above it fades out, then leaves the DOM.
+  useEffect(() => {
+    if (!playing || posterHidden) return;
+    const timeout = window.setTimeout(() => setPosterHidden(true), 600);
+    return () => window.clearTimeout(timeout);
+  }, [playing, posterHidden]);
 
   // The `autoPlay` attribute alone is not reliably honored when the element
   // mounts client-side (most of these sections render with `ssr: false`): the video
@@ -93,7 +126,7 @@ export default function ResilientBunnyVideo({
     play();
     document.addEventListener("touchstart", play, { once: true });
     return () => document.removeEventListener("touchstart", play);
-  }, [failed, editing]);
+  }, [failed, editing, videoEnabled]);
 
   useEffect(() => {
     if (!onVisualReady || editing || (showPosterUntilPlaying ? playing : readyRef.current)) return;
@@ -108,14 +141,14 @@ export default function ResilientBunnyVideo({
     return () => window.clearTimeout(timeout);
   }, [onVisualReady, editing, playing, showPosterUntilPlaying]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const video = !editing && !failed ? (
+  const video = !editing && !failed && videoEnabled ? (
     <video
       ref={videoRef}
       autoPlay
       muted
       loop
       playsInline
-      preload="auto"
+      preload={deferring ? "none" : "auto"}
       poster={posterSrc}
       aria-label={alt}
       className={showPosterUntilPlaying ? `${className ?? ""} absolute inset-0` : className}
@@ -135,15 +168,21 @@ export default function ResilientBunnyVideo({
     return (
       <div ref={frameRef} className="relative h-full w-full">
         {video}
-        {(!playing || editing || failed) && (
+        {(!posterHidden || editing || failed) && (
           <ResilientNativeImage
             src={posterSrc}
             alt={alt}
-            className={`${className ?? ""} absolute inset-0`}
+            className={`${className ?? ""} absolute inset-0 motion-safe:transition-opacity motion-safe:duration-500${playing && !editing && !failed ? " opacity-0" : ""}`}
             style={style}
             fetchPriority={priority ? "high" : undefined}
-            onLoad={markVisualReady}
-            onError={markVisualReady}
+            onLoad={() => {
+              markVisualReady();
+              setVideoEnabled(true);
+            }}
+            onError={() => {
+              markVisualReady();
+              setVideoEnabled(true);
+            }}
           />
         )}
       </div>
