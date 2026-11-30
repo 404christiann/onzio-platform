@@ -3,11 +3,11 @@
 import { usePathname } from "next/navigation";
 import { ClubBrandingProvider } from "@/components/ClubBrandingProvider";
 import { useClubContext } from "@/components/ClubContextProvider";
-import { AcademyPageLoadingSkeleton as AcademyPageLoadingSurface } from "./LoadingSkeleton";
+import { AcademyPageLoadingSkeleton as AcademyPageLoadingSurface, AcademyRouteChangeOverlay } from "./LoadingSkeleton";
 import Nav from "./Nav";
 import { academyLoadingRoute } from "./routes";
 
-function AcademyPageFrame({ pathname, clubName }: { pathname: string; clubName?: string }) {
+function AcademyPageFrame({ pathname, clubName, overlay = false }: { pathname: string; clubName?: string; overlay?: boolean }) {
   const route = academyLoadingRoute(pathname);
   const labels = {
     home: clubName ? "Loading " + clubName + "…" : "Loading home…",
@@ -22,14 +22,18 @@ function AcademyPageFrame({ pathname, clubName }: { pathname: string; clubName?:
     registration: "Loading registration…",
     simple: "Loading page…",
   };
+  if (overlay) return <AcademyRouteChangeOverlay label={labels[route]} />;
   return <AcademyPageLoadingSurface label={labels[route]} />;
 }
 
-/** Page-only fallback for client navigation under the already resolved nav. */
-export function AcademyRoutePageLoading() {
+/**
+ * Page-only loader for client navigation under the already resolved nav. `pathname` is the destination when the
+ * caller knows it (the label follows it); `overlay` floats the loader over the page instead of taking its place.
+ */
+export function AcademyRoutePageLoading({ pathname: destination, overlay = false }: { pathname?: string | null; overlay?: boolean } = {}) {
   const club = useClubContext();
   const pathname = usePathname();
-  return <AcademyPageFrame pathname={pathname} clubName={club.name} />;
+  return <AcademyPageFrame pathname={destination ?? pathname} clubName={club.name} overlay={overlay} />;
 }
 
 /**

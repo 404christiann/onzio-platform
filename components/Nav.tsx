@@ -2,7 +2,8 @@
 
 import CinematicNav from "@/components/cinematic/CinematicNav";
 import { useEffect, useRef, useState } from "react";
-import Link from "next/link";
+// In-club navigation: next/link plus the pending report behind the route-change indicator.
+import Link from "@/components/ClubPageLink";
 import { useHomepagePreview } from "@/lib/homepage-editor/preview-context";
 import Image from "@/components/ResilientImage";
 import { usePathname } from "next/navigation";

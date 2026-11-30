@@ -6,6 +6,7 @@ import { withoutHiddenHomepageSections } from "@/lib/cinematic-homepage-content"
 import { readCinematicHomepageContent } from "@/lib/public-cinematic-reads";
 import Nav from "@/components/Nav";
 import Footer from "@/components/Footer";
+import ClubRouteChangeIndicator, { AcademyRouteChangeIndicator } from "@/components/ClubRouteChangeIndicator";
 import { ClubContextProvider } from "@/components/ClubContextProvider";
 import { PublicPageVisibilityProvider } from "@/components/PublicPageVisibilityProvider";
 import { fetchPublicPageVisibility } from "@/lib/public-page-visibility-query";
@@ -132,7 +133,7 @@ export default async function TenantLayout({
       console.error("club layout: homepage content read failed", error);
     }
     const pageVisibility = await pageVisibilityRead;
-    return <ClubContextProvider club={club}><PublicPageVisibilityProvider visibility={pageVisibility}>{withTelemetry(<><CinematicDisplayFont /><ClubTimeZoneProvider timeZone={timeZone}><ClubBrandingProvider><CinematicShell initialContent={initialContent}>{children}</CinematicShell></ClubBrandingProvider></ClubTimeZoneProvider></>)}</PublicPageVisibilityProvider></ClubContextProvider>;
+    return <ClubContextProvider club={club}><PublicPageVisibilityProvider visibility={pageVisibility}>{withTelemetry(<><CinematicDisplayFont /><ClubRouteChangeIndicator /><ClubTimeZoneProvider timeZone={timeZone}><ClubBrandingProvider><CinematicShell initialContent={initialContent}>{children}</CinematicShell></ClubBrandingProvider></ClubTimeZoneProvider></>)}</PublicPageVisibilityProvider></ClubContextProvider>;
   }
 
   // The header remains usable while branding is pending (Header Stays), and programs load independently inside Nav.
@@ -157,6 +158,8 @@ export default async function TenantLayout({
         {withTelemetry(
           <ClubTimeZoneProvider timeZone={timeZone}>
             <ClubBrandingProvider>
+              {/* Client-navigation loader: a fixed overlay beside the shell, never a boundary around the page. */}
+              <AcademyRouteChangeIndicator />
               <AcademyShell header={header} footer={footer}>{children}</AcademyShell>
             </ClubBrandingProvider>
           </ClubTimeZoneProvider>,
@@ -172,6 +175,7 @@ export default async function TenantLayout({
           <ClubBrandingProvider>
             <TemplateFontScope templateKey={club.presentationTemplateKey}>
               <Nav />
+              <ClubRouteChangeIndicator />
               <main>{children}</main>
               <Footer />
             </TemplateFontScope>

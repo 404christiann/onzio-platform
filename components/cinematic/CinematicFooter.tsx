@@ -1,6 +1,7 @@
 "use client";
 
-import Link from "next/link";
+// In-club navigation: next/link plus the pending report behind the route-change indicator.
+import Link from "@/components/ClubPageLink";
 import { useEffect, useState } from "react";
 import { useClubContext } from "@/components/ClubContextProvider";
 import { useClubBranding } from "@/components/ClubBrandingProvider";
