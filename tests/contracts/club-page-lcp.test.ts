@@ -13,9 +13,14 @@ vi.mock("@/components/ClubBrandingProvider", () => ({ useClubBranding: () => ({ 
 vi.mock("@/components/cinematic/CinematicContent", () => ({ useCinematicContent: () => ({ content: state.content, loading: false }) }));
 vi.mock("@/lib/queries", () => ({
   fetchHomepageContent: vi.fn(), fetchSchedule: vi.fn(), fetchShopKitContent: vi.fn(), fetchSiteSponsorLogos: vi.fn(), fetchHomepageHeroContent: vi.fn(),
+  fetchSiteSocialLinks: () => Promise.resolve([]),
 }));
 vi.mock("@/lib/cinematic-identity", () => ({ fetchClubIdentity: vi.fn() }));
 import CinematicHome from "@/components/cinematic/CinematicHome";
+import CinematicFooter from "@/components/cinematic/CinematicFooter";
+import CinematicPhotos from "@/components/cinematic/CinematicPhotos";
+import { CinematicReplay } from "@/components/cinematic/CinematicMatchResult";
+import type { Fixture } from "@/lib/data";
 import AcademyHero from "@/components/sites/diverse-city/Hero";
 import { ACADEMY_HERO_FRAME } from "@/components/sites/diverse-city/LoadingSkeleton";
 
@@ -51,6 +56,69 @@ describe("Rose City home: the raffle artwork is the mobile LCP image", () => {
     const ticket = imgFor(html(), "/ticket.webp");
     expect(ticket).toContain('loading="lazy"');
     expect(ticket).not.toContain("fetchpriority");
+  });
+});
+
+describe("Rose City below-the-fold images are not hoisted as image preloads", () => {
+  // React hoists <link rel="preload" as="image"> for every non-lazy <img> in server HTML.
+  const imagePreloadTargets = (html: string) =>
+    (html.match(/<link\b[^>]*>/gi) ?? [])
+      .filter(tag => /\srel=["']?preload\b/i.test(tag))
+      .filter(tag => /\sas=["']?image\b/i.test(tag) || /\simagesrcset=/i.test(tag) || /\shref=["']?[^"'\s>]+\.(?:png|jpe?g|webp|avif|gif|svg)\b/i.test(tag))
+      .flatMap(tag => [tag.match(/\shref=["']?([^"'\s>]+)/i)?.[1], ...(tag.match(/\simagesrcset=["']([^"']+)["']/i)?.[1]?.split(",").map(part => part.trim().split(/\s+/)[0]) ?? [])])
+      .filter((target): target is string => Boolean(target));
+
+  // The only image preload allowed when rendering CinematicFooter + CinematicPhotos + CinematicReplay in these cases.
+  // "/crest.png" is the replay card crest, and also the footer's default (no footerLogo) crest and the header crest;
+  // React hoists one preload for that URL. The raffle LCP preload, the cinematic hero poster and the header partner
+  // are intentionally eager on the full home page but are not in this render, so they are not on this list.
+  // If you add an intentionally eager <img> to these three components, add its src here and say why in this comment.
+  // Otherwise mark the image loading="lazy".
+  const ROSE_BELOW_FOLD_IMAGE_PRELOAD_ALLOWLIST: readonly string[] = ["/crest.png"];
+  const sharedLazySrcs = ["/p1.webp", "/images/onzio/onzio-wordmark-white.png", "/rose-city/icons/watch-on-youtube-white.png"];
+  const fixture: Fixture = {
+    date: "2027-03-20", time: "19:45", opponent: "Ocelot FC", opponentShortName: "OCFC", opponentLogoUrl: "/ocelot.png",
+    competition: "UPSL Premier Regular Season", home: true, venue: "Robinson Stadium",
+    roseCityScore: 1, opponentScore: 0, scorers: [],
+  };
+  const renderBelowFold = (value: CinematicHomepageContent) => {
+    state.content = value;
+    return [
+      renderToStaticMarkup(createElement(CinematicFooter)),
+      renderToStaticMarkup(createElement(CinematicPhotos, { photos: [{ id: "p1", url: "/p1.webp", alt: "One" }, { id: "p2", url: "/p2.webp", alt: "Two" }] })),
+      renderToStaticMarkup(createElement(CinematicReplay, { fixture, clubLabel: "RCFC", crestUrl: "/crest.png" })),
+    ].join("");
+  };
+  const expectOnlyAllowlistedPreloads = (html: string, lazySrcs: string[]) => {
+    for (const src of lazySrcs) expect(imgFor(html, src), `${src} <img> rendered`).not.toBe("");
+    const preloaded = imagePreloadTargets(html);
+    for (const src of lazySrcs) expect(preloaded, `${src} must not be preloaded`).not.toContain(src);
+    for (const src of ROSE_BELOW_FOLD_IMAGE_PRELOAD_ALLOWLIST) expect(preloaded, `${src} (allowlisted crest) must still hoist`).toContain(src);
+    const unexpected = [...new Set(preloaded)].filter(src => !ROSE_BELOW_FOLD_IMAGE_PRELOAD_ALLOWLIST.includes(src));
+    expect(
+      unexpected,
+      `${unexpected.map(src => JSON.stringify(src)).join(", ")} ${unexpected.length === 1 ? "is" : "are"} preloaded but not in ROSE_BELOW_FOLD_IMAGE_PRELOAD_ALLOWLIST. ` +
+        'If this image is intentionally eager, add it to that allowlist and explain why; otherwise mark it loading="lazy".',
+    ).toEqual([]);
+  };
+
+  it("keeps the first slide, footer logo, Onzio wordmark and YouTube logo lazy, leaving only the crest", () => {
+    const value = defaultCinematicHomepageContent();
+    value.footerLogo = { assetId: "asset", url: "https://cdn.test/rcfc.webp", alt: "RCFC" };
+    expectOnlyAllowlistedPreloads(renderBelowFold(value), [...sharedLazySrcs, "https://cdn.test/rcfc.webp"]);
+  });
+
+  it("renders the default footer crest eagerly without a footer logo, still preloading only the crest", () => {
+    const value = defaultCinematicHomepageContent();
+    expect(value.footerLogo?.url, "default content has no footer logo").toBeFalsy();
+    const html = renderBelowFold(value);
+    const footerHtml = html.slice(0, html.indexOf("</footer>") + "</footer>".length);
+    const crest = imgFor(footerHtml, "/crest.png");
+    expect(crest, "default footer crest <img> rendered").not.toBe("");
+    expect(crest).toContain('width="52"');
+    expect(crest).toContain('height="52"');
+    expect(crest).not.toContain('loading="lazy"');
+    expectOnlyAllowlistedPreloads(html, sharedLazySrcs);
   });
 });
 
