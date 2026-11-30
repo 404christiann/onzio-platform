@@ -82,6 +82,19 @@ describe("Diverse City hero: the poster is first, the video follows", () => {
     expect(container!.querySelector("video")).not.toBeNull();
   });
 
+  it("mounts the video on hydration, without waiting for idle, when the poster is already complete", async () => {
+    // The poster finished loading before React attached onLoad; requestIdleCallback is still the stub above.
+    // naturalWidth must be non-zero so ResilientNativeImage does not treat complete+empty as a broken image.
+    stub(HTMLImageElement.prototype, "complete", { get: () => true });
+    stub(HTMLImageElement.prototype, "naturalWidth", { get: () => 1920 });
+    await mount();
+    const video = container!.querySelector("video")!;
+    expect(video).not.toBeNull();
+    expect(video.getAttribute("preload")).toBe("none");
+    expect(video.muted).toBe(true);
+    expect(container!.querySelector(POSTER)).not.toBeNull();
+  });
+
   it("crossfades: the poster fades out when the video plays, then leaves", async () => {
     // Only the crossfade clock is faked; the idle callback stays the stub above.
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
