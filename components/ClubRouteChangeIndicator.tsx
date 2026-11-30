@@ -1,8 +1,9 @@
 "use client";
 
-import { useSyncExternalStore } from "react";
+import { useEffect, useSyncExternalStore } from "react";
+import { usePathname } from "next/navigation";
 import { AcademyRoutePageLoading } from "@/components/sites/diverse-city/RouteLoadingSkeleton";
-import { getPendingRouteChange, subscribeRouteChange } from "@/lib/club-route-change";
+import { endDetachedRouteChangesOnNewUrl, getPendingRouteChange, subscribeRouteChange } from "@/lib/club-route-change";
 import { useHomepagePreview } from "@/lib/homepage-editor/preview-context";
 
 /** The generic spinner the other templates used as their route fallback, now floating over the page. */
@@ -33,6 +34,12 @@ const idle = () => null;
 function usePendingRouteChange() {
   const pending = useSyncExternalStore(subscribeRouteChange, getPendingRouteChange, idle);
   const preview = useHomepagePreview();
+  // A link that unmounted mid-navigation cannot report the end, so the new pathname committing ends it here.
+  // (The store also polls the URL, which covers search-only changes without useSearchParams.)
+  const pathname = usePathname();
+  useEffect(() => {
+    endDetachedRouteChangesOnNewUrl();
+  }, [pathname]);
   // The homepage editor preview is not a navigation surface.
   return preview === null ? pending : null;
 }
