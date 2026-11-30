@@ -3,7 +3,6 @@
 import { usePathname } from "next/navigation";
 import { ClubBrandingProvider } from "@/components/ClubBrandingProvider";
 import { useClubContext } from "@/components/ClubContextProvider";
-import AcademyFontScope from "./FontScope";
 import { AcademyPageLoadingSkeleton as AcademyPageLoadingSurface } from "./LoadingSkeleton";
 import Nav from "./Nav";
 import { academyLoadingRoute } from "./routes";
@@ -33,15 +32,14 @@ export function AcademyRoutePageLoading() {
   return <AcademyPageFrame pathname={pathname} clubName={club.name} />;
 }
 
-export default function AcademyRouteLoadingSkeleton() {
-  const club = useClubContext();
-  const pathname = usePathname();
+/**
+ * Header-only fallback while the layout's branding read is pending (Header Stays). It has no <main>: the page
+ * renders beside it, outside the boundary, and never waits on branding.
+ */
+export default function AcademyHeaderLoading() {
   return (
-    <AcademyFontScope>
-      <ClubBrandingProvider>
-        <Nav loadingAppearance />
-        <main><AcademyPageFrame pathname={pathname} clubName={club.name} /></main>
-      </ClubBrandingProvider>
-    </AcademyFontScope>
+    <ClubBrandingProvider>
+      <Nav loadingAppearance />
+    </ClubBrandingProvider>
   );
 }

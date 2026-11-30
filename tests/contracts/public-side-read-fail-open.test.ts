@@ -30,6 +30,8 @@ vi.mock("@/components/Footer", () => ({ default: () => null }));
 vi.mock("@/components/TemplateFontScope", () => ({ default: ({ children }: { children: ReactNode }) => passthrough(children) }));
 vi.mock("@/components/sites/diverse-city/RouteLoadingSkeleton", () => ({ default: () => null }));
 vi.mock("@/components/sites/diverse-city/Shell", () => ({ default: ({ children }: { children: ReactNode }) => passthrough(children) }));
+vi.mock("@/components/sites/diverse-city/Nav", () => ({ default: () => null }));
+vi.mock("@/components/sites/diverse-city/Footer", () => ({ default: () => null }));
 vi.mock("@/components/ClubContextProvider", () => ({ ClubContextProvider: ({ children }: { children: ReactNode }) => passthrough(children) }));
 vi.mock("@/components/ClubTimeZoneProvider", () => ({
   ClubTimeZoneProvider: ({ timeZone, children }: { timeZone: string; children: ReactNode }) => createElement("div", { "data-time-zone": timeZone }, children),
@@ -50,13 +52,13 @@ import { ClubBrandingProvider } from "@/components/ClubBrandingProvider";
 const render = async () => TenantLayout({ children: createElement("p", null, "page"), params: Promise.resolve({ slug: "any" }) });
 const markup = async () => renderToStaticMarkup(await render());
 
-/** Depth-first search of an element tree (props.children only) for the first element matching `test`. */
+/** Depth-first search of an element tree (the academy shell's header and footer slots, then props.children) for the first element matching `test`. */
 function find(node: ReactNode, test: (element: ReactElement<Record<string, unknown>>) => boolean): ReactElement<Record<string, unknown>> | null {
   if (Array.isArray(node)) { for (const child of node) { const hit = find(child, test); if (hit) return hit; } return null; }
   if (!isValidElement(node)) return null;
   const element = node as ReactElement<Record<string, unknown>>;
   if (test(element)) return element;
-  return find(element.props.children as ReactNode, test);
+  return find([element.props.header, element.props.footer, element.props.children] as ReactNode[], test);
 }
 
 let errorSpy: ReturnType<typeof vi.spyOn>;
@@ -82,16 +84,24 @@ describe("club layout side reads fail open", () => {
 
   it("branding: a rejecting loadAcademyShellBranding gives ClubBrandingProvider initialBranding={null}", async () => {
     mocks.club.mockResolvedValue(ACADEMY);
-    const shellFrom = async () => {
-      const shell = find(await render(), (el) => typeof el.type === "function" && el.type.name === "AcademyBrandedShell");
-      expect(shell).not.toBeNull();
-      const resolved = await (shell!.type as (props: unknown) => Promise<ReactElement<Record<string, unknown>>>)(shell!.props);
-      expect(resolved.type).toBe(ClubBrandingProvider);
-      return resolved;
+    // The header and the footer each sit in their own AcademyBranding; both must fail open.
+    const brandedFrom = async () => {
+      const tree = await render();
+      const slots: ReactElement<Record<string, unknown>>[] = [];
+      find(tree, (el) => {
+        if (typeof el.type === "function" && el.type.name === "AcademyBranding") slots.push(el);
+        return false;
+      });
+      expect(slots).toHaveLength(2);
+      return Promise.all(slots.map(async (slot) => {
+        const resolved = await (slot.type as (props: unknown) => Promise<ReactElement<Record<string, unknown>>>)(slot.props);
+        expect(resolved.type).toBe(ClubBrandingProvider);
+        return resolved.props.initialBranding;
+      }));
     };
-    expect((await shellFrom()).props.initialBranding).toEqual({ crest: "c" });
+    expect(await brandedFrom()).toEqual([{ crest: "c" }, { crest: "c" }]);
     mocks.branding.mockRejectedValue(new Error("branding read failed"));
-    expect((await shellFrom()).props.initialBranding).toBeNull();
+    expect(await brandedFrom()).toEqual([null, null]);
   });
 
   it("telemetry: a rejecting entitlement check does not mount SiteTelemetry (a true result does)", async () => {

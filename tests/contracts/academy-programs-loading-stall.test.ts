@@ -60,7 +60,7 @@ describe("academy shell stalled reads", () => {
       "utf8",
     );
     expect(layout).toContain("await loadAcademyShellBranding(club.id)");
-    expect(layout).toContain("<AcademyShell>{children}</AcademyShell>");
+    expect(layout).toContain("<AcademyShell header={header} footer={footer}>{children}</AcademyShell>");
     expect(layout).not.toContain("fetchPrograms");
     expect(layout).not.toContain("initialPrograms=");
   });

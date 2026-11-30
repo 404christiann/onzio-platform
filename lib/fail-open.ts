@@ -5,7 +5,7 @@ export async function failOpen<T>(label: string, read: () => Promise<T>, fallbac
   try {
     return await read();
   } catch (error) {
-    console.error(`club layout: ${label} read failed`, error);
+    console.error(`${label} read failed`, error);
     return fallback;
   }
 }

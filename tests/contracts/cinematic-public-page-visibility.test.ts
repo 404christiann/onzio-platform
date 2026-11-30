@@ -484,7 +484,8 @@ describe("public routes", () => {
   });
 
   it("serves no hidden page from the catch-all route either, because every hidden address has its own page", () => {
-    // [...revamp] only answers addresses without a dedicated page; the five pages and the parking alias all have one.
+    // The [...revamp] catch-all is gone (it only ever answered addresses without a dedicated page); the five pages and
+    // the parking alias each have their own page, which is what applies the visibility check.
     for (const file of ["stadium/page.tsx", "stadium/chick-fil-a/page.tsx", "stadium/foothill-transit/page.tsx", "stadium/parking/page.tsx", "tickets/page.tsx", "tickets/season-membership/page.tsx"]) {
       expect(() => readFileSync(`app/%5Fclubs/[slug]/${file}`, "utf8"), file).not.toThrow();
     }

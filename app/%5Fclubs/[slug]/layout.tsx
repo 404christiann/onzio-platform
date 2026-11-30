@@ -18,8 +18,10 @@ import { loadAcademyShellBranding } from "@/lib/academy-shell-branding";
 import { readPublicClubTimeZone } from "@/lib/public-club-time-zone";
 import { DEFAULT_CLUB_TIME_ZONE } from "@/lib/club-time";
 import { failOpen } from "@/lib/fail-open";
-import AcademyRouteLoadingSkeleton from "@/components/sites/diverse-city/RouteLoadingSkeleton";
+import AcademyHeaderLoading from "@/components/sites/diverse-city/RouteLoadingSkeleton";
 import AcademyShell from "@/components/sites/diverse-city/Shell";
+import AcademyNav from "@/components/sites/diverse-city/Nav";
+import AcademyFooter from "@/components/sites/diverse-city/Footer";
 import type { ClubContext } from "@/lib/club-context";
 import type { Metadata, Viewport } from "next";
 import { codeSiteFor } from "@/lib/code-site";
@@ -75,16 +77,14 @@ export async function generateMetadata({
   };
 }
 
-async function AcademyBrandedShell({ club, children }: { club: ClubContext; children: React.ReactNode }) {
+// Only the academy header and footer wait on branding. Each is wrapped in this component under its own Suspense,
+// so the page ({children}) is never inside a boundary that can suspend.
+async function AcademyBranding({ club, children }: { club: ClubContext; children: React.ReactNode }) {
   // Keep the first-paint crest; the read is time-boxed. The loader stays strict (a failed read is never stored in
   // the Data Cache), but a failure here fails open to no initial branding rather than 500ing the page.
   const branding = await loadAcademyShellBranding(club.id).catch(() => null);
 
-  return (
-    <ClubBrandingProvider initialBranding={branding}>
-      <AcademyShell>{children}</AcademyShell>
-    </ClubBrandingProvider>
-  );
+  return <ClubBrandingProvider initialBranding={branding}>{children}</ClubBrandingProvider>;
 }
 
 export default async function TenantLayout({
@@ -135,16 +135,30 @@ export default async function TenantLayout({
     return <ClubContextProvider club={club}><PublicPageVisibilityProvider visibility={pageVisibility}>{withTelemetry(<><CinematicDisplayFont /><ClubTimeZoneProvider timeZone={timeZone}><ClubBrandingProvider><CinematicShell initialContent={initialContent}>{children}</CinematicShell></ClubBrandingProvider></ClubTimeZoneProvider></>)}</PublicPageVisibilityProvider></ClubContextProvider>;
   }
 
-  // The header remains usable while branding or page content is pending.
-  // Programs load independently inside Nav, so they never hold the page.
+  // The header remains usable while branding is pending (Header Stays), and programs load independently inside Nav.
+  // The page must not be a descendant of any Suspense boundary, here or in AcademyShell: on these ISR routes a
+  // boundary above the page lets the shell complete first, so a not-found thrown in a news article or program page answered
+  // HTTP 200 (and was cached) instead of 404. Only the header and footer slots suspend, as siblings of <main>.
+  // The outer ClubBrandingProvider serves crests inside the page. It cannot wait on the server read for the same
+  // reason, so it resolves branding in the browser, like the other templates.
   if (codeSiteFor(club) === "diverse-city") {
+    const header = (
+      <Suspense fallback={<AcademyHeaderLoading />}>
+        <AcademyBranding club={club}><AcademyNav /></AcademyBranding>
+      </Suspense>
+    );
+    const footer = (
+      <Suspense fallback={null}>
+        <AcademyBranding club={club}><AcademyFooter /></AcademyBranding>
+      </Suspense>
+    );
     return (
       <ClubContextProvider club={club}>
         {withTelemetry(
           <ClubTimeZoneProvider timeZone={timeZone}>
-            <Suspense fallback={<AcademyRouteLoadingSkeleton />}>
-              <AcademyBrandedShell club={club}>{children}</AcademyBrandedShell>
-            </Suspense>
+            <ClubBrandingProvider>
+              <AcademyShell header={header} footer={footer}>{children}</AcademyShell>
+            </ClubBrandingProvider>
           </ClubTimeZoneProvider>,
         )}
       </ClubContextProvider>

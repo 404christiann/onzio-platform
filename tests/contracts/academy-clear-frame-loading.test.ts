@@ -11,7 +11,9 @@ const routeSource = readFileSync(resolve(process.cwd(), "components/sites/divers
 const layoutSource = readFileSync(resolve(process.cwd(), "app/%5Fclubs/[slug]/layout.tsx"), "utf8");
 const navSource = readFileSync(resolve(process.cwd(), "components/sites/diverse-city/Nav.tsx"), "utf8");
 const shellSource = readFileSync(resolve(process.cwd(), "components/sites/diverse-city/Shell.tsx"), "utf8");
-const tenantLoadingSource = readFileSync(resolve(process.cwd(), "components/TenantPageLoading.tsx"), "utf8");
+
+/** Every <Suspense>…</Suspense> block in a source file (the boundaries here are never nested). */
+const suspenseBlocks = (source: string) => source.match(/<Suspense\b[\s\S]*?<\/Suspense>/g) ?? [];
 
 describe("academy Header Stays loading", () => {
   it("uses the roster-inspired centered loader without placeholder geometry", () => {
@@ -25,20 +27,46 @@ describe("academy Header Stays loading", () => {
     expect(loadingSource).not.toContain("grid-cols-2");
   });
 
-  it("keeps the real header mounted during branding and page waits", () => {
-    expect(routeSource).toContain("<ClubBrandingProvider>");
-    expect(routeSource).toContain("<Nav loadingAppearance />");
+  it("keeps the real header mounted while branding is pending", () => {
+    // The branding fallback is the header alone: no page loader and no second <main> beside the real page.
+    const fallback = routeSource.slice(routeSource.indexOf("export default function AcademyHeaderLoading"));
+    expect(fallback).toContain("<ClubBrandingProvider>");
+    expect(fallback).toContain("<Nav loadingAppearance />");
+    expect(fallback).not.toContain("<main");
+    expect(fallback).not.toContain("AcademyPageFrame");
     expect(routeSource).toContain("<AcademyPageLoadingSurface label={labels[route]} />");
-    expect(shellSource).toContain("<Suspense fallback={<AcademyRoutePageLoading />}>");
-    expect(shellSource).toContain("<Nav />");
-    expect(layoutSource).toContain("<AcademyShell>{children}</AcademyShell>");
-    expect(layoutSource).toContain("<Suspense fallback={<AcademyRouteLoadingSkeleton />}>");
+    expect(shellSource).toContain("{chrome && (header ?? <Nav />)}");
+    expect(shellSource).toContain("{chrome && (footer ?? <Footer />)}");
+    expect(layoutSource).toContain("<Suspense fallback={<AcademyHeaderLoading />}>");
+    expect(layoutSource).toContain("<AcademyBranding club={club}><AcademyNav /></AcademyBranding>");
+    expect(layoutSource).toContain("<AcademyBranding club={club}><AcademyFooter /></AcademyBranding>");
+    expect(layoutSource).toContain("<AcademyShell header={header} footer={footer}>{children}</AcademyShell>");
   });
 
-  it("keeps a visible loading state for other tenant templates", () => {
-    expect(tenantLoadingSource).toContain('if (!club || codeSiteFor(club) !== "diverse-city") return <OtherTemplatePageLoading />');
-    expect(tenantLoadingSource).toContain('aria-label="Loading page"');
-    expect(tenantLoadingSource).not.toContain('if (!club || codeSiteFor(club) !== "diverse-city") return null');
+  // A boundary above the page lets the shell finish first, so notFound() in a news article or program page answered
+  // HTTP 200 and was cached. Only the header and footer wait on branding. Live proof: scripts/check-isr-followups.mjs.
+  it("keeps the page outside every Suspense boundary", () => {
+    const boundaries = suspenseBlocks(layoutSource);
+    expect(boundaries).toHaveLength(2);
+    for (const boundary of boundaries) {
+      expect(boundary).toContain("<AcademyBranding club={club}>");
+      expect(boundary).not.toContain("children");
+      expect(boundary).not.toContain("AcademyShell");
+    }
+    // The async branding component wraps only what it is given (the header or the footer), never the shell.
+    const branding = layoutSource.slice(
+      layoutSource.indexOf("async function AcademyBranding"),
+      layoutSource.indexOf("export default async function TenantLayout"),
+    );
+    expect(branding).toContain("<ClubBrandingProvider initialBranding={branding}>{children}</ClubBrandingProvider>");
+    expect(branding).not.toMatch(/<AcademyShell\b/);
+    // The page sits directly in <main>, for public and preview renders alike.
+    expect(shellSource).toContain("<main>{children}</main>");
+    expect(shellSource).not.toContain("Suspense");
+    expect(shellSource).not.toContain("AcademyRoutePageLoading");
+  });
+
+  it("keeps the academy route skeleton free of template switching", () => {
     expect(routeSource).not.toContain("presentationTemplateKey");
   });
 
@@ -89,8 +117,6 @@ describe("academy Header Stays loading", () => {
     expect(read("components/sites/diverse-city/AcademySchedulePage.tsx")).toContain(
       "loading && <AcademyScheduleLoadingSkeleton />",
     );
-    expect(read("app/%5Fclubs/[slug]/loading.tsx")).toContain("<TenantPageLoading />");
-    expect(tenantLoadingSource).toContain("<AcademyRoutePageLoading />");
     expect(loadingSource).toContain("Loading club store…");
     expect(loadingSource).toContain("Loading next match…");
     expect(loadingSource).toContain("Loading club story…");
