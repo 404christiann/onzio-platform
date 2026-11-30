@@ -2,7 +2,7 @@ import { notFound } from "next/navigation";
 import { getClubContextBySlug } from "@/lib/club-context";
 import { pageVisible } from "@/lib/public-page-visibility";
 import { fetchPublicPageVisibility } from "@/lib/public-page-visibility-query";
-import { createClient } from "@/lib/supabase-server";
+import { createPublicClient } from "@/lib/supabase-server";
 import { fetchStadiumContent } from "@/lib/stadium-query";
 import { fetchTicketsContent } from "@/lib/tickets-query";
 import CinematicStadium from "@/components/cinematic/CinematicStadium";
@@ -13,7 +13,7 @@ export default async function FoothillTransitPage({ params }: { params: Promise<
   // An owner-hidden page is a 404 for visitors, never a redirect.
   const visibility = await fetchPublicPageVisibility(club.id);
   if (!pageVisible({ publicPageVisibility: visibility }, "foothill-transit")) notFound();
-  const db = (await createClient()).schema("onzio");
+  const db = createPublicClient().schema("onzio");
   const [content, ticketing] = await Promise.all([fetchStadiumContent(club.id, db), fetchTicketsContent(club.id, db)]);
   return <CinematicStadium content={content} ticketing={ticketing} />;
 }

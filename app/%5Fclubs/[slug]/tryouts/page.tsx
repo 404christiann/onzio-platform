@@ -11,7 +11,7 @@ import {
   fetchTryouts,
   fetchTryoutsPageContent,
 } from "@/lib/queries";
-import { createClient } from "@/lib/supabase-server";
+import { createPublicClient } from "@/lib/supabase-server";
 import { renderableLink } from "@/lib/link-destination";
 
 export default async function TenantTryoutsPage({
@@ -21,7 +21,7 @@ export default async function TenantTryoutsPage({
 }) {
   const club = await getClubContextBySlug((await params).slug);
   if (club.presentationTemplateKey === "cinematic@2") {
-    const db = (await createClient()).schema("onzio");
+    const db = createPublicClient().schema("onzio");
     const content = await fetchCinematicHomepageContent(club.id, db);
     const destination = content.navigation.destinations.tryouts;
     const href = renderableLink(destination);
@@ -30,7 +30,7 @@ export default async function TenantTryoutsPage({
   }
 
   if (codeSiteFor(club) !== "diverse-city") notFound();
-  const onzio = (await createClient()).schema("onzio");
+  const onzio = createPublicClient().schema("onzio");
   // A tryout closes the day after its date in the club's own time zone.
   const today = clubToday(await readPublicClubTimeZone(club.id));
   const [tryouts, contactProfile, content] = await Promise.all([

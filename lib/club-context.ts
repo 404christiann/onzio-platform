@@ -78,8 +78,9 @@ const TEST_ROLES: Record<string, Record<string, "owner" | "admin">> = {
 // normalize userId to null so every caller hits the same cache entry.
 const resolveDatabaseContext = cache(
   async (hostname: string, userId: string | null): Promise<ClubContext> => {
-    const { createClient } = await import("@/lib/supabase-server");
-    const supabase = await createClient();
+    const { createClient, createPublicClient } = await import("@/lib/supabase-server");
+    // Public (no user) resolution never touches request cookies; membership needs them.
+    const supabase = userId ? await createClient() : createPublicClient();
     const onzio = supabase.schema("onzio");
     const { data: domain, error } = await onzio
       .from("club_domains")
@@ -206,8 +207,8 @@ const resolveClubContextBySlug = cache(
     if (!/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(slug)) {
       failContract("UNKNOWN_TENANT");
     }
-    const { createClient } = await import("@/lib/supabase-server");
-    const supabase = await createClient();
+    const { createClient, createPublicClient } = await import("@/lib/supabase-server");
+    const supabase = userId ? await createClient() : createPublicClient();
     const onzio = supabase.schema("onzio");
     const { data: club, error } = await onzio
       .from("clubs")

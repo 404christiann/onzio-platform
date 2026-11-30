@@ -5,7 +5,7 @@ import { EMPTY_ABOUT_PAGE_CONTENT } from "@/lib/about-content";
 const mocks = vi.hoisted(() => ({ club: vi.fn(), content: vi.fn(), sponsors: vi.fn(), schema: vi.fn(), trusted: {} }));
 vi.mock("@/lib/club-context", () => ({ getClubContextBySlug: mocks.club }));
 vi.mock("@/lib/queries", () => ({ fetchAboutClubContent: mocks.content, fetchSiteSponsorLogos: mocks.sponsors }));
-vi.mock("@/lib/supabase-server", () => ({ createClient: async () => ({ schema: mocks.schema }) }));
+vi.mock("@/lib/supabase-server", () => ({ createClient: async () => ({ schema: mocks.schema }), createPublicClient: () => ({ schema: mocks.schema }) }));
 vi.mock("@/components/cinematic/CinematicAbout", () => ({ default: ({ content }: { content: { hero_title: string } }) => createElement("div", { "data-renderer": "cinematic2" }, content.hero_title) }));
 vi.mock("@/components/sites/diverse-city/AcademyAboutPage", () => ({ default: ({ content }: { content: { hero_title: string } }) => createElement("div", { "data-renderer": "academy" }, content.hero_title) }));
 vi.mock("@/components/ClubhouseAboutPage", () => ({ default: ({ content }: { content: { hero_title: string } }) => createElement("div", { "data-renderer": "clubhouse" }, content.hero_title) }));

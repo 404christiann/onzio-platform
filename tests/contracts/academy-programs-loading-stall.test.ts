@@ -7,7 +7,7 @@ const mocks = vi.hoisted(() => ({
   fetchClubBranding: vi.fn(),
 }));
 
-vi.mock("@/lib/supabase-server", () => ({ createClient: mocks.createClient }));
+vi.mock("@/lib/supabase-server", () => ({ createPublicClient: mocks.createClient }));
 vi.mock("@/lib/queries", () => ({ fetchClubBranding: mocks.fetchClubBranding }));
 
 import { loadAcademyShellBranding } from "@/lib/academy-shell-branding";
@@ -16,7 +16,7 @@ const clubId = "11111111-1111-4111-8111-111111111111";
 
 beforeEach(() => {
   vi.clearAllMocks();
-  mocks.createClient.mockResolvedValue({ schema: (schema: string) => ({ schema }) });
+  mocks.createClient.mockReturnValue({ schema: (schema: string) => ({ schema }) });
 });
 
 afterEach(() => vi.useRealTimers());

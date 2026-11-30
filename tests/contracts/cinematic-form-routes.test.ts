@@ -4,7 +4,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({ club: vi.fn(), schema: vi.fn(), homepage: vi.fn(), trusted: {} }));
 vi.mock("@/lib/club-context", () => ({ getClubContextBySlug: mocks.club }));
-vi.mock("@/lib/supabase-server", () => ({ createClient: async () => ({ schema: mocks.schema }) }));
+vi.mock("@/lib/supabase-server", () => ({ createClient: async () => ({ schema: mocks.schema }), createPublicClient: () => ({ schema: mocks.schema }) }));
 vi.mock("@/lib/queries", () => ({ fetchContactProfile: vi.fn(), fetchTryouts: vi.fn(), fetchTryoutsPageContent: vi.fn() }));
 vi.mock("@/lib/cinematic-homepage-content", async importOriginal => ({
   ...await importOriginal<typeof import("@/lib/cinematic-homepage-content")>(),

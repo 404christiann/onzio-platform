@@ -2,7 +2,7 @@ import CinematicMatchSummaryPage from "@/components/cinematic/CinematicMatchSumm
 import { fetchClubIdentity } from "@/lib/cinematic-identity";
 import type { getClubContextBySlug } from "@/lib/club-context";
 import { fetchFixtureById } from "@/lib/queries";
-import { createClient } from "@/lib/supabase-server";
+import { createPublicClient } from "@/lib/supabase-server";
 
 type Club = Awaited<ReturnType<typeof getClubContextBySlug>>;
 
@@ -12,7 +12,7 @@ type Club = Awaited<ReturnType<typeof getClubContextBySlug>>;
  */
 export default async function RoseCityMatchPage({ club, fixtureId }: { club: Club; fixtureId: string }) {
   const initial = await (async () => {
-    const client = (await createClient()).schema("onzio");
+    const client = createPublicClient().schema("onzio");
     const [fixture, identity] = await Promise.all([fetchFixtureById(fixtureId, club.id, client), fetchClubIdentity(club.id, client)]);
     return { data: { fixture, clubLabel: identity?.initials || club.name }, failed: false };
   })().catch((error) => {

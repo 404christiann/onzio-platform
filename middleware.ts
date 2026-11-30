@@ -7,12 +7,20 @@ import { CINEMATIC_PLACEHOLDER_ROUTES } from "@/lib/cinematic-routes";
 import { parsePresentationDocument, templateKey } from "@/packages/presentation";
 import { isPublicTenantPath } from "@/lib/public-tenant-paths";
 import { SITE_INDEXABLE_HEADER, applyRobotsHeader, siteIndexable } from "@/lib/robots";
+import { readCachedTenant, writeCachedTenant } from "@/lib/public-tenant-cache";
 
 export { isPublicTenantPath };
 
 // Static files in public/ that the matcher below does not already skip
 // (it only skips images). Never under /api or /admin.
 const STATIC_PUBLIC_FILE = /^\/(?!api(?:\/|$)|admin(?:\/|$)|_clubs(?:\/|$)|%5fclubs(?:\/|$))[^?#]*\.(?:otf|ttf|woff2?|mp4|webm|txt|json)$/i;
+
+const UUID_PATTERN = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
+// /r/<sponsorId> and its internal rewrite /_clubs/<slug>/r/<sponsorId>.
+const SPONSOR_CLICK_PATH = new RegExp(
+  `^(?:/r|/(?:_clubs|%5fclubs)/[^/]+/r)/${UUID_PATTERN}$`,
+  "i",
+);
 
 function isInternalClubPath(pathname: string, slug: string): boolean {
   const internalPath = pathname.replace(/^\/%5fclubs(?=\/|$)/i, "/_clubs");
@@ -48,7 +56,37 @@ type ResolvedTenant = {
   publicAccess: string;
   /** The request host is this club's primary verified domain. */
   isPrimaryDomain: boolean;
+  /** How the host resolved: "rpc" is the admin/billing fallback, never a public club host. */
+  via: "slug" | "domain" | "rpc";
 };
+
+/**
+ * GET/HEAD of a public club page: the public tenant surface, or the internal
+ * /_clubs/{slug} path (any slug while the tenant is still unknown).
+ */
+export function isPublicClubPageRequest(method: string, pathname: string, slug: string | null): boolean {
+  if (method !== "GET" && method !== "HEAD") return false;
+  // Sponsor click redirect: the handler records isStaff from the session, so auth must run.
+  if (SPONSOR_CLICK_PATH.test(pathname)) return false;
+  if (isPublicTenantPath(pathname)) return true;
+  return slug
+    ? isInternalClubPath(pathname, slug)
+    : /^\/(?:_clubs|%5fclubs)\//i.test(pathname);
+}
+
+/**
+ * Public club page GET/HEAD on a host that resolved as a real club (slug or verified
+ * domain): no session lookup, no cookie refresh, no Set-Cookie. Decided by host, path
+ * and method only, never by whether the browser happened to send a session cookie.
+ */
+export function shouldSkipPublicAuth(input: {
+  method: string;
+  pathname: string;
+  tenant: Pick<ResolvedTenant, "slug" | "via"> | null;
+}): boolean {
+  const { tenant } = input;
+  return !!tenant && tenant.via !== "rpc" && isPublicClubPageRequest(input.method, input.pathname, tenant.slug);
+}
 
 function notFound(): NextResponse {
   return new NextResponse("Not found", {
@@ -106,25 +144,29 @@ async function handleTenantRequest(request: NextRequest, robotsState: RobotsStat
   const isBillingRequest = requiresTenantFallback(request.nextUrl.pathname);
 
   let sessionResponse = NextResponse.next({ request });
-  const supabase = createServerClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
-    {
-      db: { schema: "onzio" },
-      cookies: {
-        getAll: () => request.cookies.getAll(),
-        setAll(cookiesToSet) {
-          cookiesToSet.forEach(({ name, value }) =>
-            request.cookies.set(name, value),
-          );
-          sessionResponse = NextResponse.next({ request });
-          cookiesToSet.forEach(({ name, value, options }) =>
-            sessionResponse.cookies.set(name, value, options),
-          );
+  // Cookie/session client: created lazily, only when the request is not a skipped
+  // public club page GET/HEAD, so the skip path never reads request cookies.
+  const createSessionClient = () =>
+    createServerClient(
+      process.env.NEXT_PUBLIC_SUPABASE_URL!,
+      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+      {
+        db: { schema: "onzio" },
+        cookies: {
+          getAll: () => request.cookies.getAll(),
+          setAll(cookiesToSet) {
+            cookiesToSet.forEach(({ name, value }) =>
+              request.cookies.set(name, value),
+            );
+            sessionResponse = NextResponse.next({ request });
+            cookiesToSet.forEach(({ name, value, options }) =>
+              sessionResponse.cookies.set(name, value, options),
+            );
+          },
         },
       },
-    },
-  );
+    );
+  type SessionClient = ReturnType<typeof createSessionClient>;
 
   let hostname: string;
   try {
@@ -149,9 +191,35 @@ async function handleTenantRequest(request: NextRequest, robotsState: RobotsStat
     return notFound();
   }
 
-  const onzio = supabase.schema("onzio");
+  const schemaOf = (client: SessionClient) => client.schema("onzio");
+  type OnzioClient = ReturnType<typeof schemaOf>;
 
-  const resolveTenant = async (): Promise<ResolvedTenant | null> => {
+  // Cookieless client for public club page GET/HEAD: it can neither read nor write a session.
+  const publicSupabase = createServerClient(
+    process.env.NEXT_PUBLIC_SUPABASE_URL!,
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+    { db: { schema: "onzio" }, cookies: { getAll: () => [], setAll: () => {} } },
+  );
+
+  // Only the cookieless lookup fills the identity cache (see lib/public-tenant-cache.ts).
+  const resolveTenant = async (
+    onzio: OnzioClient,
+    cacheResult: boolean,
+  ): Promise<ResolvedTenant | null> => {
+    // Only the public club page GET/HEAD lookup may read the identity cache; the
+    // session path (admin, API, billing) always hits the database.
+    if (cacheResult) {
+      const cached = readCachedTenant(hostname);
+      if (cached) return cached;
+    }
+    const resolved = await lookupTenant(onzio);
+    if (resolved && cacheResult && resolved.via !== "rpc") {
+      writeCachedTenant(hostname, { ...resolved, via: resolved.via });
+    }
+    return resolved;
+  };
+
+  const lookupTenant = async (onzio: OnzioClient): Promise<ResolvedTenant | null> => {
     let resolved: ResolvedTenant | null = null;
 
     const directSlug = isRoseCityPreviewRequest
@@ -175,6 +243,7 @@ async function handleTenantRequest(request: NextRequest, robotsState: RobotsStat
           lifecycle: data.lifecycle,
           publicAccess: data.public_access,
           isPrimaryDomain: false,
+          via: "slug",
         };
       }
     } else {
@@ -189,6 +258,7 @@ async function handleTenantRequest(request: NextRequest, robotsState: RobotsStat
         .not("verified_at", "is", null)
         .maybeSingle();
       const clubValue = domain?.clubs;
+      let viaRpc = false;
       let club = (Array.isArray(clubValue) ? clubValue[0] : clubValue) as
         | {
             id: string;
@@ -206,6 +276,7 @@ async function handleTenantRequest(request: NextRequest, robotsState: RobotsStat
           })
           .maybeSingle();
         club = rpcResolved as typeof club;
+        viaRpc = !!club;
       }
       if (club) {
         resolved = {
@@ -216,18 +287,41 @@ async function handleTenantRequest(request: NextRequest, robotsState: RobotsStat
           // Only the domain-table lookup can prove the host is the canonical one;
           // the admin/billing RPC fallback never does.
           isPrimaryDomain: domain?.is_primary === true,
+          via: viaRpc ? "rpc" : "domain",
         };
       }
     }
     return resolved;
   };
 
-  const [
-    {
-      data: { user },
-    },
-    tenant,
-  ] = await Promise.all([supabase.auth.getUser(), resolveTenant()]);
+  let user: Awaited<ReturnType<SessionClient["auth"]["getUser"]>>["data"]["user"] = null;
+  let tenant: ResolvedTenant | null = null;
+  let skipAuth = false;
+  let publicLookupMissed = false;
+  if (isPublicClubPageRequest(request.method, request.nextUrl.pathname, null)) {
+    // Public club page GET/HEAD: resolve the host without cookies first. Only a host that
+    // is a real club (slug or verified domain) skips the session; anything else (an app or
+    // deployment host, an unreadable club) falls through to today's behavior below.
+    const publicTenant = await resolveTenant(publicSupabase.schema("onzio"), true);
+    if (
+      shouldSkipPublicAuth({ method: request.method, pathname: request.nextUrl.pathname, tenant: publicTenant })
+    ) {
+      tenant = publicTenant;
+      skipAuth = true;
+    } else if (!publicTenant) {
+      // Domain/slug reads are identical for anon and a session: a miss stays a miss.
+      publicLookupMissed = true;
+    }
+  }
+  const supabase = skipAuth ? null : createSessionClient();
+  if (supabase) {
+    [{ data: { user } }, tenant] = await Promise.all([
+      supabase.auth.getUser(),
+      publicLookupMissed ? Promise.resolve(null) : resolveTenant(supabase.schema("onzio"), false),
+    ]);
+  }
+  // Skip path: every query below is cookieless too. The runtime-access RPC still runs live.
+  const onzio = supabase ? supabase.schema("onzio") : publicSupabase.schema("onzio");
 
   if (
     !tenant ||
@@ -340,14 +434,14 @@ async function handleTenantRequest(request: NextRequest, robotsState: RobotsStat
     });
     rewritten.headers.set("Vary", "Host, RSC, Next-Router-State-Tree");
     rewritten.headers.set("x-onzio-cache-tenant", tenant.id);
-    return copyCookies(sessionResponse, rewritten);
+    return skipAuth ? rewritten : copyCookies(sessionResponse, rewritten);
   }
 
   const response = NextResponse.next({
     request: { headers: requestHeaders },
   });
   response.headers.set("Vary", "Host");
-  return copyCookies(sessionResponse, response);
+  return skipAuth ? response : copyCookies(sessionResponse, response);
 }
 
 export const config = {

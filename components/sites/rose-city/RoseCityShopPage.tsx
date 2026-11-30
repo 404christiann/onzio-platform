@@ -3,14 +3,14 @@ import { withoutHiddenJerseys } from "@/lib/cinematic-shop-public";
 import type { getClubContextBySlug } from "@/lib/club-context";
 import { fetchCinematicShopContent, fetchCinematicShopPurchase } from "@/lib/cinematic-shop-query";
 import { fetchShopCarouselPhotos, fetchShopKitVariants, fetchSiteSponsorLogos } from "@/lib/queries";
-import { createClient } from "@/lib/supabase-server";
+import { createPublicClient } from "@/lib/supabase-server";
 
 type Club = Awaited<ReturnType<typeof getClubContextBySlug>>;
 
 /** Rose City's Shop, fetched on the server so the first paint is the real page, not a loading line. */
 export default async function RoseCityShopPage({ club }: { club: Club }) {
   const initial = await (async () => {
-    const client = (await createClient()).schema("onzio");
+    const client = createPublicClient().schema("onzio");
     const [kits, home, away, third, purchase, presentation, sponsors] = await Promise.all([
       fetchShopKitVariants("shop", club.id, client), fetchShopCarouselPhotos("home", club.id, client),
       fetchShopCarouselPhotos("away", club.id, client), fetchShopCarouselPhotos("third", club.id, client),

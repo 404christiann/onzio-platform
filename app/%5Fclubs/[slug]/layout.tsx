@@ -1,10 +1,9 @@
-import { headers } from "next/headers";
 import { Suspense } from "react";
 import { notFound } from "next/navigation";
 import CinematicShell from "@/components/cinematic/CinematicShell";
 import CinematicDisplayFont from "@/components/cinematic/CinematicDisplayFont";
 import { fetchCinematicHomepageContent, withoutHiddenHomepageSections } from "@/lib/cinematic-homepage-content";
-import { createClient } from "@/lib/supabase-server";
+import { createPublicClient } from "@/lib/supabase-server";
 import Nav from "@/components/Nav";
 import Footer from "@/components/Footer";
 import { ClubContextProvider } from "@/components/ClubContextProvider";
@@ -25,6 +24,11 @@ import { codeSiteFor } from "@/lib/code-site";
 import { SiteTelemetry } from "@/components/telemetry/TelemetryContext";
 import { clubHasTelemetry } from "@/lib/telemetry/entitlement";
 
+// Temporary hold (PR 1a): cookie and Host reads are gone, so Next could start caching
+// public HTML. Keep uncached responses until the follow-up PR adds tagged invalidation,
+// which removes this line.
+export const dynamic = "force-dynamic";
+
 export async function generateViewport({ params }: { params: Promise<{ slug: string }> }): Promise<Viewport> {
   const club = await getClubContextBySlug((await params).slug);
   // Safe-area CSS needs cover in the actual app as well as the phone-review bundle.
@@ -38,12 +42,12 @@ export async function generateMetadata({
 }): Promise<Metadata> {
   const club = await getClubContextBySlug((await params).slug);
   const description = `Official website for ${club.name}.`;
-  const host = (await headers()).get("host");
-  // Link-preview crawlers (iMessage, Slack, etc.) need an absolute image
-  // URL — a relative one either fails outright or resolves against the
-  // wrong origin. /club-logo already resolves to this tenant's real crest
-  // per-request, so reuse it rather than duplicating that lookup here.
-  const logoUrl = host ? `https://${host}/club-logo` : undefined;
+  // Absolute URLs come from the club's canonical primary domain, not the request
+  // Host, so metadata never reads request headers (a preview host therefore shows
+  // canonical OG URLs). Link-preview crawlers (iMessage, Slack, etc.) need an
+  // absolute image URL; /club-logo resolves to this tenant's real crest.
+  const origin = `https://${club.primaryDomain}`;
+  const logoUrl = `${origin}/club-logo`;
 
   return {
     title: club.name,
@@ -52,8 +56,8 @@ export async function generateMetadata({
     openGraph: {
       title: club.name,
       description,
-      ...(host ? { url: `https://${host}` } : {}),
-      images: logoUrl ? [{ url: logoUrl }] : undefined,
+      url: origin,
+      images: [{ url: logoUrl }],
     },
     twitter: {
       // The crest is a square patch, not a wide banner, so "summary" (not
@@ -61,7 +65,7 @@ export async function generateMetadata({
       card: "summary",
       title: club.name,
       description,
-      images: logoUrl ? [logoUrl] : undefined,
+      images: [logoUrl],
     },
   };
 }
@@ -107,7 +111,7 @@ export default async function TenantLayout({
   if (club.presentationTemplateKey === "cinematic@2") {
     // The "Visible to visitors" map is its own fail-open read (never part of tenant resolution).
     const pageVisibilityRead = fetchPublicPageVisibility(club.id);
-    const initialContent = await fetchCinematicHomepageContent(club.id, (await createClient()).schema("onzio")).then(withoutHiddenHomepageSections).catch(() => null);
+    const initialContent = await fetchCinematicHomepageContent(club.id, createPublicClient().schema("onzio")).then(withoutHiddenHomepageSections).catch(() => null);
     const pageVisibility = await pageVisibilityRead;
     return <ClubContextProvider club={club}><PublicPageVisibilityProvider visibility={pageVisibility}>{withTelemetry(<><CinematicDisplayFont /><ClubTimeZoneProvider timeZone={timeZone}><ClubBrandingProvider><CinematicShell initialContent={initialContent}>{children}</CinematicShell></ClubBrandingProvider></ClubTimeZoneProvider></>)}</PublicPageVisibilityProvider></ClubContextProvider>;
   }

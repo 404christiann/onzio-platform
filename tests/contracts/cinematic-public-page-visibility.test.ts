@@ -31,7 +31,7 @@ vi.mock("@/lib/queries", () => ({ fetchSchedule: vi.fn(), fetchSiteSocialLinks: 
 vi.mock("@/lib/cinematic-identity", () => ({ fetchClubIdentity: vi.fn() }));
 vi.mock("@/lib/club-context", () => ({ getClubContextBySlug: mocks.club }));
 vi.mock("@/lib/public-page-visibility-query", () => ({ fetchPublicPageVisibility: mocks.visibility }));
-vi.mock("@/lib/supabase-server", () => ({ createClient: async () => ({ schema: mocks.schema }) }));
+vi.mock("@/lib/supabase-server", () => ({ createClient: async () => ({ schema: mocks.schema }), createPublicClient: () => ({ schema: mocks.schema }) }));
 vi.mock("@/lib/cinematic-robinson-query", () => ({ fetchRobinsonContent: mocks.robinson }));
 vi.mock("@/lib/chick-fil-a-query", () => ({ fetchChickFilAContent: mocks.chick }));
 vi.mock("@/lib/stadium-query", () => ({ fetchStadiumContent: mocks.transit }));

@@ -12,7 +12,7 @@ import type { ClubContext } from "@/lib/club-context";
 const mocks = vi.hoisted(() => ({ club: vi.fn(), byHost: vi.fn(), fixture: vi.fn(), identity: vi.fn() }));
 vi.mock("@/lib/club-context", () => ({ getClubContextBySlug: mocks.club, getClubContext: mocks.byHost }));
 vi.mock("next/headers", () => ({ headers: async () => new Headers({ host: "onzio-platform-git-rc-sam-example.vercel.app" }) }));
-vi.mock("@/lib/supabase-server", () => ({ createClient: async () => ({ schema: () => ({}) }) }));
+vi.mock("@/lib/supabase-server", () => ({ createClient: async () => ({ schema: () => ({}) }), createPublicClient: () => ({ schema: () => ({}) }) }));
 vi.mock("@/lib/queries", () => ({ fetchFixtureById: mocks.fixture, fetchClubBranding: vi.fn() }));
 vi.mock("@/lib/cinematic-identity", () => ({ fetchClubIdentity: mocks.identity }));
 import MatchRoute from "@/app/%5Fclubs/[slug]/schedule/[fixtureId]/page";

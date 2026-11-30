@@ -4,7 +4,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({ club: vi.fn(), schema: vi.fn(), transit: vi.fn(), tickets: vi.fn(), trusted: {} }));
 vi.mock("@/lib/club-context", () => ({ getClubContextBySlug: mocks.club }));
-vi.mock("@/lib/supabase-server", () => ({ createClient: async () => ({ schema: mocks.schema }) }));
+vi.mock("@/lib/supabase-server", () => ({ createClient: async () => ({ schema: mocks.schema }), createPublicClient: () => ({ schema: mocks.schema }) }));
 vi.mock("@/lib/stadium-query", () => ({ fetchStadiumContent: mocks.transit }));
 vi.mock("@/lib/tickets-query", () => ({ fetchTicketsContent: mocks.tickets }));
 vi.mock("next/navigation", () => ({ notFound: () => { throw new Error("not found"); } }));
