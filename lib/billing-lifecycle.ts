@@ -1,4 +1,5 @@
-import { ContractError, failContract } from "@/lib/contract-error";
+import { failContract } from "@/lib/contract-error";
+import { signalCronHeartbeat } from "@/lib/cron-heartbeat";
 import { revalidateClub } from "@/lib/revalidate-club";
 import { createServiceRoleClient } from "@/lib/supabase-service-role";
 
@@ -165,10 +166,9 @@ async function revalidateSuspendedClubs(since: Date): Promise<void> {
   }
 }
 
-const HEARTBEAT_TIMEOUT_MS = 5000;
-
 /**
- * Pings the monitor. Never throws: a slow or failing monitor must not turn a lifecycle run
+ * Pings the lifecycle monitor (`LIFECYCLE_CRON_HEARTBEAT_URL`) via the shared cron heartbeat.
+ * Never throws: a slow or failing monitor must not turn a lifecycle run
  * that worked into a failed one. Logs `billing.lifecycle_heartbeat_failed` with the status
  * or an error code, never the URL.
  */
@@ -176,51 +176,11 @@ export async function signalLifecycleHeartbeat(
   status: "success" | "failure",
   detail: string,
 ): Promise<void> {
-  try {
-    const url = process.env.LIFECYCLE_CRON_HEARTBEAT_URL;
-    if (!url) failContract("LIFECYCLE_HEARTBEAT_CONFIGURATION_INVALID");
-    let parsed: URL;
-    try {
-      parsed = new URL(url);
-    } catch {
-      failContract("LIFECYCLE_HEARTBEAT_CONFIGURATION_INVALID");
-    }
-    if (parsed.protocol !== "https:" && parsed.hostname !== "127.0.0.1") {
-      failContract("LIFECYCLE_HEARTBEAT_CONFIGURATION_INVALID");
-    }
-    // Healthchecks-style monitors mark a run failed only when the ping goes to `<url>/fail`.
-    const target = new URL(parsed);
-    if (status === "failure") {
-      target.pathname = `${target.pathname.replace(/\/+$/, "")}/fail`;
-    }
-    const response = await fetch(target, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ status, detail }),
-      cache: "no-store",
-      signal: AbortSignal.timeout(HEARTBEAT_TIMEOUT_MS),
-    });
-    if (!response.ok) {
-      console.error(
-        JSON.stringify({
-          event: "billing.lifecycle_heartbeat_failed",
-          heartbeat: status,
-          httpStatus: response.status,
-        }),
-      );
-    }
-  } catch (error) {
-    console.error(
-      JSON.stringify({
-        event: "billing.lifecycle_heartbeat_failed",
-        heartbeat: status,
-        error:
-          error instanceof ContractError
-            ? error.code
-            : error instanceof Error
-              ? error.name
-              : "unknown",
-      }),
-    );
-  }
+  await signalCronHeartbeat({
+    name: "lifecycle",
+    envVar: "LIFECYCLE_CRON_HEARTBEAT_URL",
+    status,
+    detail,
+    failureEvent: "billing.lifecycle_heartbeat_failed",
+  });
 }

@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { type CronHeartbeatStatus, signalCronHeartbeat } from "@/lib/cron-heartbeat";
 import { runHeroVideoBackstop } from "@/lib/hero-video-swap";
 
 export const runtime = "nodejs";
@@ -24,12 +25,19 @@ export async function GET(request: Request) {
     const result = await runHeroVideoBackstop();
     if (result.failed > 0) {
       console.error(JSON.stringify({ event: "hero_video.backstop_incomplete", ...result }));
+      await heartbeat("failure", "HERO_VIDEO_BACKSTOP_INCOMPLETE");
       return NextResponse.json({ data: result, error: { code: "HERO_VIDEO_BACKSTOP_INCOMPLETE" } }, { status: 500 });
     }
     console.log(JSON.stringify({ event: "hero_video.backstop", ...result }));
+    await heartbeat("success", "HERO_VIDEO_BACKSTOP_CLEAN");
     return NextResponse.json({ data: result, error: null });
   } catch {
     console.error(JSON.stringify({ event: "hero_video.backstop_failed" }));
+    await heartbeat("failure", "HERO_VIDEO_BACKSTOP_FAILED");
     return NextResponse.json({ error: { code: "HERO_VIDEO_BACKSTOP_FAILED" } }, { status: 500 });
   }
+}
+
+function heartbeat(status: CronHeartbeatStatus, detail: string) {
+  return signalCronHeartbeat({ name: "hero_video", envVar: "HERO_VIDEO_CRON_HEARTBEAT_URL", status, detail });
 }
