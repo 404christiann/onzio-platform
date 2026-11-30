@@ -30,7 +30,7 @@ export default function CinematicPhotos({ photos }: { photos: Photo[] }) {
     onPointerDown={event => { if (event.pointerType === "touch") startX.current = event.clientX; }}
     onPointerUp={event => { const start = startX.current; if (start !== null && Math.abs(event.clientX - start) > 55) advance(event.clientX < start ? 1 : -1); startX.current = null; }}
     onPointerCancel={() => { startX.current = null; }}>
-    <div className="cinematic-slides">{photos.map((photo, position) => <NativeImage key={photo.id} src={photo.url} alt={photo.alt} width={1200} height={670} loading={position === 0 ? "eager" : "lazy"} className={active === position ? "active" : ""} aria-hidden={active !== position} />)}</div>
+    <div className="cinematic-slides">{photos.map((photo, position) => <NativeImage key={photo.id} src={photo.url} alt={photo.alt} width={1200} height={670} loading="lazy" className={active === position ? "active" : ""} aria-hidden={active !== position} />)}</div>
     <span className="sr-only" aria-live="polite">{announcement}</span>
   </section>;
 }
