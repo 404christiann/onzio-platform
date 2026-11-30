@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { registrationParticipantModeSchema } from "@/lib/registration-fields";
 import { requireRegistrationRouteAuthorization } from "@/lib/registration-route-auth";
+import { revalidateClub } from "@/lib/revalidate-club";
 import { slugify, uniqueSlug } from "@/lib/slugify";
 
 export const dynamic = "force-dynamic";
@@ -196,6 +197,7 @@ export async function POST(request: Request) {
 
     if (parsed.data.action === "create") {
       const form = await createForm(onzio, club.id, parsed.data);
+      revalidateClub(club.id);
       return NextResponse.json({ form }, { status: 201 });
     }
 
@@ -205,6 +207,7 @@ export async function POST(request: Request) {
         throw new RegistrationAdminError("REGISTRATION_FORM_ARCHIVED", 409);
       }
       await deleteForm(onzio, club.id, form);
+      revalidateClub(club.id);
       return NextResponse.json({ success: true });
     }
 
@@ -229,6 +232,7 @@ export async function POST(request: Request) {
       .single();
     if (result.error) databaseError(result.error);
 
+    revalidateClub(club.id);
     return NextResponse.json({ form: result.data });
   } catch (error) {
     if (error instanceof RegistrationAdminError) {

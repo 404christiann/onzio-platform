@@ -1,5 +1,5 @@
 import { cache } from "react";
-import { readPageVisibility } from "@/lib/page-visibility-read";
+import { readPageVisibilityStrict } from "@/lib/page-visibility-read";
 import { cachedPublicClubRead } from "@/lib/public-club-cache";
 import type { PublicPageVisibility } from "@/lib/public-page-visibility";
 import { createPublicClient } from "@/lib/supabase-server";
@@ -13,7 +13,10 @@ import { createPublicClient } from "@/lib/supabase-server";
 // every reader gets what anon may read. Admin uses lib/admin-page-visibility-query.ts instead.
 // Server code only; client components read the result through PublicPageVisibilityProvider.
 // Cached under the club tag; revalidateClub() runs after the admin saves the switches.
+// The cached loader throws on failure so a failed read is never stored; the catch is outside the cache.
 export const fetchPublicPageVisibility = cache(
   (clubId: string): Promise<PublicPageVisibility> =>
-    cachedPublicClubRead(clubId, ["page-visibility"], () => readPageVisibility(createPublicClient, clubId)),
+    cachedPublicClubRead(clubId, ["page-visibility"], () => readPageVisibilityStrict(createPublicClient, clubId)).catch(
+      (): PublicPageVisibility => ({}),
+    ),
 );

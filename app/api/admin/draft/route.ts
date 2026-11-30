@@ -5,6 +5,7 @@ import { requireFreshClubSession } from "@/lib/auth-session";
 import { getClubContext } from "@/lib/club-context";
 import { ContractError } from "@/lib/contract-error";
 import { createClient } from "@/lib/supabase-server";
+import { safeSameOriginRedirect } from "./safe-redirect";
 
 // Lets a signed-in club member view the public site uncached. Draft mode is a cookie: while it is set
 // Next bypasses the Data Cache and the Full Route Cache for that browser, so edits show immediately.
@@ -43,8 +44,8 @@ async function handle(request: Request) {
   }
 
   const redirectTo = url.searchParams.get("redirect");
-  // Same-site paths only: a single leading slash, never "//host" or a backslash form.
-  if (redirectTo && /^\/(?![/\\])/.test(redirectTo)) redirect(redirectTo);
+  const safe = redirectTo ? safeSameOriginRedirect(redirectTo, request.url) : null;
+  if (safe) redirect(safe);
   return NextResponse.json({ draft: mode === "enable" }, { headers: { "Cache-Control": "no-store" } });
 }
 
