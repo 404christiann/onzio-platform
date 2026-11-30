@@ -13,17 +13,26 @@ type Club = Awaited<ReturnType<typeof getClubContextBySlug>>;
  */
 export default async function RoseCitySchedulePage({ club }: { club: Club }) {
   const nowIso = new Date().toISOString();
-  // The time zone is read outside the schedule cache: its own cache throws on failure and falls back to the
-  // default outside it, so a fallback must never be written into the rose-city-schedule entry.
-  const timeZonePromise = readPublicClubTimeZone(club.id);
-  const initial = await cachedPublicClubRead(club.id, ["rose-city-schedule"], async () => {
-    const client = createPublicClient().schema("onzio");
-    const season = await fetchActiveSeason(club.id, client);
-    const fixtures = season ? await fetchSchedule(season.id, club.id, client) : [];
-    return { fixtures, seasonLabel: season?.label ?? "Current" };
-  }).then(async (cached) => ({ data: { ...cached, timeZone: await timeZonePromise }, failed: false, nowIso })).catch((error) => {
-    console.error("RoseCitySchedulePage:", error);
-    return { data: null, failed: true, nowIso };
-  });
+  // The time zone is read outside the schedule cache and settled alongside it, so neither promise can become an
+  // unhandled rejection. readPublicClubTimeZone throws on failure; that is rethrown here (never rendered as "schedule
+  // failed" or baked in as a fallback zone), so Next keeps the last good page. Only the schedule read itself may
+  // render the failed UI.
+  const [zoneResult, scheduleResult] = await Promise.allSettled([
+    readPublicClubTimeZone(club.id),
+    cachedPublicClubRead(club.id, ["rose-city-schedule"], async () => {
+      const client = createPublicClient().schema("onzio");
+      const season = await fetchActiveSeason(club.id, client);
+      const fixtures = season ? await fetchSchedule(season.id, club.id, client) : [];
+      return { fixtures, seasonLabel: season?.label ?? "Current" };
+    }),
+  ]);
+  if (zoneResult.status === "rejected") throw zoneResult.reason;
+  let initial;
+  if (scheduleResult.status === "rejected") {
+    console.error("RoseCitySchedulePage:", scheduleResult.reason);
+    initial = { data: null, failed: true, nowIso };
+  } else {
+    initial = { data: { ...scheduleResult.value, timeZone: zoneResult.value }, failed: false, nowIso };
+  }
   return <CinematicSchedulePage initial={initial} />;
 }

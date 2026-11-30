@@ -21,6 +21,15 @@ const EXCEPTIONS = [
   "app/%5Fclubs/[slug]/r/[sponsor]/route.ts",
 ];
 
+// Force-dynamic for cache-cardinality reasons only: a random valid UUID renders 200, so ISR would write one
+// cache entry per UUID. Their data loaders stay on the tagged public-club cache, and they are still scanned for
+// cookies/service-role like every other public page (deliberately NOT in EXCEPTIONS).
+const DYNAMIC_ONLY = [
+  "app/%5Fclubs/[slug]/roster/[playerId]/page.tsx",
+  "app/%5Fclubs/[slug]/schedule/[fixtureId]/page.tsx",
+];
+const FORCE_DYNAMIC_ALLOWLIST = [...EXCEPTIONS, ...DYNAMIC_ONLY];
+
 // Loaders 1a converted outside app/%5Fclubs. club-context.ts is deliberately absent: the
 // admin path still needs its cookie client for membership.
 const CONVERTED_LOADERS = [
@@ -114,7 +123,7 @@ const SCOPED = [
 describe("public club routes stay cookie-free and service-role-free", () => {
   it("the scoped file list is real", () => {
     expect(walk(CLUBS_ROOT).length).toBeGreaterThan(10);
-    for (const file of [...EXCEPTIONS, ...CONVERTED_LOADERS]) expect(existsSync(resolve(ROOT, file)), file).toBe(true);
+    for (const file of [...FORCE_DYNAMIC_ALLOWLIST, ...CONVERTED_LOADERS]) expect(existsSync(resolve(ROOT, file)), file).toBe(true);
   });
 
   it.each(SCOPED)("%s", (file) => {
@@ -159,15 +168,15 @@ describe("public club routes stay cookie-free and service-role-free", () => {
     expect(read("app/%5Fclubs/[slug]/layout.tsx")).not.toMatch(/export\s+const\s+dynamic\s*=\s*["']force-dynamic["']/);
   });
 
-  it("the three exceptions still declare force-dynamic", () => {
-    for (const file of EXCEPTIONS) {
+  it("every force-dynamic allowlist entry still declares force-dynamic", () => {
+    for (const file of FORCE_DYNAMIC_ALLOWLIST) {
       expect(read(file), file).toMatch(/export\s+const\s+dynamic\s*=\s*["']force-dynamic["']/);
     }
   });
 
   it("no other public route under the club tree forces dynamic rendering", () => {
     const offenders = walk(CLUBS_ROOT).filter(
-      (file) => !EXCEPTIONS.includes(file) && /export\s+const\s+dynamic\s*=\s*["']force-dynamic["']/.test(read(file)),
+      (file) => !FORCE_DYNAMIC_ALLOWLIST.includes(file) && /export\s+const\s+dynamic\s*=\s*["']force-dynamic["']/.test(read(file)),
     );
     expect(offenders).toEqual([]);
   });

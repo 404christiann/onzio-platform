@@ -45,6 +45,11 @@ describe("cinematic pages use the club time zone, not the identity's", () => {
     expect(html).not.toContain("UTC");
   });
 
+  it("a failed zone read rejects instead of rendering the failed schedule UI", async () => {
+    mocks.zone.mockRejectedValueOnce({ code: "57014", message: "statement timeout" });
+    await expect(RoseCitySchedulePage({ club })).rejects.toMatchObject({ code: "57014" });
+  });
+
   it("the home data picks the next match in the club's zone", async () => {
     // 05:00 UTC on 10 June is still 22:00 on 9 June in Los Angeles, so a 02:00 home match on the 10th is upcoming.
     mocks.fixtures = [{ ...fixture, time: "02:00" }];

@@ -1,4 +1,4 @@
-import { uncachedNotFound } from "@/lib/uncached-not-found";
+import { notFound } from "next/navigation";
 import { getClubContextBySlug } from "@/lib/club-context";
 import { createPublicClient } from "@/lib/supabase-server";
 import { cachedPublicClubRead } from "@/lib/public-club-cache";
@@ -18,9 +18,9 @@ export async function generateStaticParams() {
 export default async function NewsArticlePage({ params }: { params: Promise<{ slug: string; articleSlug: string }> }) {
   const { slug, articleSlug } = await params;
   // Shape first, before any database lookup ("injury-report" is reserved and handled below).
-  if (articleSlug !== "injury-report" && !isNewsSlug(articleSlug)) uncachedNotFound();
+  if (articleSlug !== "injury-report" && !isNewsSlug(articleSlug)) notFound();
   const club = await getClubContextBySlug(slug);
-  if (club.presentationTemplateKey !== "cinematic@2") uncachedNotFound();
+  if (club.presentationTemplateKey !== "cinematic@2") notFound();
   const db = createPublicClient().schema("onzio");
   // "injury-report" is reserved from News addresses for Sam's Injury Report page (RC2027-INJURY-REPORT).
   if (articleSlug === "injury-report") {
@@ -35,6 +35,6 @@ export default async function NewsArticlePage({ params }: { params: Promise<{ sl
     readPublicClubTimeZone(club.id),
     cachedPublicClubRead(club.id, ["news-partner-sponsors"], () => newsPartnerSponsors(club.id, db)),
   ]);
-  if (!article) uncachedNotFound();
+  if (!article) notFound();
   return <CinematicNewsArticle article={article} timeZone={timeZone} sponsors={sponsors} />;
 }

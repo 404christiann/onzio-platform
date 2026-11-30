@@ -85,9 +85,17 @@ describe("Rose City schedule cache", () => {
   it("reads the time zone outside the cached loader", () => {
     const source = readFileSync(resolve(root, "components/sites/rose-city/RoseCitySchedulePage.tsx"), "utf8");
     const start = source.indexOf("cachedPublicClubRead(");
-    const end = source.indexOf("}).then(", start);
     expect(start).toBeGreaterThan(-1);
-    expect(end).toBeGreaterThan(start);
+    // The loader callback is the async arrow body that opens after the call and closes at its matching brace.
+    const open = source.indexOf("{", source.indexOf("async", start));
+    let depth = 0;
+    let end = -1;
+    for (let i = open; i < source.length; i++) {
+      if (source[i] === "{") depth++;
+      else if (source[i] === "}" && --depth === 0) { end = i; break; }
+    }
+    expect(open).toBeGreaterThan(start);
+    expect(end).toBeGreaterThan(open);
     expect(source.slice(start, end)).not.toContain("readPublicClubTimeZone");
     expect(source).toContain("readPublicClubTimeZone(club.id)");
   });

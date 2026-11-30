@@ -16,6 +16,7 @@ import { ContractError } from "@/lib/contract-error";
 import { getClubContextBySlug } from "@/lib/club-context";
 import { loadAcademyShellBranding } from "@/lib/academy-shell-branding";
 import { readPublicClubTimeZone } from "@/lib/public-club-time-zone";
+import { DEFAULT_CLUB_TIME_ZONE } from "@/lib/club-time";
 import AcademyRouteLoadingSkeleton from "@/components/sites/diverse-city/RouteLoadingSkeleton";
 import AcademyShell from "@/components/sites/diverse-city/Shell";
 import type { ClubContext } from "@/lib/club-context";
@@ -74,15 +75,25 @@ export async function generateMetadata({
 }
 
 async function AcademyBrandedShell({ club, children }: { club: ClubContext; children: React.ReactNode }) {
-  // Keep the first-paint crest; the read is time-boxed and throws on failure or timeout so the
-  // ISR page is never written without it.
-  const branding = await loadAcademyShellBranding(club.id);
+  // Keep the first-paint crest; the read is time-boxed. The loader stays strict (a failed read is never stored in
+  // the Data Cache), but a failure here fails open to no initial branding rather than 500ing the page.
+  const branding = await loadAcademyShellBranding(club.id).catch(() => null);
 
   return (
     <ClubBrandingProvider initialBranding={branding}>
       <AcademyShell>{children}</AcademyShell>
     </ClubBrandingProvider>
   );
+}
+
+// Runs a layout side read, logging and returning `fallback` if it fails. Never used for the club-context lookup.
+async function failOpen<T>(label: string, read: () => Promise<T>, fallback: T): Promise<T> {
+  try {
+    return await read();
+  } catch (error) {
+    console.error(`club layout: ${label} read failed`, error);
+    return fallback;
+  }
 }
 
 export default async function TenantLayout({
@@ -103,20 +114,32 @@ export default async function TenantLayout({
     throw error;
   }
 
-  // ADMIN-RE-03: time-boxed; a failed or slow read throws rather than baking Los Angeles into the cached page.
-  const timeZone = await readPublicClubTimeZone(club.id);
+  // Side reads (time zone, telemetry entitlement, page visibility, homepage content, academy branding) fail open to
+  // the previous fallbacks. Their loaders stay strict so a failed read is never stored in the Data Cache, but the
+  // layout must not 500 force-dynamic children (register, confirmation) or a cold ISR render over a transient
+  // side-read failure. Accepted tradeoff: during an ISR render a transient failure can bake the fallback into the
+  // Full Route Cache for up to 300s (or until revalidateClub). Opting that render out of the Full Route Cache
+  // is not possible: any dynamic rendering API on Next 15.5 throws DYNAMIC_SERVER_USAGE (HTTP 500) on an ISR route. The
+  // club-context lookup above is NOT a side read: its errors still rethrow so Next keeps the last good page.
+  // ADMIN-RE-03: time-boxed; a failed or slow read falls back to Los Angeles.
+  const timeZone = await failOpen("time zone", () => readPublicClubTimeZone(club.id), DEFAULT_CLUB_TIME_ZONE);
   // TELEMETRY-01/03: the page beacon, time-on-page heartbeat and sponsor-logo
   // tracking mount only for clubs with the paid add-on (an optimisation, cached
   // per instance; the database drops events for every other club anyway). A club
-  // without the add-on renders no provider; a failed check throws instead of
-  // caching "telemetry off" into the ISR page.
-  const telemetry = await clubHasTelemetry(club.id);
+  // without the add-on renders no provider; a failed check also renders none.
+  const telemetry = await failOpen("telemetry entitlement", () => clubHasTelemetry(club.id), false);
   const withTelemetry = (content: React.ReactNode) => (telemetry ? <SiteTelemetry>{content}</SiteTelemetry> : content);
 
   if (club.presentationTemplateKey === "cinematic@2") {
-    // The "Visible to visitors" map is its own strict read (never part of tenant resolution); a failed read throws.
-    const pageVisibilityRead = fetchPublicPageVisibility(club.id);
-    const initialContent = await readCinematicHomepageContent(club.id).then(withoutHiddenHomepageSections);
+    // The "Visible to visitors" map is its own strict read (never part of tenant resolution); a failed read shows
+    // every page (the empty map), as before the read existed.
+    const pageVisibilityRead = failOpen("page visibility", () => fetchPublicPageVisibility(club.id), {});
+    let initialContent: Awaited<ReturnType<typeof readCinematicHomepageContent>> | null = null;
+    try {
+      initialContent = withoutHiddenHomepageSections(await readCinematicHomepageContent(club.id));
+    } catch (error) {
+      console.error("club layout: homepage content read failed", error);
+    }
     const pageVisibility = await pageVisibilityRead;
     return <ClubContextProvider club={club}><PublicPageVisibilityProvider visibility={pageVisibility}>{withTelemetry(<><CinematicDisplayFont /><ClubTimeZoneProvider timeZone={timeZone}><ClubBrandingProvider><CinematicShell initialContent={initialContent}>{children}</CinematicShell></ClubBrandingProvider></ClubTimeZoneProvider></>)}</PublicPageVisibilityProvider></ClubContextProvider>;
   }

@@ -83,7 +83,7 @@ describe("hidden homepage content never reaches visitors (Low)", () => {
   });
 
   it("is applied to the server-rendered content and the browser fallback", () => {
-    expect(readFileSync("app/%5Fclubs/[slug]/layout.tsx", "utf8")).toContain(".then(withoutHiddenHomepageSections)");
+    expect(readFileSync("app/%5Fclubs/[slug]/layout.tsx", "utf8")).toContain("withoutHiddenHomepageSections(await readCinematicHomepageContent(club.id))");
     expect(readFileSync("components/cinematic/CinematicContent.tsx", "utf8")).toContain("content: withoutHiddenHomepageSections(content)");
   });
 });

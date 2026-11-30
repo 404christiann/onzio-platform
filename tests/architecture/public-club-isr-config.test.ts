@@ -25,8 +25,6 @@ describe("nested dynamic pages are on-demand ISR", () => {
   it.each([
     "news/[articleSlug]/page.tsx",
     "programs/[programSlug]/page.tsx",
-    "schedule/[fixtureId]/page.tsx",
-    "roster/[playerId]/page.tsx",
     "[...revamp]/page.tsx",
   ])("%s exports generateStaticParams returning []", (file) => {
     const page = source(file);
@@ -39,6 +37,8 @@ describe("per-visitor routes stay dynamic", () => {
   it.each([
     "register/[formSlug]/page.tsx",
     "register/[formSlug]/confirmation/page.tsx",
+    "schedule/[fixtureId]/page.tsx",
+    "roster/[playerId]/page.tsx",
     "r/[sponsor]/route.ts",
   ])("%s keeps force-dynamic and gains no static params", (file) => {
     const route = source(file);
