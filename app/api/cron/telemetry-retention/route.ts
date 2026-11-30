@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { type CronHeartbeatStatus, signalCronHeartbeat } from "@/lib/cron-heartbeat";
 import { runTelemetryRetention } from "@/lib/telemetry/retention";
 
 export const runtime = "nodejs";
@@ -29,12 +30,23 @@ export async function GET(request: Request) {
       // Not a failure: the next daily run continues. It is logged so a persistent backlog is visible.
       console.warn(JSON.stringify({ event: "telemetry.retention_backlog", eventsDeleted: result.eventsDeleted }));
     }
+    await heartbeat("success", result.moreEventsRemain ? "TELEMETRY_RETENTION_BACKLOG" : "TELEMETRY_RETENTION_CLEAN");
     return NextResponse.json({ data: result, error: null });
   } catch {
     console.error(JSON.stringify({ event: "telemetry.retention_failed" }));
+    await heartbeat("failure", "TELEMETRY_RETENTION_FAILED");
     return NextResponse.json(
       { error: { code: "TELEMETRY_RETENTION_FAILED" } },
       { status: 500 },
     );
   }
+}
+
+function heartbeat(status: CronHeartbeatStatus, detail: string) {
+  return signalCronHeartbeat({
+    name: "telemetry_retention",
+    envVar: "TELEMETRY_RETENTION_CRON_HEARTBEAT_URL",
+    status,
+    detail,
+  });
 }
