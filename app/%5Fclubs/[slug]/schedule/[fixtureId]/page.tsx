@@ -2,6 +2,10 @@ import PublicMatchAreaPage from "@/app/(public)/schedule/[fixtureId]/page";
 import { getClubContextBySlug } from "@/lib/club-context";
 import { siteMatchPageFor } from "@/lib/site-public-pages/match";
 
+export async function generateStaticParams() {
+  return [];
+}
+
 /**
  * A club's site package may server-render its Match Summary; every other club renders the shared match page. The club
  * is resolved by slug, as the middleware did: a preview host (rc-sam) is not a verified club domain, so a lookup by

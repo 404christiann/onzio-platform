@@ -202,7 +202,7 @@ describe("tenant resolution stays out of it", () => {
     expect(cinematic).toContain("fetchPublicPageVisibility(club.id)");
     expect(cinematic).toContain("<PublicPageVisibilityProvider visibility={pageVisibility}>");
     expect(layout.match(/fetchPublicPageVisibility\(/g)).toHaveLength(1);
-    expect(layout).not.toMatch(/revalidate|unstable_cache|force-static|generateStaticParams/);
+    expect(layout).not.toMatch(/unstable_cache|force-static/);
   });
 
   it("the admin layout provides the map inside the club context so the switch can read it", () => {

@@ -24,6 +24,14 @@ import { codeSiteFor } from "@/lib/code-site";
 import { SiteTelemetry } from "@/components/telemetry/TelemetryContext";
 import { clubHasTelemetry } from "@/lib/telemetry/entitlement";
 
+export const revalidate = 300;
+
+// Empty list: nothing is prebuilt, but the segment is no longer "dynamic" (ƒ), so unknown slugs render on demand and
+// are cached in the Full Route Cache (dynamicParams defaults to true).
+export async function generateStaticParams() {
+  return [];
+}
+
 export async function generateViewport({ params }: { params: Promise<{ slug: string }> }): Promise<Viewport> {
   const club = await getClubContextBySlug((await params).slug);
   // Safe-area CSS needs cover in the actual app as well as the phone-review bundle.

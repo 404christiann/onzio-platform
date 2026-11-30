@@ -6,6 +6,10 @@ import { fetchProgramBySlug, fetchPrograms } from "@/lib/queries";
 import { createPublicClient } from "@/lib/supabase-server";
 import { cachedPublicClubRead } from "@/lib/public-club-cache";
 
+export async function generateStaticParams() {
+  return [];
+}
+
 export default async function TenantProgramDetailPage({
   params,
 }: {

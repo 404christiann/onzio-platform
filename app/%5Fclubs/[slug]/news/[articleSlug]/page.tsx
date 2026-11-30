@@ -11,6 +11,10 @@ import CinematicNewsPartners from "@/components/cinematic/CinematicNewsPartners"
 import { fetchInjuryReport } from "@/lib/cinematic-injury-report-query";
 import { newsPartnerSponsors } from "@/lib/cinematic-news-partners";
 
+export async function generateStaticParams() {
+  return [];
+}
+
 export default async function NewsArticlePage({ params }: { params: Promise<{ slug: string; articleSlug: string }> }) {
   const { slug, articleSlug } = await params;
   const club = await getClubContextBySlug(slug);
