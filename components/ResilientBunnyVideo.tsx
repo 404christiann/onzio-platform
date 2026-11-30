@@ -1,6 +1,6 @@
 "use client";
 
-import { type CSSProperties, useEffect, useRef, useState } from "react";
+import { type CSSProperties, type ReactNode, useEffect, useRef, useState } from "react";
 import { useHomepagePreview } from "@/lib/homepage-editor/preview-context";
 import ResilientNativeImage from "@/components/ResilientNativeImage";
 import { bunnyVideoMp4Url } from "@/lib/bunny-video";
@@ -22,6 +22,12 @@ type Props = {
    * (preload="none") once the poster has loaded or the browser is idle, and crossfade it in over the poster.
    */
   deferVideo?: boolean;
+  /**
+   * With `showPosterUntilPlaying`: an `absolute inset-0` layer over the media. "stalled": the video mounted but neither
+   * it nor the poster can show a frame yet. "posterMissing": the video is gone (autoplay denied, error, or timeout)
+   * and the poster has not loaded. Never shown on first paint, when only the poster is mounted.
+   */
+  renderPlaceholder?: (stage: "stalled" | "posterMissing") => ReactNode;
 };
 
 /**
@@ -41,6 +47,7 @@ export default function ResilientBunnyVideo({
   showPosterUntilPlaying = false,
   priority = false,
   deferVideo = false,
+  renderPlaceholder,
 }: Props) {
   const preview = useHomepagePreview();
   const [reducedMotion, setReducedMotion] = useState(false);
@@ -59,10 +66,18 @@ export default function ResilientBunnyVideo({
   const videoRef = useRef<HTMLVideoElement>(null);
   const frameRef = useRef<HTMLDivElement>(null);
   const readyRef = useRef(false);
+  const [visualReady, setVisualReady] = useState(false);
+  const [posterSettled, setPosterSettled] = useState(false);
   const markVisualReady = () => {
     if (readyRef.current) return;
     readyRef.current = true;
+    setVisualReady(true);
     onVisualReady?.();
+  };
+  const settlePoster = () => {
+    setPosterSettled(true);
+    markVisualReady();
+    setVideoEnabled(true);
   };
 
   // When server-rendered (the Diverse City hero), the poster can finish loading, or the video start playing, before
@@ -77,10 +92,7 @@ export default function ResilientBunnyVideo({
     } else if (video && !showPosterUntilPlaying && video.readyState >= 2) {
       markVisualReady();
     }
-    if (frameRef.current?.querySelector("img")?.complete) {
-      markVisualReady();
-      setVideoEnabled(true);
-    }
+    if (frameRef.current?.querySelector("img")?.complete) settlePoster();
   }, [videoEnabled]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // A deferred video waits for the poster's load (above, or its onLoad) or the first idle period, so the poster
@@ -165,6 +177,9 @@ export default function ResilientBunnyVideo({
   ) : null;
 
   if (showPosterUntilPlaying) {
+    const stalled = video !== null && !playing && !visualReady;
+    const posterMissing = !editing && failed && !posterSettled;
+    const placeholder = stalled ? renderPlaceholder?.("stalled") : posterMissing ? renderPlaceholder?.("posterMissing") : null;
     return (
       <div ref={frameRef} className="relative h-full w-full">
         {video}
@@ -175,16 +190,11 @@ export default function ResilientBunnyVideo({
             className={`${className ?? ""} absolute inset-0 motion-safe:transition-opacity motion-safe:duration-500${playing && !editing && !failed ? " opacity-0" : ""}`}
             style={style}
             fetchPriority={priority ? "high" : undefined}
-            onLoad={() => {
-              markVisualReady();
-              setVideoEnabled(true);
-            }}
-            onError={() => {
-              markVisualReady();
-              setVideoEnabled(true);
-            }}
+            onLoad={settlePoster}
+            onError={settlePoster}
           />
         )}
+        {placeholder}
       </div>
     );
   }

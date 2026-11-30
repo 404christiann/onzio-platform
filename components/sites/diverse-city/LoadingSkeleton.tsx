@@ -95,6 +95,27 @@ export function AcademyHeroLoadingSkeleton({ clubName }: { clubName?: string }) 
   );
 }
 
+/** The hero video mounted but has nothing to show yet: covers only the media layer, the page stays usable. */
+export function AcademyHeroMediaLoading({ clubName }: { clubName: string }) {
+  return (
+    <div data-academy-hero-media-loading="" className="absolute inset-0">
+      <QuietLoadingState label={"Loading " + clubName + "…"} className="h-full w-full" />
+    </div>
+  );
+}
+
+/** Stands in for a poster that has not painted (autoplay denied, or the hero content still loading). */
+export function AcademyHeroPosterFallback({ clubName }: { clubName: string }) {
+  return (
+    <div
+      data-academy-hero-poster-fallback=""
+      className="absolute inset-0 flex items-center justify-center bg-[#1E3653] px-6 text-center font-display text-sm font-semibold uppercase tracking-[0.035em] text-white/70"
+    >
+      {clubName}
+    </div>
+  );
+}
+
 export function AcademyShopLoadingSkeleton() {
   return <QuietLoadingState label="Loading club store…" className="min-h-[680px]" />;
 }

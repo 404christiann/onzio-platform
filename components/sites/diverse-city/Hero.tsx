@@ -9,7 +9,7 @@ import { useHomepagePiece, useHomepagePreview } from "@/lib/homepage-editor/prev
 import { EMPTY_HOMEPAGE_HERO_CONTENT } from "@/lib/homepage-content";
 import { fetchHomepageHeroContent } from "@/lib/queries";
 import type { DBHomepageHeroContent } from "@/lib/db-types";
-import { ACADEMY_HERO_FRAME, AcademyHeroLoadingSkeleton } from "./LoadingSkeleton";
+import { ACADEMY_HERO_FRAME, AcademyHeroMediaLoading, AcademyHeroPosterFallback } from "./LoadingSkeleton";
 import { loadAcademyHeroContent } from "./hero-content-load";
 import { academyHref } from "./routes";
 import { SITE_PAGE_LINK, renderableLink } from "@/lib/link-destination";
@@ -62,7 +62,13 @@ export default function Hero({
   }, [club.id, hasServerContent, editing]);
 
   if (!editing && heroLoading) {
-    return <div className={ACADEMY_HERO_FRAME}><AcademyHeroLoadingSkeleton clubName={club.name} /></div>;
+    return (
+      <div className={ACADEMY_HERO_FRAME}>
+        <div className="relative h-full" aria-busy="true">
+          <AcademyHeroPosterFallback clubName={club.name} />
+        </div>
+      </div>
+    );
   }
 
   const headlineOne = heroContent.headline_line_one.trim() || club.name;
@@ -91,6 +97,9 @@ export default function Hero({
             setAcademyMediaReady(true);
             onAcademyMediaReady?.();
           }}
+          renderPlaceholder={(stage) => stage === "stalled"
+            ? <AcademyHeroMediaLoading clubName={club.name} />
+            : <AcademyHeroPosterFallback clubName={club.name} />}
         />
       </div>
       <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#14283F] via-[#14283F]/45 to-[#14283F]/30" />
@@ -140,9 +149,6 @@ export default function Hero({
           </div>
         </div>
       </div>
-      {!editing && !academyMediaReady && (
-        <AcademyHeroLoadingSkeleton clubName={club.name} />
-      )}
     </section>
   );
 }

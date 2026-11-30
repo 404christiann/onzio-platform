@@ -85,6 +85,8 @@ describe("Diverse City hero: the loading cover clears when the media was ready b
     await act(async () => { vi.advanceTimersByTime(9_999); });
     expect(onReady).not.toHaveBeenCalled();
     expect(container.textContent).toContain(COVER);
+    // Cover is on the video layer only: the poster stays in the tree under it.
+    expect(container.querySelector(POSTER)).not.toBeNull();
     await act(async () => { vi.advanceTimersByTime(1); });
     expect(onReady).toHaveBeenCalledTimes(1);
     expect(container.textContent).not.toContain(COVER);
@@ -104,10 +106,29 @@ describe("Diverse City hero: the loading cover clears when the media was ready b
     expect(container.querySelector(POSTER)).not.toBeNull();
     await act(async () => { vi.advanceTimersByTime(9_999); });
     expect(onReady).not.toHaveBeenCalled();
-    expect(container.textContent).toContain(COVER);
+    expect(container.textContent).not.toContain(COVER);
+    // The poster has not painted, so the hero shows a non-blocking club-name fallback inside its own frame.
+    const fallback = container.querySelector<HTMLElement>("[data-academy-hero-poster-fallback]");
+    expect(fallback).not.toBeNull();
+    expect(fallback!.textContent).toBe("Diverse City FC");
+    expect(fallback!.className).toContain("bg-[#1E3653]");
+    expect(fallback!.className.split(/\s+/)).toEqual(expect.arrayContaining(["absolute", "inset-0"]));
+    expect(fallback!.className.split(/\s+/)).not.toContain("fixed");
+    expect(fallback!.className).not.toContain("z-40");
+    expect(fallback!.closest("section")).not.toBeNull();
+    expect(container.querySelector(POSTER)).not.toBeNull();
     await act(async () => { vi.advanceTimersByTime(1); });
     expect(onReady).toHaveBeenCalledTimes(1);
     expect(container.textContent).not.toContain(COVER);
     expect(container.querySelector(POSTER)).not.toBeNull();
+  });
+
+  it("does not show the loading cover on first paint when only the poster is mounted", async () => {
+    media({ paused: true, readyState: 0, play: () => Promise.resolve(), posterComplete: true });
+    // Defer the video so the first paint is poster-only (the #272 deferVideo path).
+    const onReady = await renderHero();
+    expect(container.querySelector(POSTER)).not.toBeNull();
+    expect(container.textContent).not.toContain(COVER);
+    expect(onReady).toHaveBeenCalled();
   });
 });

@@ -27,7 +27,7 @@ function Loading({ section }: { section: "hero" | "shop" | "match" | "story" | "
 }
 
 // Server-rendered so the poster and the hero's frame are in the first HTML (LCP and no layout shift).
-const Hero = nextDynamic(() => import("./Hero"), { loading: () => <Loading section="hero" /> });
+const Hero = nextDynamic(() => import("./Hero"));
 const HomeShop = nextDynamic(() => import("@/components/AcademyHomeShopFeature"), { ssr: false, loading: () => <Loading section="shop" /> });
 const NextMatch = nextDynamic(() => import("@/components/AcademyNextMatch"), { ssr: false, loading: () => <Loading section="match" /> });
 const Story = nextDynamic(() => import("@/components/DevelopingNextGeneration"), { ssr: false, loading: () => <Loading section="story" /> });
