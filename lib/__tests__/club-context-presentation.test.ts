@@ -41,7 +41,8 @@ it.each([null, { code: "42501" }])(
       }
       if (table === "club_domains") {
         const query = { select: () => query, eq: () => query, not: () => query,
-          single: async () => ({ data: { hostname: "test-club.localhost" } }) };
+          single: async () => ({ data: { hostname: "test-club.localhost" }, error: null }),
+          maybeSingle: async () => ({ data: { hostname: "test-club.localhost" }, error: null }) };
         return query;
       }
       if (table === "presentation_state") {

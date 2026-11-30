@@ -15,6 +15,7 @@ import {
 } from "@/lib/hero-video-swap";
 import { homepageRendererForClub, resolveHomepageCapabilities } from "@/lib/homepage-editor/capabilities";
 import { createClient } from "@/lib/supabase-server";
+import { revalidateClub } from "@/lib/revalidate-club";
 
 export const dynamic = "force-dynamic";
 
@@ -90,7 +91,9 @@ async function handle(request: Request, mutation: boolean) {
   try {
     if (!payload) return json(await getHeroVideoState(club.id));
     if (payload.action === "revert") {
-      return json(await revertHeroVideo(club.id, { expectedLiveGuid: payload.expectedLiveGuid, targetGuid: payload.targetGuid }));
+      const reverted = await revertHeroVideo(club.id, { expectedLiveGuid: payload.expectedLiveGuid, targetGuid: payload.targetGuid });
+      revalidateClub(club.id);
+      return json(reverted);
     }
     if (payload.action === "abandon") {
       const result = await abandonHeroVideoUpload(club.id, payload.videoGuid);

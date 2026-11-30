@@ -1,5 +1,7 @@
 import type { Fixture } from "@/lib/data";
 import type { DBSiteSponsorLogo } from "@/lib/db-types";
+import { failOpen } from "@/lib/fail-open";
+import { DEFAULT_CLUB_TIME_ZONE } from "@/lib/club-time";
 import { readPublicClubTimeZone } from "@/lib/public-club-time-zone";
 import { fetchClubIdentity } from "@/lib/cinematic-identity";
 import { fetchHomepageContent, fetchSchedule, fetchShopKitContent, fetchSiteSponsorLogos, type HomepageContent, type ShopKitContent } from "@/lib/queries";
@@ -29,7 +31,8 @@ export async function loadCinematicHomeData(clubId: string, client: Client, now 
     Promise.all([fetchSchedule(undefined, clubId, client), fetchClubIdentity(clubId, client)]).catch(degrade<null>("schedule", null)),
     fetchShopKitContent("home", "home", clubId, client).catch(degrade<ShopKitContent | null>("shop", null)),
     fetchSiteSponsorLogos("carousel", clubId, client).catch(degrade<DBSiteSponsorLogo[]>("sponsors", [])),
-    readPublicClubTimeZone(clubId),
+    // Strict loader, fail-open at the call site (outside the cache) like the layout: a zone failure must not reject the page.
+    failOpen("time zone", () => readPublicClubTimeZone(clubId), DEFAULT_CLUB_TIME_ZONE),
   ]);
   const [fixtures, identity] = schedule ?? [[] as Fixture[], null];
   return {

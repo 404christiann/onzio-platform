@@ -10,9 +10,11 @@ const mocks = vi.hoisted(() => ({
   getClubContext: vi.fn(),
   requireFreshClubSession: vi.fn(),
   retirePublishedMedia: vi.fn(),
+  revalidateClub: vi.fn(),
   rpc: vi.fn(),
   schema: vi.fn(),
 }));
+vi.mock("@/lib/revalidate-club", () => ({ revalidateClub: mocks.revalidateClub }));
 
 vi.mock("@/lib/authorization", () => ({
   authorizeAdminAccess: mocks.authorizeAdminAccess,
@@ -97,6 +99,20 @@ describe("homepage admin route contract", () => {
     mocks.getClubContext.mockResolvedValue({ id: clubId, lifecycle: "active", role: "owner", presentationTemplateKey: "cinematic@2" });
     expect((await POST(request("POST", body))).status).toBe(200);
     expect(mocks.rpc).toHaveBeenCalledExactlyOnceWith("save_homepage", { p_club_id: clubId, p_request: body });
+  });
+
+  it("revalidates the club's public pages after a committed save, not after a load or a failed save", async () => {
+    const { GET, POST } = await route();
+    mocks.getClubContext.mockResolvedValue({ id: clubId, lifecycle: "active", role: "owner", presentationTemplateKey: "cinematic@2" });
+    const body = { ...saveRequest(), sections: { revamp: cinematicHomepageSaveContent(defaultCinematicHomepageContent()) } };
+
+    expect((await GET(request("GET"))).status).toBe(200);
+    mocks.rpc.mockResolvedValueOnce({ data: null, error: { message: "CONTENT_CHANGED" } });
+    expect((await POST(request("POST", body))).status).toBe(409);
+    expect(mocks.revalidateClub).not.toHaveBeenCalled();
+
+    expect((await POST(request("POST", body))).status).toBe(200);
+    expect(mocks.revalidateClub).toHaveBeenCalledExactlyOnceWith(clubId);
   });
 
   it("never calls the RPC for an unauthenticated request", async () => {

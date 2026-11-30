@@ -1,5 +1,6 @@
 import { cache } from "react";
 import { failContract } from "@/lib/contract-error";
+import { cachedPublicClubRead } from "@/lib/public-club-cache";
 import { normalizeHostname } from "@/lib/tenant";
 import {
   isActiveTemplateKey,
@@ -25,6 +26,13 @@ export type ClubContext = {
   // Operator-only public-store toggle (onzio.clubs.store_enabled).
   storeEnabled: boolean;
 };
+
+// A query failure is not a miss: UNKNOWN_TENANT becomes a 404 that route-level ISR would cache for
+// the whole revalidate window, with no club tag to clear it. Query errors throw a plain Error so
+// the layout rethrows and Next keeps serving the last good page.
+function failQuery(): never {
+  throw new Error("club context query failed");
+}
 
 const TEST_CONTEXTS = {
   "alpha-onzio.vercel.app": {
@@ -92,7 +100,8 @@ const resolveDatabaseContext = cache(
       .not("verified_at", "is", null)
       .maybeSingle();
 
-    if (error || !domain) failContract("UNKNOWN_TENANT");
+    if (error) failQuery();
+    if (!domain) failContract("UNKNOWN_TENANT");
     const clubValue = domain.clubs;
     const club = (Array.isArray(clubValue) ? clubValue[0] : clubValue) as {
       id: string;
@@ -165,7 +174,7 @@ async function resolvePublishedPresentationTemplateKey(
     .select("published_document_id")
     .eq("club_id", clubId)
     .maybeSingle();
-  if (stateError && stateError.code !== "42501") failContract("UNKNOWN_TENANT");
+  if (stateError && stateError.code !== "42501") failQuery();
   if (state && !state.published_document_id) return null;
 
   const publishedId = state?.published_document_id;
@@ -176,7 +185,8 @@ async function resolvePublishedPresentationTemplateKey(
       .eq("club_id", clubId)
       .eq("id", publishedId)
       .maybeSingle();
-    if (error || !data) failContract("UNKNOWN_TENANT");
+    if (error) failQuery();
+    if (!data) failContract("UNKNOWN_TENANT");
     return resolveActivePresentationTemplateKey(data.configuration);
   }
 
@@ -186,7 +196,7 @@ async function resolvePublishedPresentationTemplateKey(
     .select("configuration")
     .eq("club_id", clubId)
     .maybeSingle();
-  if (error) failContract("UNKNOWN_TENANT");
+  if (error) failQuery();
   if (!data) return null;
   return resolveActivePresentationTemplateKey(data.configuration);
 }
@@ -202,11 +212,9 @@ export function resolveActivePresentationTemplateKey(configuration: unknown): Ac
   failContract("UNKNOWN_TENANT");
 }
 
-const resolveClubContextBySlug = cache(
-  async (slug: string, userId: string | null): Promise<ClubContext> => {
-    if (!/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(slug)) {
-      failContract("UNKNOWN_TENANT");
-    }
+const SLUG_PATTERN = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+
+async function loadClubContextBySlug(slug: string, userId: string | null): Promise<ClubContext> {
     const { createClient, createPublicClient } = await import("@/lib/supabase-server");
     const supabase = userId ? await createClient() : createPublicClient();
     const onzio = supabase.schema("onzio");
@@ -215,9 +223,10 @@ const resolveClubContextBySlug = cache(
       .select("id, slug, name, lifecycle, public_access, kind, stripe_price_id, tier, primary_color, secondary_color, store_enabled")
       .eq("slug", slug)
       .maybeSingle();
-    if (error || !club) failContract("UNKNOWN_TENANT");
+    if (error) failQuery();
+    if (!club) failContract("UNKNOWN_TENANT");
 
-    const [{ data: primary }, membership, presentationTemplateKey] =
+    const [{ data: primary, error: primaryError }, membership, presentationTemplateKey] =
       await Promise.all([
         onzio
           .from("club_domains")
@@ -227,7 +236,7 @@ const resolveClubContextBySlug = cache(
           .eq("is_primary", true)
           .eq("active", true)
           .not("verified_at", "is", null)
-          .single(),
+          .maybeSingle(),
         userId
           ? onzio
               .from("club_members")
@@ -240,6 +249,7 @@ const resolveClubContextBySlug = cache(
           : Promise.resolve(null),
         resolvePublishedPresentationTemplateKey(onzio, club.id),
       ]);
+    if (primaryError) failQuery();
     if (!primary) failContract("PRIMARY_DOMAIN_REQUIRED");
 
     let role: ClubContext["role"] = null;
@@ -263,6 +273,26 @@ const resolveClubContextBySlug = cache(
       presentationTemplateKey,
       storeEnabled: club.store_enabled,
     };
+}
+
+// Signed-in (membership) resolution stays on the cookie client and is never cached. Public
+// resolution (no user) finds the club id with a small uncached read, then serves the full context
+// from the club-tagged Data Cache so revalidateClub() refreshes it.
+const resolveClubContextBySlug = cache(
+  async (slug: string, userId: string | null): Promise<ClubContext> => {
+    if (!SLUG_PATTERN.test(slug)) failContract("UNKNOWN_TENANT");
+    if (userId) return loadClubContextBySlug(slug, userId);
+
+    const { createPublicClient } = await import("@/lib/supabase-server");
+    const { data, error } = await createPublicClient()
+      .schema("onzio")
+      .from("clubs")
+      .select("id")
+      .eq("slug", slug)
+      .maybeSingle();
+    if (error) failQuery();
+    if (!data) failContract("UNKNOWN_TENANT");
+    return cachedPublicClubRead(data.id, ["club-context", slug], () => loadClubContextBySlug(slug, null));
   },
 );
 

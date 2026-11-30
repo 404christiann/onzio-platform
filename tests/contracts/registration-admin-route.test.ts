@@ -5,6 +5,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   requireAuth: vi.fn(),
   from: vi.fn(),
+  revalidateClub: vi.fn(),
+}));
+
+vi.mock("@/lib/revalidate-club", () => ({
+  revalidateClub: mocks.revalidateClub,
 }));
 
 vi.mock("@/lib/registration-route-auth", () => ({
@@ -266,6 +271,72 @@ describe("registration admin route", () => {
     expect(await response.json()).toMatchObject({
       error: { code: "REGISTRATION_FORM_IN_USE" },
     });
+  });
+
+  it("revalidates the club once after create, publish, stop, archive and delete", async () => {
+    const formState = (archived_at: string | null = null) =>
+      query({ data: { id: formId, status: "open", archived_at }, error: null });
+    const updated = () => query({ data: { id: formId, status: "open", archived_at: null }, error: null });
+
+    mocks.from
+      .mockReturnValueOnce(query({ data: [], error: null }))
+      .mockReturnValueOnce(query({ data: { id: formId, slug: "x", status: "draft" }, error: null }));
+    expect((await POST(request({
+      action: "create",
+      title: "Fall Tryouts",
+      description: "",
+      participantMode: "adult_only",
+      waiverText: "Waiver",
+    }))).status).toBe(201);
+    expect(mocks.revalidateClub).toHaveBeenCalledTimes(1);
+    expect(mocks.revalidateClub).toHaveBeenLastCalledWith(clubId);
+
+    for (const action of ["publish", "stop", "archive"] as const) {
+      mocks.revalidateClub.mockClear();
+      mocks.from.mockReturnValueOnce(formState()).mockReturnValueOnce(updated());
+      expect((await POST(request({ action, formId }))).status).toBe(200);
+      expect(mocks.revalidateClub).toHaveBeenCalledTimes(1);
+      expect(mocks.revalidateClub).toHaveBeenCalledWith(clubId);
+    }
+
+    mocks.revalidateClub.mockClear();
+    [
+      formState(),
+      query({ data: [], error: null }),
+      query({ data: [], error: null }),
+      query({ data: [], error: null }),
+      query({ data: { id: formId }, error: null }),
+    ].forEach((item) => mocks.from.mockReturnValueOnce(item));
+    expect((await POST(request({ action: "delete", formId }))).status).toBe(200);
+    expect(mocks.revalidateClub).toHaveBeenCalledTimes(1);
+    expect(mocks.revalidateClub).toHaveBeenCalledWith(clubId);
+  });
+
+  it("does not revalidate on an invalid request or failed auth", async () => {
+    expect((await POST(request({ action: "publish", formId: "nope" }))).status).toBe(400);
+    mocks.requireAuth.mockRejectedValue({ code: "AUTHENTICATION_REQUIRED" });
+    expect((await POST(request({ action: "publish", formId }))).status).toBe(401);
+    expect(mocks.revalidateClub).not.toHaveBeenCalled();
+  });
+
+  it("does not revalidate when a mutation is rejected", async () => {
+    const archivedAt = "2026-08-21T07:30:00.000Z";
+    mocks.from.mockReturnValueOnce(query({ data: { id: formId, status: "closed", archived_at: archivedAt }, error: null }));
+    expect((await POST(request({ action: "delete", formId }))).status).toBe(409);
+    mocks.from.mockReturnValueOnce(query({ data: { id: formId, status: "closed", archived_at: archivedAt }, error: null }));
+    expect((await POST(request({ action: "publish", formId }))).status).toBe(409);
+    mocks.from
+      .mockReturnValueOnce(query({ data: { id: formId, status: "draft", archived_at: null }, error: null }))
+      .mockReturnValueOnce(query({ data: null, error: { message: "REGISTRATION_PRICE_OPTION_REQUIRED" } }));
+    expect((await POST(request({ action: "publish", formId }))).status).toBe(409);
+    [
+      query({ data: { id: formId, status: "closed", archived_at: null }, error: null }),
+      query({ data: [{ id: "r" }], error: null }),
+      query({ data: [], error: null }),
+      query({ data: [], error: null }),
+    ].forEach((item) => mocks.from.mockReturnValueOnce(item));
+    expect((await POST(request({ action: "delete", formId }))).status).toBe(409);
+    expect(mocks.revalidateClub).not.toHaveBeenCalled();
   });
 
   it("uses the same neutral conflict when RLS catches a late registration", async () => {

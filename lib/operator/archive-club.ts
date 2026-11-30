@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { failContract } from "@/lib/contract-error";
+import { revalidateClub } from "@/lib/revalidate-club";
 import {
   assertDirectOperatorInvocation,
   assertOperator,
@@ -125,6 +126,7 @@ export async function archiveClub(
         error instanceof Error ? error.message : String(error),
       );
     }
+    revalidateClub(input.clubId);
   }
 
   return {

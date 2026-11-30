@@ -3,8 +3,8 @@ import { join, resolve } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // RC-PAGE-VISIBILITY: the "Visible to visitors" map is read in its own query, never in tenant resolution. On 2026-08-14 production
-// lacked a column the tenant lookup selected and every request returned UNKNOWN_TENANT. This read FAILS OPEN: any error, including the
-// column not existing yet, gives {} and every page stays shown, so deploying the code before the migration cannot take a site down.
+// lacked a column the tenant lookup selected and every request returned UNKNOWN_TENANT. The PUBLIC read is strict (ISR pages must not bake in a
+// fail-open {}): an error rejects, a successful empty map {} is valid. The admin read stays fail-open.
 const db = vi.hoisted(() => ({
   maybeSingle: vi.fn(),
   eq: vi.fn(),
@@ -63,34 +63,35 @@ describe("fetchPublicPageVisibility", () => {
     await expect(fetchPublicPageVisibility(CLUB_ID)).resolves.toEqual({});
   });
 
-  it("fails open when the column does not exist yet (the migration has not reached this database)", async () => {
+  // The public read is strict: pages are ISR, so a fail-open {} would be baked into cached HTML.
+  it("rejects when the column does not exist yet (the migration has not reached this database)", async () => {
     db.maybeSingle.mockResolvedValue({ data: null, error: { code: "42703", message: "column clubs.public_page_visibility does not exist" } });
     const fetchPublicPageVisibility = await load();
-    await expect(fetchPublicPageVisibility(CLUB_ID)).resolves.toEqual({});
+    await expect(fetchPublicPageVisibility(CLUB_ID)).rejects.toThrow();
   });
 
-  it("fails open on any other query error, even one that still returns a row", async () => {
+  it("rejects on any other query error, even one that still returns a row", async () => {
     db.maybeSingle.mockResolvedValue({ data: { public_page_visibility: { stadium: false } }, error: { code: "57014", message: "canceling statement due to statement timeout" } });
     const fetchPublicPageVisibility = await load();
-    await expect(fetchPublicPageVisibility(CLUB_ID)).resolves.toEqual({});
+    await expect(fetchPublicPageVisibility(CLUB_ID)).rejects.toThrow();
   });
 
-  it("fails open when the query throws or rejects", async () => {
+  it("rejects when the query throws or rejects", async () => {
     db.maybeSingle.mockRejectedValue(new Error("network down"));
     const fetchPublicPageVisibility = await load();
-    await expect(fetchPublicPageVisibility(CLUB_ID)).resolves.toEqual({});
+    await expect(fetchPublicPageVisibility(CLUB_ID)).rejects.toThrow("network down");
   });
 
-  it("fails open when the client cannot even be created", async () => {
+  it("rejects when the client cannot even be created", async () => {
     db.createPublicClient.mockImplementation(() => { throw new Error("missing NEXT_PUBLIC_SUPABASE_URL"); });
     const fetchPublicPageVisibility = await load();
-    await expect(fetchPublicPageVisibility(CLUB_ID)).resolves.toEqual({});
+    await expect(fetchPublicPageVisibility(CLUB_ID)).rejects.toThrow();
   });
 
-  it("returns {} when there is no row for the club", async () => {
+  it("rejects when there is no row for the club", async () => {
     db.maybeSingle.mockResolvedValue({ data: null, error: null });
     const fetchPublicPageVisibility = await load();
-    await expect(fetchPublicPageVisibility(CLUB_ID)).resolves.toEqual({});
+    await expect(fetchPublicPageVisibility(CLUB_ID)).rejects.toThrow();
   });
 
   it.each([
@@ -202,7 +203,9 @@ describe("tenant resolution stays out of it", () => {
     expect(cinematic).toContain("fetchPublicPageVisibility(club.id)");
     expect(cinematic).toContain("<PublicPageVisibilityProvider visibility={pageVisibility}>");
     expect(layout.match(/fetchPublicPageVisibility\(/g)).toHaveLength(1);
-    expect(layout).not.toMatch(/revalidate|unstable_cache|force-static|generateStaticParams/);
+    expect(layout).toMatch(/^export const revalidate = 300;$/m);
+    expect(layout).toMatch(/export async function generateStaticParams\(\)\s*\{\s*return \[\];\s*\}/);
+    expect(layout).not.toMatch(/unstable_cache|force-static/);
   });
 
   it("the admin layout provides the map inside the club context so the switch can read it", () => {

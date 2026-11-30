@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import type Stripe from "stripe";
 import { ContractError } from "@/lib/contract-error";
 import { notifyBillingTransition } from "@/lib/billing-notifications";
+import { revalidateClub } from "@/lib/revalidate-club";
 import { getStripeClient } from "@/lib/stripe-client";
 import { getStripePaidThrough } from "@/lib/stripe-paid-through";
 import {
@@ -310,6 +311,7 @@ export async function POST(request: Request) {
   // The RPC reports DUPLICATE/STALE/etc. as data, not an error, so only an
   // explicit "applied" action counts as a successful apply.
   if ((applied as { action?: string } | null)?.action === "applied") {
+    revalidateClub(projection.clubId as string);
     await notifyBillingTransition({
       service,
       clubId: projection.clubId as string,

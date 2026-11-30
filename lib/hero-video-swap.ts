@@ -13,6 +13,7 @@ import {
 import { classifyBunnyStreamStatus, parseBunnyStreamWebhook, verifyBunnyStreamSignature } from "@/lib/bunny-stream-webhook";
 import { DIVERSE_CITY_HERO_VIDEO, DIVERSE_CITY_STORY_VIDEO } from "@/lib/bunny-video";
 import { prepareHeroPoster, retireHeroPoster } from "@/lib/hero-video-poster";
+import { revalidateClub } from "@/lib/revalidate-club";
 import { createServiceRoleClient } from "@/lib/supabase-service-role";
 import {
   HERO_POSTER_FRAME_MS,
@@ -218,6 +219,8 @@ export async function applyHeroVideoEvent(input: {
     used: row.used ?? null,
     poster: row.poster ?? null,
   };
+  // Only a ready event that actually swapped changes the public homepage hero.
+  if (input.event === "ready" && mapped.outcome === "swapped") revalidateClub(input.clubId);
   if (mapped.deleteGuid) await safeDeleteHeroVideo(input.clubId, row.collection_id ?? "", mapped.deleteGuid);
   return mapped;
 }
@@ -322,6 +325,7 @@ export async function revertHeroVideo(clubId: string, input: { expectedLiveGuid:
   if (row.outcome === "conflict") throw new HeroVideoError(409, "HERO_VIDEO_CHANGED", "The homepage video changed. Reload and try again.");
   if (row.outcome !== "reverted" && row.outcome !== "already_live") throw new HeroVideoError(500, "HERO_VIDEO_UNAVAILABLE", "We could not go back to the earlier video.");
   const wrote = row.outcome === "reverted";
+  revalidateClub(clubId);
   return {
     status: "live",
     liveGuid: row.live_guid,

@@ -4,6 +4,7 @@ import AcademyProgramsPage from "@/components/sites/diverse-city/AcademyPrograms
 import { getClubContextBySlug } from "@/lib/club-context";
 import { fetchPrograms, fetchProgramsPageContent } from "@/lib/queries";
 import { createPublicClient } from "@/lib/supabase-server";
+import { cachedPublicClubRead } from "@/lib/public-club-cache";
 
 export default async function TenantProgramsPage({
   params,
@@ -14,8 +15,8 @@ export default async function TenantProgramsPage({
   if (codeSiteFor(club) !== "diverse-city") notFound();
   const onzio = createPublicClient().schema("onzio");
   const [programs, content] = await Promise.all([
-    fetchPrograms(club.id, onzio),
-    fetchProgramsPageContent(club.id, club.name, onzio),
+    cachedPublicClubRead(club.id, ["programs"], () => fetchPrograms(club.id, onzio)),
+    cachedPublicClubRead(club.id, ["programs-page-content", club.name], () => fetchProgramsPageContent(club.id, club.name, onzio)),
   ]);
   return (
     <AcademyProgramsPage

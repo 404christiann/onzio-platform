@@ -45,6 +45,39 @@ describe("cinematic pages use the club time zone, not the identity's", () => {
     expect(html).not.toContain("UTC");
   });
 
+  it("a failed zone read fails open to Los Angeles and still renders the schedule (not the failed UI)", async () => {
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    mocks.zone.mockRejectedValueOnce({ code: "57014", message: "statement timeout" });
+    const element = await RoseCitySchedulePage({ club });
+    const initial = (element.props as { initial: { failed: boolean; data: { timeZone: string; fixtures: unknown[] } | null } }).initial;
+    expect(initial.failed).toBe(false);
+    expect(initial.data?.timeZone).toBe("America/Los_Angeles");
+    expect(initial.data?.fixtures).toHaveLength(1);
+    spy.mockRestore();
+  });
+
+  it("a failed schedule-data read still renders the failed UI even though the zone read succeeds", async () => {
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const queries = await import("@/lib/queries");
+    vi.mocked(queries.fetchSchedule).mockRejectedValueOnce(new Error("schedule down"));
+    const element = await RoseCitySchedulePage({ club });
+    const initial = (element.props as { initial: { failed: boolean; data: unknown } }).initial;
+    expect(initial.failed).toBe(true);
+    expect(initial.data).toBeNull();
+    spy.mockRestore();
+  });
+
+  it("the home data still resolves, in the Los Angeles zone, when the zone read fails", async () => {
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    // 05:00 UTC on 10 June is 22:00 on 9 June in Los Angeles: a 02:00 match on the 10th is upcoming there, but already
+    // past in UTC. A UTC fallback or a rejection would fail this.
+    mocks.fixtures = [{ ...fixture, time: "02:00" }];
+    mocks.zone.mockRejectedValueOnce({ code: "57014", message: "statement timeout" });
+    const data = await loadCinematicHomeData("club-1", {} as never, new Date("2027-06-10T05:00:00Z"));
+    expect(data.fixture?.id).toBe("f1");
+    spy.mockRestore();
+  });
+
   it("the home data picks the next match in the club's zone", async () => {
     // 05:00 UTC on 10 June is still 22:00 on 9 June in Los Angeles, so a 02:00 home match on the 10th is upcoming.
     mocks.fixtures = [{ ...fixture, time: "02:00" }];

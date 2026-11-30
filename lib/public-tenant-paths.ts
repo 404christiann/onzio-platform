@@ -16,7 +16,7 @@ const PUBLIC_TENANT_PATHS = new Set([
   "/tryouts",
 ]);
 
-const PROGRAM_SLUG_PATTERN = "[a-z][a-z0-9-]*";
+export const PROGRAM_SLUG_PATTERN = "[a-z][a-z0-9-]*";
 const PROGRAM_DETAIL_PATH = new RegExp(`^/programs/${PROGRAM_SLUG_PATTERN}$`);
 // RC2027-NEWS article addresses; the page checks the template and the article.
 const NEWS_ARTICLE_PATH = /^\/news\/[a-z0-9]+(?:-[a-z0-9]+)*$/;

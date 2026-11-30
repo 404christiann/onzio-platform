@@ -1,4 +1,5 @@
 import { ContractError, failContract } from "@/lib/contract-error";
+import { revalidateClub } from "@/lib/revalidate-club";
 import { createServiceRoleClient } from "@/lib/supabase-service-role";
 
 export type BillingLifecycleRecord = {
@@ -117,6 +118,8 @@ export async function runBillingLifecycle(now = new Date()): Promise<{
   divergences: number;
 }> {
   if (!Number.isFinite(now.getTime())) failContract("INVALID_LIFECYCLE_TIME");
+  // Wall-clock start (not p_now, which a caller may backdate); audit rows are stamped by the database.
+  const startedAt = new Date(Date.now() - 60_000);
   const { data, error } = await createServiceRoleClient()
     .schema("onzio")
     .rpc("run_billing_lifecycle", {
@@ -134,7 +137,32 @@ export async function runBillingLifecycle(now = new Date()): Promise<{
   if (![warnings, suspensions, divergences].every(Number.isSafeInteger)) {
     throw new Error("BILLING_LIFECYCLE_RESULT_INVALID");
   }
+  if (suspensions > 0) await revalidateSuspendedClubs(startedAt);
   return { warnings, suspensions, divergences };
+}
+
+// The RPC only returns counts, so find the clubs it just suspended from their audit rows. Best
+// effort: a failed lookup must not fail a run that committed (the 300s cache expiry is the backstop).
+async function revalidateSuspendedClubs(since: Date): Promise<void> {
+  try {
+    const { data, error } = await createServiceRoleClient()
+      .schema("onzio")
+      .from("audit_events")
+      .select("club_id")
+      .eq("operation", "billing_suspended")
+      .gte("created_at", since.toISOString());
+    if (error) throw error;
+    const clubIds = new Set<string>();
+    for (const row of data ?? []) if (typeof row.club_id === "string") clubIds.add(row.club_id);
+    for (const clubId of clubIds) revalidateClub(clubId);
+  } catch (error) {
+    console.error(
+      JSON.stringify({
+        event: "billing.lifecycle_revalidate_failed",
+        error: error instanceof Error ? error.name : "unknown",
+      }),
+    );
+  }
 }
 
 const HEARTBEAT_TIMEOUT_MS = 5000;

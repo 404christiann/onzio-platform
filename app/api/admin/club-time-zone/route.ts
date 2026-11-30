@@ -8,6 +8,7 @@ import {
   setClubTimeZoneOnce,
 } from "@/lib/owner-admin-membership";
 import { createClient } from "@/lib/supabase-server";
+import { revalidateClub } from "@/lib/revalidate-club";
 
 // ADMIN-RE-02, decision 1: an owner's browser sends its time zone once, and the
 // club keeps it until Onzio changes it. Owners only; the club comes from the
@@ -32,6 +33,7 @@ export async function POST(request: Request) {
     if (!accessToken) throw new ContractError("AUTHENTICATION_REQUIRED");
     const session = await assertClubOwnerSession(accessToken, club.id);
     const result = await setClubTimeZoneOnce(session, parsed.data.timeZone);
+    revalidateClub(club.id);
     return NextResponse.json(result, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     const code = error instanceof ContractError ? error.code : "CLUB_TIME_ZONE_FAILED";

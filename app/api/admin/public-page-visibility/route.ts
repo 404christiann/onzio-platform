@@ -6,6 +6,7 @@ import { getClubContext } from "@/lib/club-context";
 import { ContractError } from "@/lib/contract-error";
 import { PUBLIC_PAGE_KEYS, parsePublicPageVisibility } from "@/lib/public-page-visibility";
 import { createClient } from "@/lib/supabase-server";
+import { revalidateClub } from "@/lib/revalidate-club";
 
 export const dynamic = "force-dynamic";
 
@@ -48,6 +49,7 @@ export async function POST(request: Request) {
       if (error.message === "NOT_AUTHORIZED" || error.code === "42501") return failure("NOT_AUTHORIZED", 403);
       return failure("PUBLIC_PAGE_VISIBILITY_FAILED", 500);
     }
+    revalidateClub(club.id);
     return NextResponse.json({ visibility: parsePublicPageVisibility(data) }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     const code = error instanceof ContractError ? error.code : "PUBLIC_PAGE_VISIBILITY_FAILED";

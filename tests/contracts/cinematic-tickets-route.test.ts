@@ -7,6 +7,13 @@ vi.mock("@/lib/club-context", () => ({ getClubContextBySlug: mocks.club }));
 vi.mock("@/lib/supabase-server", () => ({ createClient: async () => ({ schema: mocks.schema }), createPublicClient: () => ({ schema: mocks.schema }) }));
 vi.mock("@/lib/tickets-query", () => ({ fetchTicketsContent: mocks.content }));
 vi.mock("next/navigation", () => ({ notFound: () => { throw new Error("not found"); } }));
+vi.mock("next/cache", () => ({
+  unstable_noStore: () => {},
+  unstable_cache: (load: () => Promise<unknown>) => load,
+  revalidateTag: () => undefined,
+}));
+vi.mock("@/lib/public-club-time-zone", () => ({ readPublicClubTimeZone: async () => "America/Los_Angeles" }));
+vi.mock("@/lib/public-page-visibility-query", () => ({ fetchPublicPageVisibility: async () => ({}) }));
 vi.mock("@/components/cinematic/CinematicTickets", () => ({ default: ({ content }: {
         content: {
             title: string;

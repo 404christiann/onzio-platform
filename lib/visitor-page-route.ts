@@ -10,6 +10,7 @@ import { robinsonSaveSchema } from "@/lib/cinematic-robinson-content";
 import { ticketPageSaveSchema } from "@/lib/cinematic-ticket-pages-content";
 import { retirePublishedMedia } from "@/lib/media-processing";
 import { createClient } from "@/lib/supabase-server";
+import { revalidateClub } from "@/lib/revalidate-club";
 import type { VisitorPageSnapshot } from "@/lib/visitor-page-editor";
 
 const pages = {
@@ -78,6 +79,7 @@ export async function handleVisitorPageRequest(request: Request, page: string, m
     const data = result.data as unknown as VisitorPageSnapshot<unknown>;
     const committed = payload ? data : data.operation?.status === "committed" ? data.operation.receipt : null;
     if (committed) {
+      revalidateClub(club.id);
       let pending = false;
       await Promise.all((committed.retiredMediaAssetIds ?? []).map(assetId => retirePublishedMedia({ clubId: club.id, actorId: userId, assetId }).then(r => { if (r.cleanupQueued) pending = true; }).catch(() => { pending = true; })));
       committed.cleanupPending = pending;

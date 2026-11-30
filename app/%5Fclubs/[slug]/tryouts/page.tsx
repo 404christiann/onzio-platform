@@ -1,10 +1,12 @@
 import { notFound, redirect } from "next/navigation";
 import { codeSiteFor } from "@/lib/code-site";
 import CinematicDestination from "@/components/cinematic/CinematicDestination";
-import { fetchCinematicHomepageContent } from "@/lib/cinematic-homepage-content";
+import { readCinematicHomepageContent } from "@/lib/public-cinematic-reads";
+import { cachedPublicClubRead } from "@/lib/public-club-cache";
 import AcademyTryoutsPage from "@/components/sites/diverse-city/AcademyTryoutsPage";
 import { getClubContextBySlug } from "@/lib/club-context";
-import { clubToday } from "@/lib/club-time";
+import { clubToday, DEFAULT_CLUB_TIME_ZONE } from "@/lib/club-time";
+import { failOpen } from "@/lib/fail-open";
 import { readPublicClubTimeZone } from "@/lib/public-club-time-zone";
 import {
   fetchContactProfile,
@@ -21,8 +23,7 @@ export default async function TenantTryoutsPage({
 }) {
   const club = await getClubContextBySlug((await params).slug);
   if (club.presentationTemplateKey === "cinematic@2") {
-    const db = createPublicClient().schema("onzio");
-    const content = await fetchCinematicHomepageContent(club.id, db);
+    const content = await readCinematicHomepageContent(club.id);
     const destination = content.navigation.destinations.tryouts;
     const href = renderableLink(destination);
     if (href) redirect(href);
@@ -32,11 +33,11 @@ export default async function TenantTryoutsPage({
   if (codeSiteFor(club) !== "diverse-city") notFound();
   const onzio = createPublicClient().schema("onzio");
   // A tryout closes the day after its date in the club's own time zone.
-  const today = clubToday(await readPublicClubTimeZone(club.id));
+  const today = clubToday(await failOpen("time zone", () => readPublicClubTimeZone(club.id), DEFAULT_CLUB_TIME_ZONE));
   const [tryouts, contactProfile, content] = await Promise.all([
-    fetchTryouts(club.id, onzio, today),
-    fetchContactProfile(club.id, onzio),
-    fetchTryoutsPageContent(club.id, onzio),
+    cachedPublicClubRead(club.id, ["tryouts", today], () => fetchTryouts(club.id, onzio, today)),
+    cachedPublicClubRead(club.id, ["contact-profile"], () => fetchContactProfile(club.id, onzio)),
+    cachedPublicClubRead(club.id, ["tryouts-page-content"], () => fetchTryoutsPageContent(club.id, onzio)),
   ]);
   return (
     <AcademyTryoutsPage

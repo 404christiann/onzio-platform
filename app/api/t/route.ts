@@ -56,7 +56,12 @@ export async function POST(request: Request): Promise<Response> {
   if (decision.kind === "drop") return noContent();
   // Early skip for clubs without the paid add-on (cached). The database
   // function is the real gate and checks again.
-  if (!(await clubHasTelemetry(decision.clubId))) return noContent();
+  // clubHasTelemetry throws when the check fails; the beacon is not cached, so it drops the event.
+  try {
+    if (!(await clubHasTelemetry(decision.clubId))) return noContent();
+  } catch {
+    return noContent();
+  }
   // Keyed on the network, not ip + user agent, so rotating user agents from one machine shares a budget.
   // An IPv6 caller is keyed on its /48, so rotating /64 addresses inside one block shares one too;
   // an IPv4 caller on its address.

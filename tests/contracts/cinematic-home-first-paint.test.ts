@@ -22,6 +22,7 @@ vi.mock("@/lib/queries", () => ({
 }));
 vi.mock("@/lib/cinematic-identity", () => ({ fetchClubIdentity: mocks.fetchClubIdentity }));
 vi.mock("@/lib/club-context", () => ({ getClubContextBySlug: mocks.getClubContextBySlug }));
+vi.mock("@/lib/public-club-time-zone", () => ({ readPublicClubTimeZone: async () => "America/Los_Angeles" }));
 vi.mock("@/lib/supabase-server", () => ({ createPublicClient: mocks.createClient }));
 // The server renderer never runs effects, so the no-refetch check captures them and runs them by hand after the
 // render, the way the browser would after hydration. Server-side behaviour is unchanged (effects never run there).

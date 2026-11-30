@@ -30,17 +30,28 @@ describe("academy shell stalled reads", () => {
     expect(mocks.fetchClubBranding).toHaveBeenCalledWith(clubId, { schema: "onzio" });
   });
 
-  it("settles with the provider fallback when the server branding read never resolves", async () => {
+  it("returns null for a successful read that finds no crest", async () => {
+    mocks.fetchClubBranding.mockResolvedValue(null);
+    await expect(loadAcademyShellBranding(clubId)).resolves.toBeNull();
+  });
+
+  it("throws when the branding read rejects", async () => {
+    mocks.fetchClubBranding.mockRejectedValue(new Error("db down"));
+    await expect(loadAcademyShellBranding(clubId)).rejects.toThrow("db down");
+  });
+
+  it("throws when the server branding read never resolves", async () => {
     vi.useFakeTimers();
     mocks.fetchClubBranding.mockImplementation(() => new Promise(() => {}));
 
     const branding = loadAcademyShellBranding(clubId);
+    const assertion = expect(branding).rejects.toThrow("timed out");
     await Promise.resolve();
     await Promise.resolve();
     expect(mocks.fetchClubBranding).toHaveBeenCalledOnce();
     await vi.advanceTimersByTimeAsync(2_500);
 
-    await expect(branding).resolves.toBeNull();
+    await assertion;
   });
 
   it("does not start hydrated Programs data in the page-wide Suspense boundary", () => {

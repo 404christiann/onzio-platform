@@ -571,7 +571,7 @@ describe("club layout beacon mount", () => {
     expect(layout).toContain('import { SiteTelemetry } from "@/components/telemetry/TelemetryContext";');
     expect(layout).toContain('import { clubHasTelemetry } from "@/lib/telemetry/entitlement";');
     expect(layout).not.toContain("PageBeacon");
-    expect(layout).toContain("const telemetry = await clubHasTelemetry(club.id);");
+    expect(layout).toContain('const telemetry = await failOpen("telemetry entitlement", () => clubHasTelemetry(club.id), false);');
     expect(layout).toMatch(/const withTelemetry = \(content: React\.ReactNode\) => \(telemetry \? <SiteTelemetry>\{content\}<\/SiteTelemetry> : content\);/);
     expect(layout.match(/<SiteTelemetry\b/g)).toHaveLength(1);
     // Every shell (three) goes through the gated helper.

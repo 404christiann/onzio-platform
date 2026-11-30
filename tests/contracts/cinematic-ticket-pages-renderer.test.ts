@@ -16,6 +16,12 @@ vi.mock("@/components/ResilientNativeImage", () => ({ default: (props: Record<st
 vi.mock("@/lib/queries", () => ({ fetchSchedule: vi.fn(), fetchSiteSocialLinks: vi.fn() }));
 vi.mock("@/lib/cinematic-identity", () => ({ fetchClubIdentity: vi.fn() }));
 vi.mock("next/navigation", () => ({ notFound: () => { throw new Error("NEXT_NOT_FOUND"); } }));
+vi.mock("next/cache", () => ({
+  unstable_noStore: () => {},
+  unstable_cache: (load: () => Promise<unknown>) => load,
+  revalidateTag: () => undefined,
+}));
+vi.mock("@/lib/public-page-visibility-query", () => ({ fetchPublicPageVisibility: async () => ({}) }));
 vi.mock("@/lib/club-context", () => ({ getClubContextBySlug: async () => ({ id: "tenant", presentationTemplateKey: route.template }) }));
 vi.mock("@/lib/supabase-server", () => ({ createClient: async () => ({ schema: () => ({}) }), createPublicClient: () => ({ schema: () => ({}) }) }));
 vi.mock("@/lib/cinematic-ticket-pages-query", () => ({ fetchTicketPage: route.fetch }));

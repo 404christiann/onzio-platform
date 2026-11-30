@@ -5,9 +5,11 @@ const mocks = vi.hoisted(() => ({
   createClient: vi.fn(),
   getClubContext: vi.fn(),
   requireFreshClubSession: vi.fn(),
+  revalidateClub: vi.fn(),
   rpc: vi.fn(),
   schema: vi.fn(),
 }));
+vi.mock("@/lib/revalidate-club", () => ({ revalidateClub: mocks.revalidateClub }));
 vi.mock("@/lib/auth-session", () => ({ requireFreshClubSession: mocks.requireFreshClubSession }));
 vi.mock("@/lib/club-context", () => ({ getClubContext: mocks.getClubContext }));
 vi.mock("@/lib/supabase-server", () => ({ createClient: mocks.createClient }));
@@ -89,6 +91,14 @@ describe("POST /api/admin/public-page-visibility", () => {
     }
     expect(mocks.getClubContext).toHaveBeenCalledWith({ hostname: "rosecity.example", userId });
     expect(mocks.schema).toHaveBeenCalledWith("onzio");
+  });
+
+  it("revalidates the club's public pages after a successful set only", async () => {
+    mocks.rpc.mockResolvedValueOnce({ data: null, error: { message: "PAGE_UNAVAILABLE" } });
+    expect((await POST(post({ page: "stadium", visible: false }))).status).toBe(404);
+    expect(mocks.revalidateClub).not.toHaveBeenCalled();
+    expect((await POST(post({ page: "stadium", visible: false }))).status).toBe(200);
+    expect(mocks.revalidateClub).toHaveBeenCalledExactlyOnceWith(clubId);
   });
 
   it("lets an admin change it too", async () => {

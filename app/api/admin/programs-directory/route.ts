@@ -6,6 +6,7 @@ import { getClubContext } from "@/lib/club-context";
 import { ContractError } from "@/lib/contract-error";
 import { resolveMediaReferences } from "@/lib/media-assets";
 import { createClient } from "@/lib/supabase-server";
+import { revalidateClub } from "@/lib/revalidate-club";
 
 export const dynamic = "force-dynamic";
 
@@ -83,6 +84,7 @@ async function handle(request: Request, mutation: boolean) {
       : await onzio.rpc("load_program_directory", { p_club_id: club.id, p_operation_id: operationId });
     if (result.error) return databaseFailure(result.error);
     if (!result.data) return failure("DATABASE_OPERATION_FAILED", 500);
+    if (mutation) revalidateClub(club.id);
     const receipt = result.data.operation?.status === "committed" ? result.data.operation.receipt : undefined;
     // Hydrate the RPC snapshots themselves so current rows and an older receipt
     // keep their own content and concurrency baselines.
