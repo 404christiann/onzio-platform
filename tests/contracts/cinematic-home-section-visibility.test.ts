@@ -60,7 +60,10 @@ describe("public homepage: raffle, next match and ticket prices follow their swi
     const hidden = publicHtml(["raffle"]);
     expect(shown).toMatch(RAFFLE_BLOCK);
     expect(hidden).not.toContain("raffle");
-    expect(hidden).toBe(shown.replace(RAFFLE_BLOCK, ""));
+    // React 19 hoists <link rel="preload"> for the eager high-priority raffle image. Strip those
+    // links so this still checks that hiding the raffle leaves the rest of the page unchanged.
+    const withoutHoistedPreloads = (html: string) => html.replace(/<link rel="preload"[^>]*>/g, "");
+    expect(withoutHoistedPreloads(hidden)).toBe(withoutHoistedPreloads(shown).replace(RAFFLE_BLOCK, ""));
     expect(hidden).toContain('class="ticket-cards"');
   });
 

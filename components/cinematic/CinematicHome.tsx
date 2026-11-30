@@ -68,7 +68,8 @@ export default function CinematicHome({ initialHeroContent, initialData }: { ini
   const video = preview ? { id: 1, updated_at: "", ...preview.draft.video, video_url: preview.videoSource } : behind;
   const kit = shop?.section;
   const player = shop?.photos[0];
-  const art = (asset: { url: string | null; alt: string; width?: number | null; height?: number | null }, className: string) => asset.url ? <section className={`artwork ${className}`} aria-label={asset.alt}><NativeImage src={asset.url} alt={asset.alt} width={asset.width ?? undefined} height={asset.height ?? undefined} loading="lazy" /></section> : null;
+  // The raffle sits in the first mobile viewport and is the page's LCP image: eager, high priority. Later artwork stays lazy.
+  const art = (asset: { url: string | null; alt: string; width?: number | null; height?: number | null }, className: string, firstViewport = false) => asset.url ? <section className={`artwork ${className}`} aria-label={asset.alt}><NativeImage src={asset.url} alt={asset.alt} width={asset.width ?? undefined} height={asset.height ?? undefined} loading={firstViewport ? "eager" : "lazy"} fetchPriority={firstViewport ? "high" : undefined} /></section> : null;
   // Raffle, match and prices follow the owner's show/hide switches (only an explicit false hides). A hidden section leaves
   // nothing on the public page. In the editor preview it keeps an empty, selectable wrapper (like the ticket below) so
   // the owner can still open it, and the Overview shows it as hidden. The wrappers sit outside the cards' grid, so a
@@ -80,7 +81,7 @@ export default function CinematicHome({ initialHeroContent, initialData }: { ini
   return <>
     <CinematicHero content={hero} />
     {revamp && <>
-      {(raffleShown || rafflePiece["data-homepage-piece"]) && <div {...rafflePiece}>{raffleShown && art(revamp.raffle, "raffle")}</div>}
+      {(raffleShown || rafflePiece["data-homepage-piece"]) && <div {...rafflePiece}>{raffleShown && art(revamp.raffle, "raffle", true)}</div>}
       {!matchShown && matchPiece["data-homepage-piece"] && <div {...matchPiece} />}
       {!pricesShown && pricesPiece["data-homepage-piece"] && <div {...pricesPiece} />}
       {(matchShown || pricesShown) && <section className={matchShown && pricesShown ? "ticket-cards" : "ticket-cards ticket-cards--single"} aria-label="Next home match and ticket prices" style={{ "--cinematic-seats-background": revamp.presentation.seatsBackground.url ? `url("${revamp.presentation.seatsBackground.url}")` : "none" } as CSSProperties}>

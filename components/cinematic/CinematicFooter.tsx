@@ -40,8 +40,8 @@ export default function CinematicFooter({ overrides }: { overrides?: FooterOverr
   return <footer className="club-footer">
     <div className="footer-row">{footerLogo?.url
       // An owner-uploaded footer logo (e.g. a sub-mark) replaces the crest, name and tagline.
-      ? <Link className="footer-brand footer-logo" href="/"><NativeImage src={footerLogo.url} alt={footerLogo.alt || club.name} /></Link>
-      : <Link className="footer-brand" href="/">{clubLogoUrl && <NativeImage src={clubLogoUrl} alt={`${club.name} crest`} />}<span><strong>{club.name}</strong>{(overrides?.tagline ?? footerTagline) && <small>{overrides?.tagline ?? footerTagline}</small>}</span></Link>}
+      ? <Link className="footer-brand footer-logo" href="/"><NativeImage src={footerLogo.url} alt={footerLogo.alt || club.name} width={footerLogo.width ?? undefined} height={footerLogo.height ?? undefined} /></Link>
+      : <Link className="footer-brand" href="/">{clubLogoUrl && <NativeImage src={clubLogoUrl} alt={`${club.name} crest`} width={52} height={52} />}<span><strong>{club.name}</strong>{(overrides?.tagline ?? footerTagline) && <small>{overrides?.tagline ?? footerTagline}</small>}</span></Link>}
       <nav aria-label="Footer navigation">{withoutHiddenPageLinks(LINKS.filter(item => item.id !== "shop" || club.storeEnabled), { publicPageVisibility: visibility }).map(item => <Link key={item.id} href={item.href}>{content?.navigation.labels[item.id] || item.label}</Link>)}</nav>
       <div className="socials">{links.map(social => <CinematicSocialLink key={social.id} social={social} />)}</div>
     </div>

@@ -72,6 +72,12 @@ export function AcademyScheduleLoadingSkeleton() {
   return <AcademyPageLoadingSkeleton label="Loading fixtures…" />;
 }
 
+/**
+ * The hero's in-flow height. The hero loader below is a fixed overlay that takes no document space, so anything
+ * standing in for the hero must sit in this frame, or the page below jumps when the hero arrives.
+ */
+export const ACADEMY_HERO_FRAME = "h-[100svh] min-h-[600px] max-h-[720px] md:h-[82svh] md:max-h-[760px]";
+
 export function AcademyHeroLoadingSkeleton({ clubName }: { clubName?: string }) {
   useAcademyPageScrollLock(true);
 
