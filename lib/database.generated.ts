@@ -4393,6 +4393,14 @@ export type Database = {
         }
         Returns: undefined
       }
+      club_access: {
+        Args: { p_club_id: string }
+        Returns: {
+          admin: string
+          public_site: string
+          reason: string
+        }[]
+      }
       club_has_addon: {
         Args: { p_addon: string; p_club_id: string }
         Returns: boolean
