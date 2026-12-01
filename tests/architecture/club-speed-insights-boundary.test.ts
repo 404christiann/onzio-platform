@@ -27,14 +27,19 @@ describe("club Speed Insights boundary", () => {
 
   it("the club layout imports SpeedInsights from the Next entry and renders it", () => {
     expect(layout).toContain('import { SpeedInsights } from "@vercel/speed-insights/next";');
-    expect(layout).toMatch(/<SpeedInsights\s*\/>/);
+    expect(layout).toMatch(/<SpeedInsights beforeSend=\{stripSpeedInsightsUrl\} \/>/);
+  });
+
+  it("strips query and hash before Speed Insights sends the URL", () => {
+    expect(layout).toContain('import { stripSpeedInsightsUrl } from "@/lib/club-speed-insights";');
+    expect(importsSpeedInsights("lib/club-speed-insights.ts")).toBe(false);
   });
 
   it("renders SpeedInsights once, from a module-scope helper that ignores the telemetry add-on", () => {
     expect(layout.match(/<SpeedInsights\b/g)).toHaveLength(1);
     const helper = layout.match(/\nfunction withSpeedInsights\(content: React\.ReactNode\) \{[\s\S]*?\n\}\n/)?.[0];
     expect(helper).toBeDefined();
-    expect(helper).toContain("<SpeedInsights />");
+    expect(helper).toContain("<SpeedInsights beforeSend={stripSpeedInsightsUrl} />");
     expect(helper).not.toMatch(/telemetry|Telemetry/);
     expect(helper).not.toContain("Suspense");
   });
@@ -56,7 +61,14 @@ describe("club Speed Insights boundary", () => {
   });
 
   it("no admin file imports @vercel/speed-insights", () => {
-    expect(walk("app/admin").filter(importsSpeedInsights)).toEqual([]);
+    expect([...walk("app/admin"), ...walk("components/admin")].filter(importsSpeedInsights)).toEqual([]);
+  });
+
+  it("the club layout is the only file in app/, components/, or lib/ that imports @vercel/speed-insights", () => {
+    const files = [...walk("app"), ...walk("components"), ...walk("lib")];
+    expect(files).toContain(CLUB_LAYOUT);
+    expect(files).toContain("components/admin/AdminAccountMenu.tsx");
+    expect(files.filter(importsSpeedInsights)).toEqual([CLUB_LAYOUT]);
   });
 
   it("the root layout and the unscoped public layout do not import @vercel/speed-insights", () => {

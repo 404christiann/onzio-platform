@@ -167,6 +167,7 @@ test("registration, waiver, signature and test-payment browser transport remain 
           return route.continue();
         });
         await context.route("**/_vercel/insights/script.js", route => route.fulfill({ status: 200, contentType: "application/javascript", body: "" }));
+        await context.route("**/_vercel/speed-insights/script.js", route => route.fulfill({ status: 200, contentType: "application/javascript", body: "" }));
         await context.route("**/api/register", async route => {
           expect(route.request().method()).toBe("POST");
           submission = route.request().postDataJSON();
