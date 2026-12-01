@@ -5,12 +5,19 @@ import { ContractError } from "../contract-error";
 // own a primary domain in staging and another in production. Every lookup must stay inside
 // ONZIO_ENVIRONMENT: a production host never resolves a staging domain row, or the reverse.
 // The fake Supabase applies the eq()/not() filters the code sends, so a missing environment filter
-// would let the other environment's row through.
+// would let the other environment's row through. Primary-host tests cover the host and slug lookups; the
+// alias-host tests cover the primary-domain lookup, whose failure mode is primaryDomain falling back to the
+// request (alias) host instead of the environment's primary.
 type Row = Record<string, unknown>;
 
 const CLUB_ID = "44444444-4444-4444-8444-444444444444";
 const PRODUCTION_HOST = "alpha-onzio.vercel.app";
 const STAGING_HOST = "bravo-onzio.vercel.app";
+// Non-primary aliases. Looking the club up through an alias is the only way to see whether the primary-domain
+// lookup is environment-filtered: with the filter gone it sees two primaries, .single() errors, and the code
+// falls back to the request hostname, which for a primary host is coincidentally the right answer.
+const PRODUCTION_ALIAS_HOST = "alias.twin-club.example";
+const STAGING_ALIAS_HOST = "staging-alias.twin-club.example";
 
 const tables = vi.hoisted(() => ({ rows: {} as Record<string, Row[]> }));
 vi.mock("next/cache", () => ({
@@ -56,8 +63,8 @@ vi.mock("@/lib/supabase-server", () => {
 
 const { getClubContext } = await import("../club-context");
 
-const domain = (hostname: string, environment: string): Row => ({
-  club_id: CLUB_ID, hostname, environment, is_primary: true, active: true, verified_at: "2026-11-01T00:00:00Z",
+const domain = (hostname: string, environment: string, isPrimary = true): Row => ({
+  club_id: CLUB_ID, hostname, environment, is_primary: isPrimary, active: true, verified_at: "2026-11-01T00:00:00Z",
 });
 
 tables.rows = {
@@ -65,7 +72,12 @@ tables.rows = {
     id: CLUB_ID, slug: "twin-club", name: "Twin Club FC", lifecycle: "active", public_access: "live", kind: "test",
     stripe_price_id: null, tier: "pro", primary_color: null, secondary_color: null, store_enabled: false,
   }],
-  club_domains: [domain(PRODUCTION_HOST, "production"), domain(STAGING_HOST, "staging")],
+  club_domains: [
+    domain(PRODUCTION_HOST, "production"),
+    domain(STAGING_HOST, "staging"),
+    domain(PRODUCTION_ALIAS_HOST, "production", false),
+    domain(STAGING_ALIAS_HOST, "staging", false),
+  ],
   presentation_state: [],
   presentation_documents: [],
 };
@@ -120,6 +132,20 @@ describe("one club with a primary domain in staging and in production", () => {
       await expect(getClubContext({ hostname: STAGING_HOST })).resolves.toMatchObject({
         id: CLUB_ID, slug: "twin-club", primaryDomain: STAGING_HOST,
       });
+    });
+
+    it("resolves a production alias host to the production primary, not the alias", async () => {
+      inEnvironment("production", { realHostLookup: true });
+      const context = await getClubContext({ hostname: PRODUCTION_ALIAS_HOST });
+      expect(context).toMatchObject({ id: CLUB_ID, slug: "twin-club", primaryDomain: PRODUCTION_HOST });
+      expect(context.primaryDomain).not.toBe(PRODUCTION_ALIAS_HOST);
+    });
+
+    it("resolves a staging alias host to the staging primary, not the alias", async () => {
+      inEnvironment("staging", { realHostLookup: true });
+      const context = await getClubContext({ hostname: STAGING_ALIAS_HOST });
+      expect(context).toMatchObject({ id: CLUB_ID, slug: "twin-club", primaryDomain: STAGING_HOST });
+      expect(context.primaryDomain).not.toBe(STAGING_ALIAS_HOST);
     });
 
     it("does not resolve the production host in staging", async () => {
