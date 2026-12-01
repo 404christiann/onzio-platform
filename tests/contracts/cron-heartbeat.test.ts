@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+vi.mock("@/lib/media-cleanup", () => ({ cleanupAbandonedStagingMedia: vi.fn() }));
 vi.mock("@/lib/media-orphan-sweep", () => ({ runMediaOrphanSweep: vi.fn() }));
 vi.mock("@/lib/telemetry/retention", () => ({ runTelemetryRetention: vi.fn() }));
 vi.mock("@/lib/hero-video-swap", () => ({ runHeroVideoBackstop: vi.fn() }));
@@ -9,12 +10,14 @@ vi.mock("@/lib/registration-service", () => ({ expirePendingRegistrations: vi.fn
 vi.mock("@/lib/telemetry/rollup", () => ({ runTelemetryRollup: vi.fn() }));
 
 import { GET as heroVideoGET } from "@/app/api/cron/hero-video/route";
+import { GET as mediaCleanupGET } from "@/app/api/cron/media-cleanup/route";
 import { GET as orphanSweepGET } from "@/app/api/cron/media-orphan-sweep/route";
 import { GET as registrationExpiryGET } from "@/app/api/cron/registration-expiry/route";
 import { GET as rollupGET } from "@/app/api/cron/telemetry-rollup/route";
 import { GET as retentionGET } from "@/app/api/cron/telemetry-retention/route";
 import { signalCronHeartbeat } from "@/lib/cron-heartbeat";
 import { runHeroVideoBackstop } from "@/lib/hero-video-swap";
+import { cleanupAbandonedStagingMedia } from "@/lib/media-cleanup";
 import { runMediaOrphanSweep } from "@/lib/media-orphan-sweep";
 import { expirePendingRegistrations } from "@/lib/registration-service";
 import { runTelemetryRetention } from "@/lib/telemetry/retention";
@@ -154,6 +157,82 @@ describe("media orphan sweep cron heartbeat", () => {
   });
 });
 
+describe("media cleanup cron heartbeat failure modes", () => {
+  const MEDIA_ENV = "MEDIA_CLEANUP_CRON_HEARTBEAT_URL";
+  const cleanup = vi.mocked(cleanupAbandonedStagingMedia);
+  const clean = { inspected: 0, removed: 0, failed: 0, hasMore: false };
+  const incomplete = { inspected: 1, removed: 0, failed: 1, hasMore: false };
+  const run = () => mediaCleanupGET(request("media-cleanup"));
+  const expectClean = async (response: Response) => {
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ data: clean, error: null });
+  };
+  const heartbeatLogs = () => errorLines().filter((line) => line.includes("cron.media_cleanup_heartbeat_failed"));
+
+  beforeEach(() => {
+    vi.stubEnv(MEDIA_ENV, BASE);
+    cleanup.mockResolvedValue(clean as never);
+  });
+
+  it("keeps a clean run at 200 with the success body and no fetch when the URL is unset", async () => {
+    vi.stubEnv(MEDIA_ENV, "");
+    await expectClean(await run());
+    delete process.env[MEDIA_ENV];
+    await expectClean(await run());
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(cleanup).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    ["a non-https host", "http://hc-ping.example.test/x"],
+    ["an unparseable string", "not a url"],
+  ])("keeps a clean run at 200 with the success body when the URL is %s", async (_label, url) => {
+    vi.stubEnv(MEDIA_ENV, url);
+    await expectClean(await run());
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(heartbeatLogs()).toHaveLength(1);
+  });
+
+  it.each([
+    ["times out", () => fetchMock.mockRejectedValueOnce(new DOMException("timed out", "TimeoutError"))],
+    ["hits a network error", () => fetchMock.mockRejectedValueOnce(new Error("network down"))],
+    ["answers 503", () => fetchMock.mockResolvedValueOnce(new Response("down", { status: 503 }))],
+  ])("keeps a clean run at 200 with the success body when the success ping %s", async (_label, failPing) => {
+    failPing();
+    await expectClean(await run());
+    expect(pinged()).toEqual([BASE]);
+    expect(heartbeatLogs()).toHaveLength(1);
+  });
+
+  const failedPings = [
+    ["is rejected", () => fetchMock.mockRejectedValueOnce(new Error("network down"))],
+    ["answers 503", () => fetchMock.mockResolvedValueOnce(new Response("down", { status: 503 }))],
+  ] as const;
+
+  it.each(failedPings)("keeps a thrown run at 500 with MEDIA_STAGING_CLEANUP_FAILED when the /fail ping %s", async (_label, failPing) => {
+    cleanup.mockRejectedValueOnce(new Error("private db detail"));
+    failPing();
+    const response = await run();
+    expect(response.status).toBe(500);
+    expect(await response.json()).toEqual({ error: { code: "MEDIA_STAGING_CLEANUP_FAILED" } });
+    expect(pinged()).toEqual([`${BASE}/fail`]);
+    expect(heartbeatLogs()).toHaveLength(1);
+  });
+
+  it.each(failedPings)("keeps an incomplete run at 500 with MEDIA_STAGING_CLEANUP_INCOMPLETE when the /fail ping %s", async (_label, failPing) => {
+    cleanup.mockResolvedValueOnce(incomplete as never);
+    failPing();
+    const response = await run();
+    expect(response.status).toBe(500);
+    expect(await response.json()).toEqual({
+      data: incomplete,
+      error: { code: "MEDIA_STAGING_CLEANUP_INCOMPLETE" },
+    });
+    expect(pinged()).toEqual([`${BASE}/fail`]);
+    expect(heartbeatLogs()).toHaveLength(1);
+  });
+});
+
 describe("telemetry retention cron heartbeat", () => {
   it("pings success, not /fail, when a backlog remains (still a 200)", async () => {
     vi.stubEnv("TELEMETRY_RETENTION_CRON_HEARTBEAT_URL", BASE);
@@ -178,6 +257,7 @@ describe("each heartbeat cron route pings its own monitor", () => {
     "TELEMETRY_ROLLUP_CRON_HEARTBEAT_URL",
     "TELEMETRY_RETENTION_CRON_HEARTBEAT_URL",
     "REGISTRATION_EXPIRY_CRON_HEARTBEAT_URL",
+    "MEDIA_CLEANUP_CRON_HEARTBEAT_URL",
   ] as const;
   const DECOY = "https://hc-ping.example.test/99999999-9999-4999-8999-999999999999";
 
@@ -246,6 +326,19 @@ describe("each heartbeat cron route pings its own monitor", () => {
       envVar: "TELEMETRY_RETENTION_CRON_HEARTBEAT_URL",
       clean: { maxEvents: 100000, eventsDeleted: 0, moreEventsRemain: false },
       details: { clean: "TELEMETRY_RETENTION_CLEAN", failed: "TELEMETRY_RETENTION_FAILED" },
+    },
+    {
+      path: "media-cleanup",
+      GET: mediaCleanupGET,
+      runner: vi.mocked(cleanupAbandonedStagingMedia),
+      envVar: "MEDIA_CLEANUP_CRON_HEARTBEAT_URL",
+      clean: { inspected: 0, removed: 0, failed: 0, hasMore: false },
+      incomplete: { inspected: 1, removed: 0, failed: 1, hasMore: false },
+      details: {
+        clean: "MEDIA_STAGING_CLEANUP_CLEAN",
+        incomplete: "MEDIA_STAGING_CLEANUP_INCOMPLETE",
+        failed: "MEDIA_STAGING_CLEANUP_FAILED",
+      },
     },
   ];
 
@@ -335,17 +428,12 @@ describe("each heartbeat cron route pings its own monitor", () => {
 });
 
 describe("every scheduled cron reports to a heartbeat", () => {
-  // media-cleanup is the one exception: tests/contracts/plat-102-lifecycle-cron.test.ts pins that its
-  // route never mentions a heartbeat. Lifting that needs an approved contract change.
-  const PINNED_WITHOUT_HEARTBEAT = new Set(["/api/cron/media-cleanup"]);
-
   it("wires each vercel.json cron route to its own heartbeat env var", () => {
     const { crons } = JSON.parse(readFileSync(resolve(process.cwd(), "vercel.json"), "utf8")) as {
       crons: Array<{ path: string }>;
     };
     const envVars = new Set<string>();
     for (const { path } of crons) {
-      if (PINNED_WITHOUT_HEARTBEAT.has(path)) continue;
       const source = readFileSync(resolve(process.cwd(), `app${path}/route.ts`), "utf8");
       if (path === "/api/cron/lifecycle") {
         expect(source, path).toContain("signalLifecycleHeartbeat(");
@@ -363,6 +451,7 @@ describe("every scheduled cron reports to a heartbeat", () => {
         "TELEMETRY_ROLLUP_CRON_HEARTBEAT_URL",
         "TELEMETRY_RETENTION_CRON_HEARTBEAT_URL",
         "REGISTRATION_EXPIRY_CRON_HEARTBEAT_URL",
+        "MEDIA_CLEANUP_CRON_HEARTBEAT_URL",
       ]),
     );
   });
