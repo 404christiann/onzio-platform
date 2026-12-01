@@ -95,7 +95,10 @@ export function AcademyHeroLoadingSkeleton({ clubName }: { clubName?: string }) 
   );
 }
 
-/** The hero video mounted but has nothing to show yet: covers only the media layer, the page stays usable. */
+/**
+ * The hero video mounted but neither it nor the poster can show a frame yet. An `absolute inset-0` layer inside the
+ * hero's media frame: it covers the poster and video only, not the hero copy above it or anything outside the hero.
+ */
 export function AcademyHeroMediaLoading({ clubName }: { clubName: string }) {
   return (
     <div data-academy-hero-media-loading="" className="absolute inset-0">

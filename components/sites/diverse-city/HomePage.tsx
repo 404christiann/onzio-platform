@@ -1,11 +1,10 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { preload } from "react-dom";
 import nextDynamic from "next/dynamic";
 import { DIVERSE_CITY_HERO_VIDEO } from "@/lib/bunny-video";
 import { useClubContext } from "@/components/ClubContextProvider";
-import { useHomepagePreview } from "@/lib/homepage-editor/preview-context";
 import type { DBHomepageHeroContent } from "@/lib/db-types";
 import type { HomepageStoryContent } from "@/lib/homepage-story-content";
 import {
@@ -44,14 +43,11 @@ export default function DiverseCityHomePage({ initialHeroContent, initialStoryCo
 }) {
   // The hero poster is the page's LCP; hint it in <head> ahead of the body that holds it.
   preload(DIVERSE_CITY_HERO_VIDEO.posterSrc, { as: "image", fetchPriority: "high" });
-  const preview = useHomepagePreview();
-  const [academyHeroReady, setAcademyHeroReady] = useState(false);
-  const covered = preview === null && !academyHeroReady;
 
   return (
     <>
-      <Hero initialContent={initialHeroContent} onAcademyMediaReady={() => setAcademyHeroReady(true)} />
-      <div inert={covered} aria-hidden={covered} data-academy-home-content="">
+      <Hero initialContent={initialHeroContent} />
+      <div data-academy-home-content="">
         <HomeShop />
         {championsBadge}
         <NextMatch />

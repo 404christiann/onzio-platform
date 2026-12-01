@@ -42,7 +42,6 @@ export default function Hero({
     initialContent ?? EMPTY_HOMEPAGE_HERO_CONTENT,
   );
   const [heroLoading, setHeroLoading] = useState(initialContent === null);
-  const [academyMediaReady, setAcademyMediaReady] = useState(false);
 
   const heroContent = preview?.draft.hero ?? loadedHeroContent;
 
@@ -61,16 +60,6 @@ export default function Hero({
     });
   }, [club.id, hasServerContent, editing]);
 
-  if (!editing && heroLoading) {
-    return (
-      <div className={ACADEMY_HERO_FRAME}>
-        <div className="relative h-full" aria-busy="true">
-          <AcademyHeroPosterFallback clubName={club.name} />
-        </div>
-      </div>
-    );
-  }
-
   const headlineOne = heroContent.headline_line_one.trim() || club.name;
   const headlineTwo = heroContent.headline_line_two.trim();
   const intro = heroContent.intro.trim();
@@ -82,6 +71,68 @@ export default function Hero({
   // Hero.tsx (onzioProspects/diverse-city-fc/site) — second headline line
   // renders in the sky accent, primary CTA is the sharp-cornered red
   // button with the darken-on-hover state. Content stays admin-editable.
+  const gradient = (
+    <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#14283F] via-[#14283F]/45 to-[#14283F]/30" />
+  );
+  // The headline and CTAs never wait on the media: they sit over the poster, or its fallback, from first paint.
+  const copy = (
+    <div className="relative z-10 mx-auto flex h-full max-w-7xl items-end px-6 pb-12 pt-36 md:pb-8 lg:px-10">
+      <div className="w-full min-w-0 max-w-5xl">
+        {(heroContent.eyebrow.trim() || selecting) && (
+          <p {...smallHeadingPiece} className="font-display mb-4 text-xs font-bold uppercase tracking-widest text-white/70">
+            {heroContent.eyebrow}
+          </p>
+        )}
+        <h1 {...headingPiece} className="max-w-5xl font-display font-black uppercase italic leading-[.88]">
+          <span className="block text-[1.9rem] text-[#F9FAFD] sm:text-[2.7rem] md:text-[3.4rem]">
+            {headlineOne}
+          </span>
+          {headlineTwo && (
+            <span className="mt-1 block whitespace-nowrap text-[clamp(2rem,8.6vw,2.25rem)] text-[#B9E3F6] sm:text-[3.7rem] md:text-[4.4rem]">
+              {headlineTwo}
+            </span>
+          )}
+        </h1>
+        {(intro || selecting) && (
+          <p {...paragraphPiece} className="mt-7 max-w-2xl font-body text-base leading-7 text-white/80 md:text-lg">
+            {intro}
+          </p>
+        )}
+        <div
+          {...buttonsPiece}
+          className="mt-8 flex flex-col gap-3 sm:flex-row"
+          style={{ opacity: 1 }}
+        >
+          <Link
+            href={primaryHref}
+            className="bg-[#FF1616] px-7 py-4 text-center font-display text-sm font-bold uppercase text-[#F9FAFD] transition-colors hover:bg-[#D70000]"
+          >
+            {heroContent.primary_cta_label.trim() || "Next match"}
+          </Link>
+          {heroContent.secondary_cta_label.trim() && <Link
+            href={secondaryHref}
+            className="border border-white/50 px-7 py-4 text-center font-display text-sm font-bold uppercase text-white transition-colors hover:border-white hover:bg-white/10"
+          >
+            {heroContent.secondary_cta_label.trim()}
+          </Link>}
+        </div>
+      </div>
+    </div>
+  );
+
+  // No server content yet: the club-name fallback stands in for the media, under the same headline and CTAs.
+  if (!editing && heroLoading) {
+    return (
+      <div className={ACADEMY_HERO_FRAME}>
+        <section className="relative h-full overflow-hidden bg-[#1E3653] text-white" aria-busy="true">
+          <AcademyHeroPosterFallback clubName={club.name} />
+          {gradient}
+          {copy}
+        </section>
+      </div>
+    );
+  }
+
   return (
     <section className={`relative ${ACADEMY_HERO_FRAME} overflow-hidden bg-[#1E3653] text-white`}>
       <div className="absolute inset-0">
@@ -93,62 +144,15 @@ export default function Hero({
           showPosterUntilPlaying
           deferVideo
           priority
-          onVisualReady={() => {
-            setAcademyMediaReady(true);
-            onAcademyMediaReady?.();
-          }}
+          // Always a function: it arms the video's 10s budget, which clears a stalled cover.
+          onVisualReady={() => onAcademyMediaReady?.()}
           renderPlaceholder={(stage) => stage === "stalled"
             ? <AcademyHeroMediaLoading clubName={club.name} />
             : <AcademyHeroPosterFallback clubName={club.name} />}
         />
       </div>
-      <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#14283F] via-[#14283F]/45 to-[#14283F]/30" />
-      <div
-        className={`relative z-10 mx-auto flex h-full max-w-7xl items-end px-6 pb-12 pt-36 md:pb-8 lg:px-10 ${!editing && !academyMediaReady ? "invisible" : ""}`}
-        inert={!editing && !academyMediaReady}
-        aria-hidden={!editing && !academyMediaReady}
-      >
-        <div className="w-full min-w-0 max-w-5xl">
-          {(heroContent.eyebrow.trim() || selecting) && (
-            <p {...smallHeadingPiece} className="font-display mb-4 text-xs font-bold uppercase tracking-widest text-white/70">
-              {heroContent.eyebrow}
-            </p>
-          )}
-          <h1 {...headingPiece} className="max-w-5xl font-display font-black uppercase italic leading-[.88]">
-            <span className="block text-[1.9rem] text-[#F9FAFD] sm:text-[2.7rem] md:text-[3.4rem]">
-              {headlineOne}
-            </span>
-            {headlineTwo && (
-              <span className="mt-1 block whitespace-nowrap text-[clamp(2rem,8.6vw,2.25rem)] text-[#B9E3F6] sm:text-[3.7rem] md:text-[4.4rem]">
-                {headlineTwo}
-              </span>
-            )}
-          </h1>
-          {(intro || selecting) && (
-            <p {...paragraphPiece} className="mt-7 max-w-2xl font-body text-base leading-7 text-white/80 md:text-lg">
-              {intro}
-            </p>
-          )}
-          <div
-            {...buttonsPiece}
-            className="mt-8 flex flex-col gap-3 sm:flex-row"
-            style={{ opacity: 1 }}
-          >
-            <Link
-              href={primaryHref}
-              className="bg-[#FF1616] px-7 py-4 text-center font-display text-sm font-bold uppercase text-[#F9FAFD] transition-colors hover:bg-[#D70000]"
-            >
-              {heroContent.primary_cta_label.trim() || "Next match"}
-            </Link>
-            {heroContent.secondary_cta_label.trim() && <Link
-              href={secondaryHref}
-              className="border border-white/50 px-7 py-4 text-center font-display text-sm font-bold uppercase text-white transition-colors hover:border-white hover:bg-white/10"
-            >
-              {heroContent.secondary_cta_label.trim()}
-            </Link>}
-          </div>
-        </div>
-      </div>
+      {gradient}
+      {copy}
     </section>
   );
 }
