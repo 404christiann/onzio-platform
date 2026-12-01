@@ -25,7 +25,11 @@ describe("the poster migration", () => {
   it("sorts after every other migration, so it is the only one the production gate finds Local-only", () => {
     const others = readdirSync(MIGRATIONS).filter((file) => file.endsWith(".sql") && file !== NAME);
     // LINK-DESTINATION (2026-11-27) sorts after it; it redefines only link checks, no hero video function.
-    expect(others.filter((file) => file > NAME)).toEqual(["20261127120000_link_destination_normalizer.sql"]);
+    // The access-decider migration (2026-12-01) also sorts after it and does not touch hero video functions.
+    expect(others.filter((file) => file > NAME)).toEqual([
+      "20261127120000_link_destination_normalizer.sql",
+      "20261201020000_club_access_decider.sql",
+    ]);
   });
 
   it("names every object it creates in its header", () => {

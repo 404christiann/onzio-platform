@@ -255,6 +255,145 @@ describe("club access decider: parity with the rewired predicates", () => {
   });
 });
 
+const OLD_PUBLIC_SQL = `coalesce((case
+      when club.lifecycle = 'archived' then 'suspended'
+      when club.lifecycle = 'onboarding' then 'preview'
+      else club.public_access
+    end) in ('live', 'grace'), false)`;
+const OLD_MUTATE_SQL = `(club.lifecycle = 'onboarding'
+    or (club.lifecycle = 'active' and (club.kind in ('demo', 'test') or club.public_access in ('live', 'grace')))) is true`;
+const DECIDER_SQL = `case
+      when club.lifecycle = 'archived' then 'closed'
+      when club.lifecycle = 'onboarding' then 'prelaunch'
+      when club.lifecycle = 'active' and club.public_access in ('live', 'grace') then 'open'
+      when club.lifecycle = 'active' and club.public_access = 'preview' then 'prelaunch'
+      else 'closed'
+    end as public_site,
+    case
+      when club.lifecycle = 'archived' then 'none'
+      when club.lifecycle = 'onboarding' then 'edit'
+      when club.lifecycle = 'active' and club.public_access in ('live', 'grace') then 'edit'
+      when club.lifecycle = 'active' and club.public_access = 'preview' then
+        case when club.kind in ('demo', 'test') then 'edit' else 'view' end
+      when club.lifecycle = 'active' and club.public_access = 'suspended' then
+        case when club.kind in ('demo', 'test') then 'edit' else 'billing_only' end
+      else 'none'
+    end as admin,
+    case
+      when club.lifecycle = 'archived' then 'archived'
+      when club.lifecycle = 'onboarding' then 'onboarding'
+      when club.lifecycle = 'active' and club.public_access = 'live' then 'live'
+      when club.lifecycle = 'active' and club.public_access = 'grace' then 'grace'
+      when club.lifecycle = 'active' and club.public_access in ('preview', 'suspended')
+        and club.kind in ('demo', 'test') then 'demo_or_test'
+      when club.lifecycle = 'active' and club.public_access = 'preview' then 'preview'
+      when club.lifecycle = 'active' and club.public_access = 'suspended' then 'suspended'
+      else 'unknown'
+    end as reason`;
+
+describe("club access decider: old-body parity", () => {
+  it.each(matrix)("matches the pre-decider bodies for %s / %s / %s", async (lifecycle, kind, access) => {
+    const id = await createClub({ lifecycle, kind, access, member: true });
+    await asOwner();
+    const row = (await db.query(
+      `select ${OLD_PUBLIC_SQL} as old_public, ${OLD_MUTATE_SQL} as old_mutate,
+              decision.public_site, decision.admin, decision.reason
+       from onzio.clubs club
+       cross join lateral onzio_private.club_access_decision(club.id) decision
+       where club.id = $1`,
+      [id],
+    )).rows[0];
+    expect(row.old_public).toBe(row.public_site === "open");
+    expect(row.old_mutate).toBe(row.admin === "edit");
+    expect(await decision(id)).toEqual([{ public_site: row.public_site, admin: row.admin, reason: row.reason }]);
+
+    expect((await db.query("select onzio_private.is_publicly_accessible($1) as v", [id])).rows[0].v).toBe(row.old_public);
+    await asMember(USER_IDS.ownerAal2);
+    expect((await db.query("select onzio_private.can_mutate_content($1) as v", [id])).rows[0].v).toBe(row.old_mutate);
+  });
+
+  it("matches the old bodies and the decider else branches for null public_access", async () => {
+    await asOwner();
+    const rows = (await db.query(
+      `select club.lifecycle, club.kind, ${OLD_PUBLIC_SQL} as old_public, ${OLD_MUTATE_SQL} as old_mutate, ${DECIDER_SQL}
+       from (values
+         ('onboarding', 'customer', null::text), ('onboarding', 'demo', null::text), ('onboarding', 'test', null::text),
+         ('active', 'customer', null::text), ('active', 'demo', null::text), ('active', 'test', null::text),
+         ('archived', 'customer', null::text), ('archived', 'demo', null::text), ('archived', 'test', null::text)
+       ) as club(lifecycle, kind, public_access)
+       order by 1, 2`,
+    )).rows;
+    const decided = (lifecycle: Lifecycle): Decision =>
+      lifecycle === "onboarding" ? { public_site: "prelaunch", admin: "edit", reason: "onboarding" }
+        : lifecycle === "archived" ? { public_site: "closed", admin: "none", reason: "archived" }
+          : { public_site: "closed", admin: "none", reason: "unknown" };
+    const want = (["active", "archived", "onboarding"] as Lifecycle[]).flatMap(lifecycle =>
+      KINDS.map(kind => ({
+        lifecycle,
+        kind,
+        old_public: false,
+        old_mutate: lifecycle === "onboarding" || (lifecycle === "active" && kind !== "customer"),
+        ...decided(lifecycle),
+      })),
+    );
+    expect(rows).toEqual(want);
+  });
+});
+
+describe("club access decider: phase-7 lifecycle states on a test club", () => {
+  async function expectAccess(id: string, want: Decision & { public: boolean; mutate: boolean }) {
+    const { public: open, mutate, ...access } = want;
+    expect(await decision(id)).toEqual([access]);
+    expect((await db.query("select onzio_private.is_publicly_accessible($1) as v", [id])).rows[0].v).toBe(open);
+    await asMember(USER_IDS.ownerAal2);
+    expect((await db.query("select onzio_private.can_mutate_content($1) as v", [id])).rows[0].v).toBe(mutate);
+    await asOwner();
+  }
+  async function setStored(id: string, lifecycle: Lifecycle, access: PublicAccess, archived = false) {
+    await asOwner();
+    await db.query(
+      "update onzio.clubs set lifecycle=$2, public_access=$3, archived_at=$4 where id=$1",
+      [id, lifecycle, access, archived ? new Date() : null],
+    );
+    expect(await stored(id)).toEqual({ lifecycle, kind: "test", public_access: access });
+  }
+
+  it("walks onboarding, active, past_due, grace, suspended, archived and reactivated", async () => {
+    const id = await createClub({ kind: "test", member: true });
+    const now = new Date();
+    expect(await stored(id)).toEqual({ lifecycle: "onboarding", kind: "test", public_access: "preview" });
+    await expectAccess(id, { public_site: "prelaunch", admin: "edit", reason: "onboarding", public: false, mutate: true });
+
+    await asService();
+    eventClock += 60_000;
+    const rejected = await db.query(
+      "select onzio.apply_stripe_projection($1,$2,$3,'test',$4,$5,$6,'price_contract_customer','active',false,$7,null,'live',$8) as data",
+      [`evt_${randomUUID()}`, "customer.subscription.updated", new Date(eventClock), id,
+        `cus_${randomUUID()}`, `sub_${randomUUID()}`, new Date(+now + 30 * DAY), "b".repeat(64)],
+    );
+    expect(rejected.rows[0].data).toMatchObject({ action: "rejected", code: "BILLING_NOT_REQUIRED" });
+    expect(await stored(id)).toEqual({ lifecycle: "onboarding", kind: "test", public_access: "preview" });
+
+    await setStored(id, "active", "live");
+    await expectAccess(id, { public_site: "open", admin: "edit", reason: "live", public: true, mutate: true });
+
+    await setStored(id, "active", "live");
+    await expectAccess(id, { public_site: "open", admin: "edit", reason: "live", public: true, mutate: true });
+
+    await setStored(id, "active", "grace");
+    await expectAccess(id, { public_site: "open", admin: "edit", reason: "grace", public: true, mutate: true });
+
+    await setStored(id, "active", "suspended");
+    await expectAccess(id, { public_site: "closed", admin: "edit", reason: "demo_or_test", public: false, mutate: true });
+
+    await setStored(id, "archived", "suspended", true);
+    await expectAccess(id, { public_site: "closed", admin: "none", reason: "archived", public: false, mutate: false });
+
+    await setStored(id, "onboarding", "preview");
+    await expectAccess(id, { public_site: "prelaunch", admin: "edit", reason: "onboarding", public: false, mutate: true });
+  });
+});
+
 describe("onzio.club_access exposure", () => {
   it("lets anon call it and returns exactly the three coarse fields", async () => {
     const id = await createClub({ lifecycle: "active", kind: "customer", access: "live" });
