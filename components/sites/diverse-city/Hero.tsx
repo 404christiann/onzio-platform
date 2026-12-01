@@ -121,38 +121,39 @@ export default function Hero({
   );
 
   // No server content yet: the club-name fallback stands in for the media, under the same headline and CTAs.
-  if (!editing && heroLoading) {
-    return (
-      <div className={ACADEMY_HERO_FRAME}>
-        <section className="relative h-full overflow-hidden bg-[#1E3653] text-white" aria-busy="true">
-          <AcademyHeroPosterFallback clubName={club.name} />
-          {gradient}
-          {copy}
-        </section>
-      </div>
-    );
-  }
-
+  // One tree for both states: only the media layer and aria-busy change when the read settles, so React keeps the
+  // same hero root and copy nodes and a focused CTA keeps focus. The section repeats the frame classes, so it fills
+  // the outer reserved frame exactly.
+  const mediaPending = !editing && heroLoading;
   return (
-    <section className={`relative ${ACADEMY_HERO_FRAME} overflow-hidden bg-[#1E3653] text-white`}>
-      <div className="absolute inset-0">
-        <ResilientBunnyVideo
-          guid={DIVERSE_CITY_HERO_VIDEO.guid}
-          posterSrc={DIVERSE_CITY_HERO_VIDEO.posterSrc}
-          alt={`${club.name} hero video`}
-          className="h-full w-full object-cover"
-          showPosterUntilPlaying
-          deferVideo
-          priority
-          // Always a function: it arms the video's 10s budget, which clears a stalled cover.
-          onVisualReady={() => onAcademyMediaReady?.()}
-          renderPlaceholder={(stage) => stage === "stalled"
-            ? <AcademyHeroMediaLoading clubName={club.name} />
-            : <AcademyHeroPosterFallback clubName={club.name} />}
-        />
-      </div>
-      {gradient}
-      {copy}
-    </section>
+    <div className={ACADEMY_HERO_FRAME}>
+      <section
+        className={`relative ${ACADEMY_HERO_FRAME} overflow-hidden bg-[#1E3653] text-white`}
+        aria-busy={mediaPending ? "true" : undefined}
+      >
+        {mediaPending ? (
+          <AcademyHeroPosterFallback clubName={club.name} />
+        ) : (
+          <div className="absolute inset-0">
+            <ResilientBunnyVideo
+              guid={DIVERSE_CITY_HERO_VIDEO.guid}
+              posterSrc={DIVERSE_CITY_HERO_VIDEO.posterSrc}
+              alt={`${club.name} hero video`}
+              className="h-full w-full object-cover"
+              showPosterUntilPlaying
+              deferVideo
+              priority
+              // Always a function: it arms the video's 10s budget, which clears a stalled cover.
+              onVisualReady={() => onAcademyMediaReady?.()}
+              renderPlaceholder={(stage) => stage === "stalled"
+                ? <AcademyHeroMediaLoading clubName={club.name} />
+                : <AcademyHeroPosterFallback clubName={club.name} />}
+            />
+          </div>
+        )}
+        {gradient}
+        {copy}
+      </section>
+    </div>
   );
 }

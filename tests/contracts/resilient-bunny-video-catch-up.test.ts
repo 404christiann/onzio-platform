@@ -31,6 +31,7 @@ vi.mock("@/components/AcademyProgramsPathway", () => section("programs"));
 vi.mock("@/components/BehindTheRose", () => section("video"));
 import Hero from "@/components/sites/diverse-city/Hero";
 import DiverseCityHomePage from "@/components/sites/diverse-city/HomePage";
+import { fetchHomepageHeroContent } from "@/lib/queries";
 
 const COVER = "Loading Diverse City FC…";
 const POSTER = `img[src="${DIVERSE_CITY_HERO_VIDEO.posterSrc}"]`;
@@ -76,6 +77,16 @@ const expectUsable = (element: Element | null | undefined) => {
     expect(node.getAttribute("aria-hidden")).not.toBe("true");
     expect(node.getAttribute("class") ?? "").not.toMatch(/(^|\s)invisible(\s|$)/);
   }
+};
+/** In the DOM, any `inert` attribute hides a subtree from input, and `aria-hidden` of "" or "true" from assistive tech. */
+const hidesSubtree = (node: Element) => {
+  const ariaHidden = node.getAttribute("aria-hidden");
+  return node.hasAttribute("inert") || ariaHidden === "" || ariaHidden?.toLowerCase() === "true";
+};
+/** The element and every descendant are operable: none is inert or aria-hidden. */
+const expectSubtreeOperable = (element: Element) => {
+  const blocked = [element, ...element.querySelectorAll("*")].filter(hidesSubtree).map((node) => node.outerHTML.slice(0, 120));
+  expect(blocked).toEqual([]);
 };
 const heroCopy = () => {
   const headline = container.querySelector("h1");
@@ -198,6 +209,34 @@ describe("Diverse City hero: the loading cover clears when the media was ready b
     expect(container.querySelector(".fixed")).toBeNull();
     expect(container.querySelector("[data-academy-hero-loading]")).toBeNull();
   });
+
+  it("keeps the hero root and a focused CTA when the client hero read resolves", async () => {
+    media({ paused: true, readyState: 0, play: () => Promise.resolve(), posterComplete: false });
+    let resolveHero!: (content: DBHomepageHeroContent) => void;
+    vi.mocked(fetchHomepageHeroContent).mockImplementationOnce(() => new Promise((resolve) => { resolveHero = resolve; }));
+    await renderHero(null);
+    const heroRoot = container.firstElementChild!;
+    const heroSection = heroRoot.querySelector("section")!;
+    expect(heroSection.getAttribute("aria-busy")).toBe("true");
+    expect(heroRoot.querySelector("[data-academy-hero-poster-fallback]")).not.toBeNull();
+    const cta = heroCopy().cta!;
+    cta.focus();
+    expect(document.activeElement).toBe(cta);
+
+    await act(async () => { resolveHero(EMPTY_HOMEPAGE_HERO_CONTENT); });
+    await act(async () => { await Promise.resolve(); });
+
+    // The read settled and the media layer switched to the poster/video...
+    expect(heroSection.hasAttribute("aria-busy")).toBe(false);
+    expect(container.querySelector(POSTER)).not.toBeNull();
+    // ...under the same root, section, and CTA nodes, so focus survived.
+    expect(container.firstElementChild).toBe(heroRoot);
+    expect(heroRoot.tagName).toBe("DIV");
+    expect(heroRoot.querySelector("section")).toBe(heroSection);
+    expect(heroCopy().cta).toBe(cta);
+    expect(cta.isConnected).toBe(true);
+    expect(document.activeElement).toBe(cta);
+  });
 });
 
 describe("Diverse City homepage: nothing below the hero waits on the hero media", () => {
@@ -213,9 +252,9 @@ describe("Diverse City homepage: nothing below the hero waits on the hero media"
     expect(container.querySelector("[data-academy-hero-poster-fallback]")).not.toBeNull();
     const content = container.querySelector("[data-academy-home-content]");
     expect(content).not.toBeNull();
-    expect(content!.hasAttribute("inert")).toBe(false);
-    expect(content!.hasAttribute("aria-hidden")).toBe(false);
     expectUsable(content);
+    // Not only the wrapper: no inner wrapper may hide the sections either.
+    expectSubtreeOperable(content!);
     expect(content!.textContent).toContain("[section:shop]");
     expect(content!.textContent).toContain("[section:video]");
     const { headline, cta } = heroCopy();
