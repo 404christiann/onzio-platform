@@ -127,18 +127,37 @@ describe("academy Header Stays loading", () => {
     const heroSource = readFileSync(resolve(process.cwd(), "components/sites/diverse-city/Hero.tsx"), "utf8");
     const homeSource = readFileSync(resolve(process.cwd(), "components/sites/diverse-city/HomePage.tsx"), "utf8");
     const videoSource = readFileSync(resolve(process.cwd(), "components/ResilientBunnyVideo.tsx"), "utf8");
-    expect(heroSource).toContain("!editing && !academyMediaReady");
-    expect(heroSource).toContain("<AcademyHeroLoadingSkeleton clubName={club.name} />");
-    expect(heroSource).toContain("setAcademyMediaReady(true);");
     expect(heroSource).toContain("showPosterUntilPlaying");
-    expect(heroSource).toContain("onAcademyMediaReady?.();");
-    expect(heroSource).toContain("inert={!editing && !academyMediaReady}");
-    expect(homeSource).toContain("onAcademyMediaReady={() => setAcademyHeroReady(true)}");
-    expect(homeSource).toContain("<div inert={covered} aria-hidden={covered}");
+    expect(heroSource).toContain("deferVideo");
+    expect(heroSource).toContain("onVisualReady={() => onAcademyMediaReady?.()}");
+    // First paint must not put the full-page academy loader over the poster.
+    // The next/dynamic loading fallback is what streamed as a white
+    // `fixed inset-0 z-40` cover in the #272 prod HTML (visible slot B:1)
+    // while the poster sat in hidden S:1.
+    expect(heroSource).not.toContain("<AcademyHeroLoadingSkeleton clubName={club.name} />");
+    expect(homeSource).not.toMatch(
+      /nextDynamic\(\(\) => import\("\.\/Hero"\),\s*\{\s*loading:\s*\(\)\s*=>\s*<Loading section="hero" \/>\s*\}\)/,
+    );
+    // Nothing below the hero, and none of the hero copy, waits on the media (behavior: resilient-bunny-video-catch-up).
+    expect(homeSource).toContain("<div data-academy-home-content=\"\">");
+    // Any JSX form: boolean `inert`, `inert=""`, `inert={…}`, bare `aria-hidden`, `aria-hidden="true"`, `aria-hidden={…}`.
+    for (const source of [homeSource, heroSource]) {
+      expect(source).not.toMatch(/(?<![\w-])inert(?![\w-])/);
+      expect(source).not.toMatch(/(?<![\w-])aria-hidden(?![\w-])/);
+    }
+    expect(heroSource).not.toContain("invisible");
     expect(videoSource).toContain("showPosterUntilPlaying ? undefined : markVisualReady");
     expect(videoSource).toContain("setPlaying(true);");
     expect(videoSource).toContain("onLoad={markVisualReady}");
     expect(videoSource).toContain("10_000");
+    expect(videoSource).toContain('preload={deferring ? "none" : "auto"}');
+    // Any stall cover is on the video layer (absolute, inside the hero frame),
+    // not a full-viewport page overlay. The poster node stays in the tree under it.
+    expect(loadingSource).toMatch(/<div data-academy-hero-media-loading="" className="absolute inset-0">/);
+    expect(heroSource).toMatch(/stage === "stalled"\s*\?\s*<AcademyHeroMediaLoading clubName=\{club\.name\} \/>/);
+    expect(videoSource).not.toContain("fixed inset-0 z-40");
+    expect(heroSource).not.toContain("fixed inset-0 z-40");
+    expect(homeSource).not.toContain("fixed inset-0 z-40");
     expect(loadingSource).toContain('"Loading " + clubName + "…"');
     expect(loadingSource).toContain("data-academy-page-loading");
     expect(loadingSource).toContain("data-academy-hero-loading");
