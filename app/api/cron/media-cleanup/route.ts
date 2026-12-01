@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { type CronHeartbeatStatus, signalCronHeartbeat } from "@/lib/cron-heartbeat";
 import { cleanupAbandonedStagingMedia } from "@/lib/media-cleanup";
 
 export const runtime = "nodejs";
@@ -29,6 +30,7 @@ export async function GET(request: Request) {
 
     if (result.failed > 0) {
       console.error(JSON.stringify(event));
+      await heartbeat("failure", "MEDIA_STAGING_CLEANUP_INCOMPLETE");
       return NextResponse.json(
         {
           data: result,
@@ -39,14 +41,25 @@ export async function GET(request: Request) {
     }
 
     console.log(JSON.stringify(event));
+    await heartbeat("success", "MEDIA_STAGING_CLEANUP_CLEAN");
     return NextResponse.json({ data: result, error: null });
   } catch {
     console.error(
       JSON.stringify({ event: "media.staging_cleanup_failed" }),
     );
+    await heartbeat("failure", "MEDIA_STAGING_CLEANUP_FAILED");
     return NextResponse.json(
       { error: { code: "MEDIA_STAGING_CLEANUP_FAILED" } },
       { status: 500 },
     );
   }
+}
+
+function heartbeat(status: CronHeartbeatStatus, detail: string) {
+  return signalCronHeartbeat({
+    name: "media_cleanup",
+    envVar: "MEDIA_CLEANUP_CRON_HEARTBEAT_URL",
+    status,
+    detail,
+  });
 }

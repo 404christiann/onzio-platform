@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+vi.mock("@/lib/media-cleanup", () => ({ cleanupAbandonedStagingMedia: vi.fn() }));
 vi.mock("@/lib/media-orphan-sweep", () => ({ runMediaOrphanSweep: vi.fn() }));
 vi.mock("@/lib/telemetry/retention", () => ({ runTelemetryRetention: vi.fn() }));
 vi.mock("@/lib/hero-video-swap", () => ({ runHeroVideoBackstop: vi.fn() }));
@@ -9,12 +10,14 @@ vi.mock("@/lib/registration-service", () => ({ expirePendingRegistrations: vi.fn
 vi.mock("@/lib/telemetry/rollup", () => ({ runTelemetryRollup: vi.fn() }));
 
 import { GET as heroVideoGET } from "@/app/api/cron/hero-video/route";
+import { GET as mediaCleanupGET } from "@/app/api/cron/media-cleanup/route";
 import { GET as orphanSweepGET } from "@/app/api/cron/media-orphan-sweep/route";
 import { GET as registrationExpiryGET } from "@/app/api/cron/registration-expiry/route";
 import { GET as rollupGET } from "@/app/api/cron/telemetry-rollup/route";
 import { GET as retentionGET } from "@/app/api/cron/telemetry-retention/route";
 import { signalCronHeartbeat } from "@/lib/cron-heartbeat";
 import { runHeroVideoBackstop } from "@/lib/hero-video-swap";
+import { cleanupAbandonedStagingMedia } from "@/lib/media-cleanup";
 import { runMediaOrphanSweep } from "@/lib/media-orphan-sweep";
 import { expirePendingRegistrations } from "@/lib/registration-service";
 import { runTelemetryRetention } from "@/lib/telemetry/retention";
@@ -178,6 +181,7 @@ describe("each heartbeat cron route pings its own monitor", () => {
     "TELEMETRY_ROLLUP_CRON_HEARTBEAT_URL",
     "TELEMETRY_RETENTION_CRON_HEARTBEAT_URL",
     "REGISTRATION_EXPIRY_CRON_HEARTBEAT_URL",
+    "MEDIA_CLEANUP_CRON_HEARTBEAT_URL",
   ] as const;
   const DECOY = "https://hc-ping.example.test/99999999-9999-4999-8999-999999999999";
 
@@ -246,6 +250,19 @@ describe("each heartbeat cron route pings its own monitor", () => {
       envVar: "TELEMETRY_RETENTION_CRON_HEARTBEAT_URL",
       clean: { maxEvents: 100000, eventsDeleted: 0, moreEventsRemain: false },
       details: { clean: "TELEMETRY_RETENTION_CLEAN", failed: "TELEMETRY_RETENTION_FAILED" },
+    },
+    {
+      path: "media-cleanup",
+      GET: mediaCleanupGET,
+      runner: vi.mocked(cleanupAbandonedStagingMedia),
+      envVar: "MEDIA_CLEANUP_CRON_HEARTBEAT_URL",
+      clean: { inspected: 0, removed: 0, failed: 0, hasMore: false },
+      incomplete: { inspected: 1, removed: 0, failed: 1, hasMore: false },
+      details: {
+        clean: "MEDIA_STAGING_CLEANUP_CLEAN",
+        incomplete: "MEDIA_STAGING_CLEANUP_INCOMPLETE",
+        failed: "MEDIA_STAGING_CLEANUP_FAILED",
+      },
     },
   ];
 
@@ -335,17 +352,12 @@ describe("each heartbeat cron route pings its own monitor", () => {
 });
 
 describe("every scheduled cron reports to a heartbeat", () => {
-  // media-cleanup is the one exception: tests/contracts/plat-102-lifecycle-cron.test.ts pins that its
-  // route never mentions a heartbeat. Lifting that needs an approved contract change.
-  const PINNED_WITHOUT_HEARTBEAT = new Set(["/api/cron/media-cleanup"]);
-
   it("wires each vercel.json cron route to its own heartbeat env var", () => {
     const { crons } = JSON.parse(readFileSync(resolve(process.cwd(), "vercel.json"), "utf8")) as {
       crons: Array<{ path: string }>;
     };
     const envVars = new Set<string>();
     for (const { path } of crons) {
-      if (PINNED_WITHOUT_HEARTBEAT.has(path)) continue;
       const source = readFileSync(resolve(process.cwd(), `app${path}/route.ts`), "utf8");
       if (path === "/api/cron/lifecycle") {
         expect(source, path).toContain("signalLifecycleHeartbeat(");
@@ -363,6 +375,7 @@ describe("every scheduled cron reports to a heartbeat", () => {
         "TELEMETRY_ROLLUP_CRON_HEARTBEAT_URL",
         "TELEMETRY_RETENTION_CRON_HEARTBEAT_URL",
         "REGISTRATION_EXPIRY_CRON_HEARTBEAT_URL",
+        "MEDIA_CLEANUP_CRON_HEARTBEAT_URL",
       ]),
     );
   });

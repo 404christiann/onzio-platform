@@ -42,8 +42,10 @@ describe("PLAT-102 lifecycle cron", () => {
       resolve(process.cwd(), "app/api/cron/media-cleanup/route.ts"),
       "utf8",
     );
-    expect(mediaRoute).not.toContain("Heartbeat");
-    expect(mediaRoute).not.toContain("heartbeat");
+    // media-cleanup has its own monitor; it must never ping the lifecycle one.
+    expect(mediaRoute).not.toContain("signalLifecycleHeartbeat");
+    expect(mediaRoute).not.toContain("LIFECYCLE_CRON_HEARTBEAT_URL");
+    expect(mediaRoute).toContain('envVar: "MEDIA_CLEANUP_CRON_HEARTBEAT_URL"');
   });
 
   it("fails closed without the Vercel cron bearer", async () => {
