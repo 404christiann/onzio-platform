@@ -1,7 +1,6 @@
 import { Suspense } from "react";
 import { notFound } from "next/navigation";
-import { SpeedInsights } from "@vercel/speed-insights/next";
-import { stripSpeedInsightsUrl } from "@/lib/club-speed-insights";
+import { ClubSpeedInsights } from "@/components/sites/ClubSpeedInsights";
 import CinematicShell from "@/components/cinematic/CinematicShell";
 import CinematicDisplayFont from "@/components/cinematic/CinematicDisplayFont";
 import { withoutHiddenHomepageSections } from "@/lib/cinematic-homepage-content";
@@ -96,7 +95,7 @@ function withSpeedInsights(content: React.ReactNode) {
   return (
     <>
       {content}
-      <SpeedInsights beforeSend={stripSpeedInsightsUrl} />
+      <ClubSpeedInsights />
     </>
   );
 }
