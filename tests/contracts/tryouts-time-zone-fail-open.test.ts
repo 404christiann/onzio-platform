@@ -18,7 +18,7 @@ vi.mock("next/navigation", () => ({
   redirect: (url: string) => { throw new Error(`redirect:${url}`); },
 }));
 vi.mock("next/cache", () => ({ unstable_cache: (load: unknown) => load, unstable_noStore: () => {}, revalidateTag: () => undefined }));
-vi.mock("@/lib/club-context", () => ({ getClubContextBySlug: mocks.club }));
+vi.mock("@/lib/club-context", () => ({ getClubContext: mocks.club }));
 vi.mock("@/lib/public-club-time-zone", () => ({ readPublicClubTimeZone: mocks.zone }));
 vi.mock("@/lib/public-cinematic-reads", () => ({ readCinematicHomepageContent: mocks.homepage }));
 vi.mock("@/lib/supabase-server", () => ({ createClient: async () => ({ schema: () => mocks.onzio }), createPublicClient: () => ({ schema: () => mocks.onzio }) }));

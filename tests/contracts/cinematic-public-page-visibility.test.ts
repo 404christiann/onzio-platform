@@ -29,7 +29,7 @@ vi.mock("@/components/cinematic/CinematicContent", () => ({ useCinematicContent:
 vi.mock("@/components/ResilientNativeImage", () => ({ default: (props: Record<string, unknown>) => createElement("img", props) }));
 vi.mock("@/lib/queries", () => ({ fetchSchedule: vi.fn(), fetchSiteSocialLinks: () => Promise.resolve([]) }));
 vi.mock("@/lib/cinematic-identity", () => ({ fetchClubIdentity: vi.fn() }));
-vi.mock("@/lib/club-context", () => ({ getClubContextBySlug: mocks.club }));
+vi.mock("@/lib/club-context", () => ({ getClubContext: mocks.club }));
 vi.mock("@/lib/public-page-visibility-query", () => ({ fetchPublicPageVisibility: mocks.visibility }));
 vi.mock("@/lib/supabase-server", () => ({ createClient: async () => ({ schema: mocks.schema }), createPublicClient: () => ({ schema: mocks.schema }) }));
 vi.mock("@/lib/cinematic-robinson-query", () => ({ fetchRobinsonContent: mocks.robinson }));

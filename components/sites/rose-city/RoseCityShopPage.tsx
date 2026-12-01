@@ -1,12 +1,12 @@
 import CinematicShopPage from "@/components/cinematic/CinematicShopPage";
 import { withoutHiddenJerseys } from "@/lib/cinematic-shop-public";
-import type { getClubContextBySlug } from "@/lib/club-context";
+import type { getClubContext } from "@/lib/club-context";
 import { fetchCinematicShopContent, fetchCinematicShopPurchase } from "@/lib/cinematic-shop-query";
 import { fetchShopCarouselPhotos, fetchShopKitVariants, fetchSiteSponsorLogos } from "@/lib/queries";
 import { cachedPublicClubRead } from "@/lib/public-club-cache";
 import { createPublicClient } from "@/lib/supabase-server";
 
-type Club = Awaited<ReturnType<typeof getClubContextBySlug>>;
+type Club = Awaited<ReturnType<typeof getClubContext>>;
 
 /** Rose City's Shop, fetched on the server so the first paint is the real page, not a loading line. */
 export default async function RoseCityShopPage({ club }: { club: Club }) {

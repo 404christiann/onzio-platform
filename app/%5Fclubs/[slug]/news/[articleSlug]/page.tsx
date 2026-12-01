@@ -1,5 +1,5 @@
 import { notFound } from "next/navigation";
-import { getClubContextBySlug } from "@/lib/club-context";
+import { getClubContext } from "@/lib/club-context";
 import { createPublicClient } from "@/lib/supabase-server";
 import { cachedPublicClubRead } from "@/lib/public-club-cache";
 import { failOpen } from "@/lib/fail-open";
@@ -21,7 +21,7 @@ export default async function NewsArticlePage({ params }: { params: Promise<{ sl
   const { slug, articleSlug } = await params;
   // Shape first, before any database lookup ("injury-report" is reserved and handled below).
   if (articleSlug !== "injury-report" && !isNewsSlug(articleSlug)) notFound();
-  const club = await getClubContextBySlug(slug);
+  const club = await getClubContext({ slug });
   if (club.presentationTemplateKey !== "cinematic@2") notFound();
   const db = createPublicClient().schema("onzio");
   // "injury-report" is reserved from News addresses for Sam's Injury Report page (RC2027-INJURY-REPORT).

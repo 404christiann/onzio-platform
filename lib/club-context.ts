@@ -96,6 +96,7 @@ const resolveDatabaseContext = cache(
         "club_id, hostname, clubs!inner(id, slug, name, lifecycle, public_access, kind, stripe_price_id, tier, primary_color, secondary_color, store_enabled)",
       )
       .eq("hostname", hostname)
+      .eq("environment", process.env.ONZIO_ENVIRONMENT!)
       .eq("active", true)
       .not("verified_at", "is", null)
       .maybeSingle();
@@ -296,45 +297,46 @@ const resolveClubContextBySlug = cache(
   },
 );
 
-export async function getClubContextBySlug(
-  slug: string,
-  userId?: string | null,
+// One lookup for both entry points. Exactly one of hostname or slug must be present; passing both
+// or neither is a caller bug, not a missing tenant, so it throws a plain Error (never a cached 404).
+export async function getClubContext(
+  input:
+    | { hostname: string; userId?: string | null }
+    | { slug: string; userId?: string | null },
 ): Promise<ClubContext> {
-  return resolveClubContextBySlug(slug, userId ?? null);
-}
+  const { hostname: rawHostname, slug, userId: rawUserId } = input as {
+    hostname?: string;
+    slug?: string;
+    userId?: string | null;
+  };
+  if ((rawHostname === undefined) === (slug === undefined)) {
+    throw new Error("getClubContext requires exactly one of hostname or slug");
+  }
+  const userId = rawUserId ?? null;
+  if (slug !== undefined) return resolveClubContextBySlug(slug, userId);
 
-export async function getClubContext(input: {
-  hostname: string;
-  userId?: string | null;
-}): Promise<ClubContext> {
-  const hostname = normalizeHostname(input.hostname);
+  const hostname = normalizeHostname(rawHostname!);
 
   if (process.env.NODE_ENV === "test") {
     const club = TEST_CONTEXTS[hostname as keyof typeof TEST_CONTEXTS];
     if (!club) failContract("UNKNOWN_TENANT");
     return {
       ...club,
-      role: input.userId ? TEST_ROLES[club.id]?.[input.userId] ?? null : null,
+      role: userId ? TEST_ROLES[club.id]?.[userId] ?? null : null,
       presentationTemplateKey: null,
     };
   }
 
   if (hostname.endsWith(".localhost")) {
-    return getClubContextBySlug(
-      hostname.slice(0, -".localhost".length),
-      input.userId,
-    );
+    return resolveClubContextBySlug(hostname.slice(0, -".localhost".length), userId);
   }
   if (
     hostname === "localhost" &&
     process.env.NODE_ENV === "development" &&
     process.env.ONZIO_LOCAL_TENANT_SLUG
   ) {
-    return getClubContextBySlug(
-      process.env.ONZIO_LOCAL_TENANT_SLUG,
-      input.userId,
-    );
+    return resolveClubContextBySlug(process.env.ONZIO_LOCAL_TENANT_SLUG, userId);
   }
 
-  return resolveDatabaseContext(hostname, input.userId ?? null);
+  return resolveDatabaseContext(hostname, userId);
 }

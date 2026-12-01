@@ -12,7 +12,7 @@ const state = vi.hoisted(() => ({
 vi.mock("next/headers", () => ({
   headers: async () => new Headers(state.headers),
 }));
-vi.mock("@/lib/club-context", () => ({ getClubContextBySlug: async () => state.club }));
+vi.mock("@/lib/club-context", () => ({ getClubContext: async () => state.club }));
 
 import robots from "@/app/robots";
 import sitemap from "@/app/sitemap";

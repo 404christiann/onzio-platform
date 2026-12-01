@@ -14,14 +14,14 @@ vi.mock("@/components/ClubBrandingProvider", () => ({ useClubBranding: () => ({ 
 vi.mock("@/components/cinematic/CinematicContent", () => ({ useCinematicContent: () => ({ content: revamp, loading: false }) }));
 const mocks = vi.hoisted(() => ({
   fetchHomepageContent: vi.fn(), fetchSchedule: vi.fn(), fetchShopKitContent: vi.fn(), fetchSiteSponsorLogos: vi.fn(), fetchClubIdentity: vi.fn(),
-  fetchHomepageHeroContent: vi.fn(), getClubContextBySlug: vi.fn(), createClient: vi.fn(),
+  fetchHomepageHeroContent: vi.fn(), getClubContext: vi.fn(), createClient: vi.fn(),
 }));
 vi.mock("@/lib/queries", () => ({
   fetchHomepageContent: mocks.fetchHomepageContent, fetchSchedule: mocks.fetchSchedule, fetchShopKitContent: mocks.fetchShopKitContent,
   fetchSiteSponsorLogos: mocks.fetchSiteSponsorLogos, fetchHomepageHeroContent: mocks.fetchHomepageHeroContent,
 }));
 vi.mock("@/lib/cinematic-identity", () => ({ fetchClubIdentity: mocks.fetchClubIdentity }));
-vi.mock("@/lib/club-context", () => ({ getClubContextBySlug: mocks.getClubContextBySlug }));
+vi.mock("@/lib/club-context", () => ({ getClubContext: mocks.getClubContext }));
 vi.mock("@/lib/public-club-time-zone", () => ({ readPublicClubTimeZone: async () => "America/Los_Angeles" }));
 vi.mock("@/lib/supabase-server", () => ({ createPublicClient: mocks.createClient }));
 // The server renderer never runs effects, so the no-refetch check captures them and runs them by hand after the
@@ -54,7 +54,7 @@ const serverClient = { schema: () => serverClient, marker: "request-client" };
 
 beforeEach(() => {
   vi.clearAllMocks();
-  mocks.getClubContextBySlug.mockResolvedValue(club);
+  mocks.getClubContext.mockResolvedValue(club);
   mocks.createClient.mockReturnValue({ schema: () => serverClient });
   mocks.fetchHomepageHeroContent.mockResolvedValue(null);
   mocks.fetchHomepageContent.mockResolvedValue({ hero: null, slideshowPhotos: [], slideshowSettings: null, behindTheRose: null });
@@ -77,7 +77,7 @@ describe("cinematic@2 home first paint", () => {
     expect(home.props.initialData.clubLabel).toBe("RCFC");
   });
   it("other clubs keep the shared HomePageClient and fetch nothing extra", async () => {
-    mocks.getClubContextBySlug.mockResolvedValue({ ...club, slug: "other", presentationTemplateKey: "editorial@1" });
+    mocks.getClubContext.mockResolvedValue({ ...club, slug: "other", presentationTemplateKey: "editorial@1" });
     const page = await TenantHomePage({ params: Promise.resolve({ slug: "other" }) });
     expect(page.type).toBe(homePageClient);
     expect(mocks.fetchSchedule).not.toHaveBeenCalled();

@@ -1,6 +1,6 @@
-import type { getClubContextBySlug } from "@/lib/club-context";
+import type { getClubContext } from "@/lib/club-context";
 
-export type SiteClub = Awaited<ReturnType<typeof getClubContextBySlug>>;
+export type SiteClub = Awaited<ReturnType<typeof getClubContext>>;
 
 /**
  * Server-rendered public pages a club's site package supplies in place of the shared client pages. A tenant route

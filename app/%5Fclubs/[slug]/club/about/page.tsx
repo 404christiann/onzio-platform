@@ -2,7 +2,7 @@ import AcademyAboutPage from "@/components/sites/diverse-city/AcademyAboutPage";
 import CinematicAbout from "@/components/cinematic/CinematicAbout";
 import ClubhouseAboutPage from "@/components/ClubhouseAboutPage";
 import { EMPTY_ABOUT_PAGE_CONTENT } from "@/lib/about-content";
-import { getClubContextBySlug } from "@/lib/club-context";
+import { getClubContext } from "@/lib/club-context";
 import { fetchAboutClubContent, fetchSiteSponsorLogos } from "@/lib/queries";
 import { cachedPublicClubRead } from "@/lib/public-club-cache";
 import { createPublicClient } from "@/lib/supabase-server";
@@ -12,7 +12,7 @@ export default async function TenantAboutPage({
 }: {
   params: Promise<{ slug: string }>;
 }) {
-  const club = await getClubContextBySlug((await params).slug);
+  const club = await getClubContext({ slug: (await params).slug });
   const onzio = createPublicClient().schema("onzio");
   const content = await cachedPublicClubRead(club.id, ["about-club-content"], () => fetchAboutClubContent(club.id, onzio)).catch((error) => {
     console.error("TenantAboutPage:", error);

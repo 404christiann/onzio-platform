@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, expect, it, vi } from "vitest";
 import { EMPTY_ABOUT_PAGE_CONTENT } from "@/lib/about-content";
 const mocks = vi.hoisted(() => ({ club: vi.fn(), content: vi.fn(), sponsors: vi.fn(), schema: vi.fn(), trusted: {} }));
-vi.mock("@/lib/club-context", () => ({ getClubContextBySlug: mocks.club }));
+vi.mock("@/lib/club-context", () => ({ getClubContext: mocks.club }));
 vi.mock("@/lib/queries", () => ({ fetchAboutClubContent: mocks.content, fetchSiteSponsorLogos: mocks.sponsors }));
 vi.mock("@/lib/supabase-server", () => ({ createClient: async () => ({ schema: mocks.schema }), createPublicClient: () => ({ schema: mocks.schema }) }));
 vi.mock("@/components/cinematic/CinematicAbout", () => ({ default: ({ content }: { content: { hero_title: string } }) => createElement("div", { "data-renderer": "cinematic2" }, content.hero_title) }));

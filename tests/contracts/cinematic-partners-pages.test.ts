@@ -5,7 +5,7 @@ import { starterCinematicPartnersContent, type CinematicPartnersContent } from "
 import CinematicPartners from "@/components/cinematic/CinematicPartners";
 
 const mocks = vi.hoisted(() => ({ club: vi.fn(), schema: vi.fn(), partners: vi.fn(), sponsors: vi.fn(), trusted: {} }));
-vi.mock("@/lib/club-context", () => ({ getClubContextBySlug: mocks.club }));
+vi.mock("@/lib/club-context", () => ({ getClubContext: mocks.club }));
 vi.mock("@/lib/supabase-server", () => ({ createClient: async () => ({ schema: mocks.schema }), createPublicClient: () => ({ schema: mocks.schema }) }));
 vi.mock("@/lib/cinematic-partners-query", () => ({ fetchCinematicPartners: mocks.partners }));
 vi.mock("@/lib/queries", () => ({ fetchSiteSponsorLogos: mocks.sponsors }));

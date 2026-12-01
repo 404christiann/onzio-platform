@@ -14,7 +14,7 @@ import { ClubBrandingProvider } from "@/components/ClubBrandingProvider";
 import { ClubTimeZoneProvider } from "@/components/ClubTimeZoneProvider";
 import TemplateFontScope from "@/components/TemplateFontScope";
 import { ContractError } from "@/lib/contract-error";
-import { getClubContextBySlug } from "@/lib/club-context";
+import { getClubContext } from "@/lib/club-context";
 import { loadAcademyShellBranding } from "@/lib/academy-shell-branding";
 import { readPublicClubTimeZone } from "@/lib/public-club-time-zone";
 import { DEFAULT_CLUB_TIME_ZONE } from "@/lib/club-time";
@@ -38,7 +38,7 @@ export async function generateStaticParams() {
 }
 
 export async function generateViewport({ params }: { params: Promise<{ slug: string }> }): Promise<Viewport> {
-  const club = await getClubContextBySlug((await params).slug);
+  const club = await getClubContext({ slug: (await params).slug });
   // Safe-area CSS needs cover in the actual app as well as the phone-review bundle.
   return club.presentationTemplateKey === "cinematic@2" ? { viewportFit: "cover", themeColor: "#ffffff" } : {};
 }
@@ -48,7 +48,7 @@ export async function generateMetadata({
 }: {
   params: Promise<{ slug: string }>;
 }): Promise<Metadata> {
-  const club = await getClubContextBySlug((await params).slug);
+  const club = await getClubContext({ slug: (await params).slug });
   const description = `Official website for ${club.name}.`;
   // Absolute URLs come from the club's canonical primary domain, not the request
   // Host, so metadata never reads request headers (a preview host therefore shows
@@ -98,7 +98,7 @@ export default async function TenantLayout({
   const { slug } = await params;
   let club;
   try {
-    club = await getClubContextBySlug(slug);
+    club = await getClubContext({ slug });
   } catch (error) {
     // Only a confirmed miss is a 404. A query failure rethrows so Next keeps the last good page
     // instead of caching a 404 that no club tag can clear.

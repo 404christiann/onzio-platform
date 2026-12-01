@@ -1,5 +1,5 @@
 import CinematicSchedulePage from "@/components/cinematic/CinematicSchedulePage";
-import type { getClubContextBySlug } from "@/lib/club-context";
+import type { getClubContext } from "@/lib/club-context";
 import { failOpen } from "@/lib/fail-open";
 import { DEFAULT_CLUB_TIME_ZONE } from "@/lib/club-time";
 import { readPublicClubTimeZone } from "@/lib/public-club-time-zone";
@@ -7,7 +7,7 @@ import { fetchActiveSeason, fetchSchedule } from "@/lib/queries";
 import { cachedPublicClubRead } from "@/lib/public-club-cache";
 import { createPublicClient } from "@/lib/supabase-server";
 
-type Club = Awaited<ReturnType<typeof getClubContextBySlug>>;
+type Club = Awaited<ReturnType<typeof getClubContext>>;
 
 /**
  * Rose City's Schedule, fetched on the server so the first paint is the real fixture list. The server clock travels

@@ -4,7 +4,7 @@ import CinematicDestination from "@/components/cinematic/CinematicDestination";
 import { readCinematicHomepageContent } from "@/lib/public-cinematic-reads";
 import { cachedPublicClubRead } from "@/lib/public-club-cache";
 import AcademyTryoutsPage from "@/components/sites/diverse-city/AcademyTryoutsPage";
-import { getClubContextBySlug } from "@/lib/club-context";
+import { getClubContext } from "@/lib/club-context";
 import { clubToday, DEFAULT_CLUB_TIME_ZONE } from "@/lib/club-time";
 import { failOpen } from "@/lib/fail-open";
 import { readPublicClubTimeZone } from "@/lib/public-club-time-zone";
@@ -21,7 +21,7 @@ export default async function TenantTryoutsPage({
 }: {
   params: Promise<{ slug: string }>;
 }) {
-  const club = await getClubContextBySlug((await params).slug);
+  const club = await getClubContext({ slug: (await params).slug });
   if (club.presentationTemplateKey === "cinematic@2") {
     const content = await readCinematicHomepageContent(club.id);
     const destination = content.navigation.destinations.tryouts;

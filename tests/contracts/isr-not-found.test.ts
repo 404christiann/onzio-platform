@@ -11,9 +11,9 @@ const CLUBS = "app/%5Fclubs/[slug]";
 
 describe("dynamic-segment pages validate shape first and use plain notFound()", () => {
   const pages: Array<[string, string, string]> = [
-    ["news/[articleSlug]/page.tsx", "isNewsSlug(articleSlug)", "getClubContextBySlug("],
-    ["programs/[programSlug]/page.tsx", "PROGRAM_SLUG.test(programSlug)", "getClubContextBySlug("],
-    ["schedule/[fixtureId]/page.tsx", "isUuid(fixtureId)", "getClubContextBySlug("],
+    ["news/[articleSlug]/page.tsx", "isNewsSlug(articleSlug)", "getClubContext({ slug"],
+    ["programs/[programSlug]/page.tsx", "PROGRAM_SLUG.test(programSlug)", "getClubContext({ slug"],
+    ["schedule/[fixtureId]/page.tsx", "isUuid(fixtureId)", "getClubContext({ slug"],
     ["roster/[playerId]/page.tsx", "isUuid(playerId)", "<PublicPlayerPage"],
   ];
 

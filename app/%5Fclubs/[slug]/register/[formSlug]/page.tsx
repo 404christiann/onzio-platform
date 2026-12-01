@@ -5,7 +5,7 @@ import AcademyRegistrationPage from "@/components/sites/diverse-city/AcademyRegi
 import RegistrationCtaButton from "@/components/registration/RegistrationCtaButton";
 import { ContractError } from "@/lib/contract-error";
 import { toPublicRegistrationForm } from "@/lib/registration-public";
-import { getClubContextBySlug } from "@/lib/club-context";
+import { getClubContext } from "@/lib/club-context";
 import { loadOpenRegistrationForm } from "@/lib/registration-service";
 
 export const dynamic = "force-dynamic";
@@ -21,7 +21,7 @@ export default async function RegistrationPage({
   const query = await searchParams;
   let registrationSite: "academy" | "platform" = "platform";
   try {
-    const club = await getClubContextBySlug(slug);
+    const club = await getClubContext({ slug });
     registrationSite = codeSiteFor(club) === "diverse-city" ? "academy" : "platform";
     if (club.lifecycle !== "active" || !isPublicSiteOpen(club.publicAccess)) notFound();
     const form = toPublicRegistrationForm(await loadOpenRegistrationForm(club.id, formSlug));

@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
 import PublicMatchAreaPage from "@/app/(public)/schedule/[fixtureId]/page";
-import { getClubContextBySlug } from "@/lib/club-context";
+import { getClubContext } from "@/lib/club-context";
 import { siteMatchPageFor } from "@/lib/site-public-pages/match";
 import { isUuid } from "@/lib/storage-path";
 
@@ -17,7 +17,7 @@ export default async function TenantMatchAreaPage({ params }: { params: Promise<
   const { slug, fixtureId } = await params;
   // Shape first, before any database lookup.
   if (!isUuid(fixtureId)) notFound();
-  const club = await getClubContextBySlug(slug);
+  const club = await getClubContext({ slug });
   const SitePage = siteMatchPageFor(club);
   return SitePage ? <SitePage club={club} fixtureId={fixtureId} /> : <PublicMatchAreaPage params={params} />;
 }

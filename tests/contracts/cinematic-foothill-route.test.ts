@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({ club: vi.fn(), schema: vi.fn(), transit: vi.fn(), tickets: vi.fn(), trusted: {} }));
-vi.mock("@/lib/club-context", () => ({ getClubContextBySlug: mocks.club }));
+vi.mock("@/lib/club-context", () => ({ getClubContext: mocks.club }));
 vi.mock("@/lib/supabase-server", () => ({ createClient: async () => ({ schema: mocks.schema }), createPublicClient: () => ({ schema: mocks.schema }) }));
 vi.mock("@/lib/stadium-query", () => ({ fetchStadiumContent: mocks.transit }));
 vi.mock("@/lib/tickets-query", () => ({ fetchTicketsContent: mocks.tickets }));
@@ -30,7 +30,7 @@ it("renders the tenant's bus route content from the trusted server schema", asyn
   mocks.club.mockResolvedValue({ id: "rose-city-id", presentationTemplateKey: "cinematic@2" });
   const html = renderToStaticMarkup(await FoothillTransitPage({ params: Promise.resolve({ slug: "rose-city" }) }));
   expect(html).toContain("Road to the Match");
-  expect(mocks.club).toHaveBeenCalledWith("rose-city");
+  expect(mocks.club).toHaveBeenCalledWith({ slug: "rose-city" });
   expect(mocks.schema).toHaveBeenCalledWith("onzio");
   expect(mocks.transit).toHaveBeenCalledWith("rose-city-id", mocks.trusted);
   expect(mocks.tickets).toHaveBeenCalledWith("rose-city-id", mocks.trusted);

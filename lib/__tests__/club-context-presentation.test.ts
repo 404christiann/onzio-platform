@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { ContractError } from "../contract-error";
-import { getClubContextBySlug, resolveActivePresentationTemplateKey } from "../club-context";
+import { getClubContext, resolveActivePresentationTemplateKey } from "../club-context";
 
 describe("published presentation assignment", () => {
   it.each(["cinematic", "heritage", "editorial"])(
@@ -56,7 +56,7 @@ it.each([null, { code: "42501" }])(
     createPublicClient.mockReturnValue({ schema: () => ({ from: publicFrom }) });
     // Membership state is never consulted without a userId; the error only documents the scenario.
     createClient.mockRejectedValue(stateError ?? new Error("session client must not be used"));
-    await expect(getClubContextBySlug("test-club")).rejects.toThrowError(new ContractError("UNKNOWN_TENANT"));
+    await expect(getClubContext({ slug: "test-club" })).rejects.toThrowError(new ContractError("UNKNOWN_TENANT"));
     expect(publicFrom).toHaveBeenCalledWith("presentation_documents");
     expect(publicRead).toHaveBeenCalledOnce();
   },

@@ -1,11 +1,11 @@
 import CinematicMatchSummaryPage from "@/components/cinematic/CinematicMatchSummaryPage";
 import { fetchClubIdentity } from "@/lib/cinematic-identity";
-import type { getClubContextBySlug } from "@/lib/club-context";
+import type { getClubContext } from "@/lib/club-context";
 import { fetchFixtureById } from "@/lib/queries";
 import { cachedPublicClubRead } from "@/lib/public-club-cache";
 import { createPublicClient } from "@/lib/supabase-server";
 
-type Club = Awaited<ReturnType<typeof getClubContextBySlug>>;
+type Club = Awaited<ReturnType<typeof getClubContext>>;
 
 /**
  * Rose City's Match Summary, fetched on the server so the first paint is the real match, not a loading line. The match

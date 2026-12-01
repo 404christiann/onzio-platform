@@ -10,7 +10,7 @@ const mocks = vi.hoisted(() => {
 });
 vi.mock("@/lib/queries", () => ({ fetchSiteSponsorLogos: vi.fn(async () => []) }));
 vi.mock("@/components/cinematic/CinematicNewsPartners", () => ({ default: () => createElement("p", null, "Partner strip") }));
-vi.mock("@/lib/club-context", () => ({ getClubContextBySlug: mocks.club }));
+vi.mock("@/lib/club-context", () => ({ getClubContext: mocks.club }));
 vi.mock("@/lib/cinematic-identity", () => ({ fetchClubIdentity: mocks.identity }));
 vi.mock("@/components/cinematic/CinematicDestination", () => ({ default: ({ labelId }: { labelId: string }) => createElement("p", null, `Placeholder ${labelId}`) }));
 vi.mock("next/navigation", () => ({ notFound: () => { throw new Error("not found"); } }));

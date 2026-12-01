@@ -1,10 +1,10 @@
 import CinematicRosterPage from "@/components/cinematic/CinematicRosterPage";
-import type { getClubContextBySlug } from "@/lib/club-context";
+import type { getClubContext } from "@/lib/club-context";
 import { fetchRoster, fetchStaff } from "@/lib/queries";
 import { cachedPublicClubRead } from "@/lib/public-club-cache";
 import { createPublicClient } from "@/lib/supabase-server";
 
-type Club = Awaited<ReturnType<typeof getClubContextBySlug>>;
+type Club = Awaited<ReturnType<typeof getClubContext>>;
 
 /** Rose City's Roster, fetched on the server so the first paint is the real squad, not a loading line. */
 export default async function RoseCityRosterPage({ club }: { club: Club }) {
