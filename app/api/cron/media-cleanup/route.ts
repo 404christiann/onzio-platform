@@ -4,8 +4,9 @@ import { cleanupAbandonedStagingMedia } from "@/lib/media-cleanup";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-// The cleanup stops scanning after 40 s (STAGING_TIME_BUDGET_MS); this leaves
-// room for the last delete batch.
+// The cleanup stops scanning after 40 s (STAGING_TIME_BUDGET_MS). The remaining
+// 20 s covers the last delete batch plus the heartbeat ping (up to 5 s) that
+// every 200/500 path awaits before responding.
 export const maxDuration = 60;
 
 function unauthorized() {

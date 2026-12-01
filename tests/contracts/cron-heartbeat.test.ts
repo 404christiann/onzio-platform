@@ -157,6 +157,82 @@ describe("media orphan sweep cron heartbeat", () => {
   });
 });
 
+describe("media cleanup cron heartbeat failure modes", () => {
+  const MEDIA_ENV = "MEDIA_CLEANUP_CRON_HEARTBEAT_URL";
+  const cleanup = vi.mocked(cleanupAbandonedStagingMedia);
+  const clean = { inspected: 0, removed: 0, failed: 0, hasMore: false };
+  const incomplete = { inspected: 1, removed: 0, failed: 1, hasMore: false };
+  const run = () => mediaCleanupGET(request("media-cleanup"));
+  const expectClean = async (response: Response) => {
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ data: clean, error: null });
+  };
+  const heartbeatLogs = () => errorLines().filter((line) => line.includes("cron.media_cleanup_heartbeat_failed"));
+
+  beforeEach(() => {
+    vi.stubEnv(MEDIA_ENV, BASE);
+    cleanup.mockResolvedValue(clean as never);
+  });
+
+  it("keeps a clean run at 200 with the success body and no fetch when the URL is unset", async () => {
+    vi.stubEnv(MEDIA_ENV, "");
+    await expectClean(await run());
+    delete process.env[MEDIA_ENV];
+    await expectClean(await run());
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(cleanup).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    ["a non-https host", "http://hc-ping.example.test/x"],
+    ["an unparseable string", "not a url"],
+  ])("keeps a clean run at 200 with the success body when the URL is %s", async (_label, url) => {
+    vi.stubEnv(MEDIA_ENV, url);
+    await expectClean(await run());
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(heartbeatLogs()).toHaveLength(1);
+  });
+
+  it.each([
+    ["times out", () => fetchMock.mockRejectedValueOnce(new DOMException("timed out", "TimeoutError"))],
+    ["hits a network error", () => fetchMock.mockRejectedValueOnce(new Error("network down"))],
+    ["answers 503", () => fetchMock.mockResolvedValueOnce(new Response("down", { status: 503 }))],
+  ])("keeps a clean run at 200 with the success body when the success ping %s", async (_label, failPing) => {
+    failPing();
+    await expectClean(await run());
+    expect(pinged()).toEqual([BASE]);
+    expect(heartbeatLogs()).toHaveLength(1);
+  });
+
+  const failedPings = [
+    ["is rejected", () => fetchMock.mockRejectedValueOnce(new Error("network down"))],
+    ["answers 503", () => fetchMock.mockResolvedValueOnce(new Response("down", { status: 503 }))],
+  ] as const;
+
+  it.each(failedPings)("keeps a thrown run at 500 with MEDIA_STAGING_CLEANUP_FAILED when the /fail ping %s", async (_label, failPing) => {
+    cleanup.mockRejectedValueOnce(new Error("private db detail"));
+    failPing();
+    const response = await run();
+    expect(response.status).toBe(500);
+    expect(await response.json()).toEqual({ error: { code: "MEDIA_STAGING_CLEANUP_FAILED" } });
+    expect(pinged()).toEqual([`${BASE}/fail`]);
+    expect(heartbeatLogs()).toHaveLength(1);
+  });
+
+  it.each(failedPings)("keeps an incomplete run at 500 with MEDIA_STAGING_CLEANUP_INCOMPLETE when the /fail ping %s", async (_label, failPing) => {
+    cleanup.mockResolvedValueOnce(incomplete as never);
+    failPing();
+    const response = await run();
+    expect(response.status).toBe(500);
+    expect(await response.json()).toEqual({
+      data: incomplete,
+      error: { code: "MEDIA_STAGING_CLEANUP_INCOMPLETE" },
+    });
+    expect(pinged()).toEqual([`${BASE}/fail`]);
+    expect(heartbeatLogs()).toHaveLength(1);
+  });
+});
+
 describe("telemetry retention cron heartbeat", () => {
   it("pings success, not /fail, when a backlog remains (still a 200)", async () => {
     vi.stubEnv("TELEMETRY_RETENTION_CRON_HEARTBEAT_URL", BASE);
