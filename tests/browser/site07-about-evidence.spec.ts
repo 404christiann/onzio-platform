@@ -55,6 +55,7 @@ test("capture and compare Academy About at desktop and phone sizes", async ({ br
         return route.continue();
       });
       await context.route("**/_vercel/insights/script.js", route => route.fulfill({ status: 200, contentType: "application/javascript", body: "" }));
+      await context.route("**/_vercel/speed-insights/script.js", route => route.fulfill({ status: 200, contentType: "application/javascript", body: "" }));
 
       for (const routePath of routes) {
         const page = await context.newPage();

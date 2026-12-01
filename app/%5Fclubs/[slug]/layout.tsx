@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import { notFound } from "next/navigation";
+import { ClubSpeedInsights } from "@/components/sites/ClubSpeedInsights";
 import CinematicShell from "@/components/cinematic/CinematicShell";
 import CinematicDisplayFont from "@/components/cinematic/CinematicDisplayFont";
 import { withoutHiddenHomepageSections } from "@/lib/cinematic-homepage-content";
@@ -88,6 +89,17 @@ async function AcademyBranding({ club, children }: { club: ClubContext; children
   return <ClubBrandingProvider initialBranding={branding}>{children}</ClubBrandingProvider>;
 }
 
+// Field web vitals (LCP, CLS, INP, TTFB) for every public club site, independent of the paid telemetry add-on.
+// A sibling of the tree, never a boundary around the page.
+function withSpeedInsights(content: React.ReactNode) {
+  return (
+    <>
+      {content}
+      <ClubSpeedInsights />
+    </>
+  );
+}
+
 export default async function TenantLayout({
   children,
   params,
@@ -133,7 +145,7 @@ export default async function TenantLayout({
       console.error("club layout: homepage content read failed", error);
     }
     const pageVisibility = await pageVisibilityRead;
-    return <ClubContextProvider club={club}><PublicPageVisibilityProvider visibility={pageVisibility}>{withTelemetry(<><CinematicDisplayFont /><ClubRouteChangeIndicator /><ClubTimeZoneProvider timeZone={timeZone}><ClubBrandingProvider><CinematicShell initialContent={initialContent}>{children}</CinematicShell></ClubBrandingProvider></ClubTimeZoneProvider></>)}</PublicPageVisibilityProvider></ClubContextProvider>;
+    return <ClubContextProvider club={club}>{withSpeedInsights(<PublicPageVisibilityProvider visibility={pageVisibility}>{withTelemetry(<><CinematicDisplayFont /><ClubRouteChangeIndicator /><ClubTimeZoneProvider timeZone={timeZone}><ClubBrandingProvider><CinematicShell initialContent={initialContent}>{children}</CinematicShell></ClubBrandingProvider></ClubTimeZoneProvider></>)}</PublicPageVisibilityProvider>)}</ClubContextProvider>;
   }
 
   // The header remains usable while branding is pending (Header Stays), and programs load independently inside Nav.
@@ -155,7 +167,7 @@ export default async function TenantLayout({
     );
     return (
       <ClubContextProvider club={club}>
-        {withTelemetry(
+        {withSpeedInsights(withTelemetry(
           <ClubTimeZoneProvider timeZone={timeZone}>
             <ClubBrandingProvider>
               {/* Client-navigation loader: a fixed overlay beside the shell, never a boundary around the page. */}
@@ -163,14 +175,14 @@ export default async function TenantLayout({
               <AcademyShell header={header} footer={footer}>{children}</AcademyShell>
             </ClubBrandingProvider>
           </ClubTimeZoneProvider>,
-        )}
+        ))}
       </ClubContextProvider>
     );
   }
 
   return (
     <ClubContextProvider club={club}>
-      {withTelemetry(
+      {withSpeedInsights(withTelemetry(
         <ClubTimeZoneProvider timeZone={timeZone}>
           <ClubBrandingProvider>
             <TemplateFontScope templateKey={club.presentationTemplateKey}>
@@ -181,7 +193,7 @@ export default async function TenantLayout({
             </TemplateFontScope>
           </ClubBrandingProvider>
         </ClubTimeZoneProvider>,
-      )}
+      ))}
     </ClubContextProvider>
   );
 }

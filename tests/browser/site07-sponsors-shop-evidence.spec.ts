@@ -69,13 +69,15 @@ test("capture and compare Academy Sponsors and Shop pages at desktop and phone s
         }
         return route.continue();
       });
-      await context.route("**/_vercel/insights/script.js", route => {
-        const url = new URL(route.request().url());
-        const loopback = url.hostname.endsWith(".localhost") || ["127.0.0.1", "localhost", "[::1]"].includes(url.hostname);
-        return loopback
-          ? route.fulfill({ status: 200, contentType: "application/javascript", body: "" })
-          : route.fallback();
-      });
+      for (const script of ["**/_vercel/insights/script.js", "**/_vercel/speed-insights/script.js"]) {
+        await context.route(script, route => {
+          const url = new URL(route.request().url());
+          const loopback = url.hostname.endsWith(".localhost") || ["127.0.0.1", "localhost", "[::1]"].includes(url.hostname);
+          return loopback
+            ? route.fulfill({ status: 200, contentType: "application/javascript", body: "" })
+            : route.fallback();
+        });
+      }
 
       for (const routePath of routes) {
         const page = await context.newPage();
