@@ -9,7 +9,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   club: vi.fn(), byHost: vi.fn(), host: vi.fn(), schema: vi.fn(), trusted: { tag: "trusted" }, fixture: vi.fn(), identity: vi.fn(),
 }));
-vi.mock("@/lib/club-context", () => ({ getClubContextBySlug: mocks.club, getClubContext: mocks.byHost }));
+vi.mock("@/lib/club-context", () => ({
+  getClubContext: (input: { slug?: string; hostname?: string }) => ("slug" in input ? mocks.club(input) : mocks.byHost(input)),
+}));
 vi.mock("next/headers", () => ({ headers: mocks.host }));
 vi.mock("@/lib/supabase-server", () => ({ createClient: async () => ({ schema: mocks.schema }), createPublicClient: () => ({ schema: mocks.schema }) }));
 vi.mock("@/lib/queries", () => ({ fetchFixtureById: mocks.fixture }));
@@ -61,7 +63,7 @@ describe("the tenant match route for Rose City", () => {
 
   it("resolves the club by slug and never by Host", async () => {
     await html();
-    expect(mocks.club).toHaveBeenCalledWith("tenant");
+    expect(mocks.club).toHaveBeenCalledWith({ slug: "tenant" });
     expect(mocks.byHost).not.toHaveBeenCalled();
     expect(mocks.host).not.toHaveBeenCalled();
   });

@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, expect, it, vi } from "vitest";
 import { emptyTicketsContent, hydrateTicketsContent } from "@/lib/tickets-content";
 const mocks = vi.hoisted(() => ({ club: vi.fn(), schema: vi.fn(), content: vi.fn(), trusted: {} }));
-vi.mock("@/lib/club-context", () => ({ getClubContextBySlug: mocks.club }));
+vi.mock("@/lib/club-context", () => ({ getClubContext: mocks.club }));
 vi.mock("@/lib/supabase-server", () => ({ createClient: async () => ({ schema: mocks.schema }), createPublicClient: () => ({ schema: mocks.schema }) }));
 vi.mock("@/lib/tickets-query", () => ({ fetchTicketsContent: mocks.content }));
 vi.mock("next/navigation", () => ({ notFound: () => { throw new Error("not found"); } }));

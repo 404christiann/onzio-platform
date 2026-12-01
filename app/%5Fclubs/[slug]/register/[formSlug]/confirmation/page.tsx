@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
 import { codeSiteFor } from "@/lib/code-site";
 import AcademyRegistrationConfirmationPage from "@/components/sites/diverse-city/AcademyRegistrationConfirmationPage";
-import { getClubContextBySlug } from "@/lib/club-context";
+import { getClubContext } from "@/lib/club-context";
 import { ContractError } from "@/lib/contract-error";
 import RegistrationConfirmation from "@/components/registration/RegistrationConfirmation";
 
@@ -16,7 +16,7 @@ export default async function RegistrationConfirmationPage({
 }) {
   const { token } = await searchParams;
   try {
-    const club = await getClubContextBySlug((await params).slug);
+    const club = await getClubContext({ slug: (await params).slug });
     if (codeSiteFor(club) === "diverse-city") {
       return <AcademyRegistrationConfirmationPage token={typeof token === "string" ? token : null} />;
     }

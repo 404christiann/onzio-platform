@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
 import ShopPage from "@/app/(public)/shop/page";
-import { getClubContextBySlug } from "@/lib/club-context";
+import { getClubContext } from "@/lib/club-context";
 import { siteShopPageFor } from "@/lib/site-public-pages/shop";
 
 /**
@@ -12,7 +12,7 @@ export default async function TenantShopPage({
 }: {
   params: Promise<{ slug: string }>;
 }) {
-  const club = await getClubContextBySlug((await params).slug);
+  const club = await getClubContext({ slug: (await params).slug });
   if (!club.storeEnabled) notFound();
   const SitePage = siteShopPageFor(club);
   return SitePage ? <SitePage club={club} /> : <ShopPage />;

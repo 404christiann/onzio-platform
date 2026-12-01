@@ -22,7 +22,7 @@ vi.mock("next/cache", () => ({
   revalidateTag: () => undefined,
 }));
 vi.mock("@/lib/public-page-visibility-query", () => ({ fetchPublicPageVisibility: async () => ({}) }));
-vi.mock("@/lib/club-context", () => ({ getClubContextBySlug: async () => ({ id: "tenant", presentationTemplateKey: route.template }) }));
+vi.mock("@/lib/club-context", () => ({ getClubContext: async () => ({ id: "tenant", presentationTemplateKey: route.template }) }));
 vi.mock("@/lib/supabase-server", () => ({ createClient: async () => ({ schema: () => ({}) }), createPublicClient: () => ({ schema: () => ({}) }) }));
 vi.mock("@/lib/cinematic-ticket-pages-query", () => ({ fetchTicketPage: route.fetch }));
 vi.mock("@/lib/public-club-time-zone", () => ({ readPublicClubTimeZone: async () => "America/Los_Angeles" }));

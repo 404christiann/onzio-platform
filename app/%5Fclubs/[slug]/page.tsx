@@ -1,5 +1,5 @@
 import HomePageClient from "@/components/HomePageClient";
-import { getClubContextBySlug } from "@/lib/club-context";
+import { getClubContext } from "@/lib/club-context";
 import { siteHomePageFor } from "@/lib/site-public-pages/home";
 import { fetchHomepageHeroContent } from "@/lib/queries";
 import { createPublicClient } from "@/lib/supabase-server";
@@ -17,7 +17,7 @@ export default async function TenantHomePage({
 }: {
   params: Promise<{ slug: string }>;
 }) {
-  const club = await getClubContextBySlug((await params).slug);
+  const club = await getClubContext({ slug: (await params).slug });
   const onzio = createPublicClient().schema("onzio");
   const heroContent = await cachedPublicClubRead(club.id, ["homepage-hero"], () => fetchHomepageHeroContent(club.id, onzio)).catch(
     (error: unknown) => {

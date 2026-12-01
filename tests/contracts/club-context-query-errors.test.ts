@@ -36,7 +36,7 @@ vi.mock("@/lib/supabase-server", () => {
   return { createClient: vi.fn(), createPublicClient: () => ({ schema: () => ({ from }) }) };
 });
 
-const { getClubContextBySlug } = await import("@/lib/club-context");
+const { getClubContext } = await import("@/lib/club-context");
 
 async function failure(promise: Promise<unknown>): Promise<unknown> {
   try {
@@ -84,25 +84,25 @@ beforeEach(() => {
   db.calls = [];
 });
 
-describe("getClubContextBySlug separates a miss from a query failure", () => {
+describe("getClubContext separates a miss from a query failure", () => {
   it("an invalid slug is a confirmed miss", async () => {
-    await expectContractError(getClubContextBySlug("Not A Slug!"), "UNKNOWN_TENANT");
+    await expectContractError(getClubContext({ slug: "Not A Slug!" }), "UNKNOWN_TENANT");
     expect(db.calls).toEqual([]);
   });
 
   it("a successful empty row is UNKNOWN_TENANT", async () => {
     script({ clubs: [ok(null)] });
-    await expectContractError(getClubContextBySlug("no-such-club"), "UNKNOWN_TENANT");
+    await expectContractError(getClubContext({ slug: "no-such-club" }), "UNKNOWN_TENANT");
   });
 
   it("a Supabase error is a plain Error, not a ContractError", async () => {
     script({ clubs: [bad()] });
-    await expectQueryFailure(getClubContextBySlug("some-club"));
+    await expectQueryFailure(getClubContext({ slug: "some-club" }));
   });
 
   it("a fully successful resolution returns the context", async () => {
     script();
-    const club = await getClubContextBySlug("some-club");
+    const club = await getClubContext({ slug: "some-club" });
     expect(club).toMatchObject({ id: CLUB_ID, primaryDomain: "some-club.example.test", presentationTemplateKey: null });
   });
 });
@@ -110,49 +110,49 @@ describe("getClubContextBySlug separates a miss from a query failure", () => {
 describe("loadClubContextBySlug separates a miss from a query failure", () => {
   it("a clubs row error is a query failure", async () => {
     script({ clubs: [ok({ id: CLUB_ID }), bad()] });
-    await expectQueryFailure(getClubContextBySlug("some-club"));
+    await expectQueryFailure(getClubContext({ slug: "some-club" }));
   });
 
   it("a successful empty clubs row is UNKNOWN_TENANT", async () => {
     script({ clubs: [ok({ id: CLUB_ID }), ok(null)] });
-    await expectContractError(getClubContextBySlug("some-club"), "UNKNOWN_TENANT");
+    await expectContractError(getClubContext({ slug: "some-club" }), "UNKNOWN_TENANT");
   });
 
   it("a primary domain error is a query failure", async () => {
     script({ club_domains: [bad()] });
-    await expectQueryFailure(getClubContextBySlug("some-club"));
+    await expectQueryFailure(getClubContext({ slug: "some-club" }));
   });
 
   it("a successful missing primary domain is PRIMARY_DOMAIN_REQUIRED", async () => {
     script({ club_domains: [ok(null)] });
-    await expectContractError(getClubContextBySlug("some-club"), "PRIMARY_DOMAIN_REQUIRED");
+    await expectContractError(getClubContext({ slug: "some-club" }), "PRIMARY_DOMAIN_REQUIRED");
   });
 });
 
 describe("resolvePublishedPresentationTemplateKey separates a miss from a query failure", () => {
   it("a presentation_state error is a query failure", async () => {
     script({ presentation_state: [bad()] });
-    await expectQueryFailure(getClubContextBySlug("some-club"));
+    await expectQueryFailure(getClubContext({ slug: "some-club" }));
   });
 
   it("a presentation_state permission error (42501) is swallowed, not a query failure", async () => {
     script({ presentation_state: [bad("42501")] });
-    await expect(getClubContextBySlug("some-club")).resolves.toMatchObject({ id: CLUB_ID, presentationTemplateKey: null });
+    await expect(getClubContext({ slug: "some-club" })).resolves.toMatchObject({ id: CLUB_ID, presentationTemplateKey: null });
   });
 
   it("a presentation_documents error by published id is a query failure", async () => {
     script({ presentation_state: [ok({ published_document_id: "doc-1" })], presentation_documents: [bad()] });
-    await expectQueryFailure(getClubContextBySlug("some-club"));
+    await expectQueryFailure(getClubContext({ slug: "some-club" }));
   });
 
   it("a missing published document is UNKNOWN_TENANT", async () => {
     script({ presentation_state: [ok({ published_document_id: "doc-1" })], presentation_documents: [ok(null)] });
-    await expectContractError(getClubContextBySlug("some-club"), "UNKNOWN_TENANT");
+    await expectContractError(getClubContext({ slug: "some-club" }), "UNKNOWN_TENANT");
   });
 
   it("a presentation_documents error on the fallback read (no published id) is a query failure", async () => {
     script({ presentation_state: [ok(null)], presentation_documents: [bad()] });
-    await expectQueryFailure(getClubContextBySlug("some-club"));
+    await expectQueryFailure(getClubContext({ slug: "some-club" }));
   });
 });
 
@@ -166,8 +166,8 @@ describe("the club layout 404s only a confirmed miss", () => {
     expect(layout).toMatch(/try \{\s*initialContent = withoutHiddenHomepageSections\(await readCinematicHomepageContent\(club\.id\)\);\s*\} catch/);
     expect(layout).toContain("loadAcademyShellBranding(club.id).catch(() => null)");
     // The club lookup is not wrapped: it is awaited directly inside the UNKNOWN_TENANT-only try/catch.
-    expect(layout).not.toMatch(/failOpen\([^)]*getClubContextBySlug/);
-    expect(layout).toMatch(/club = await getClubContextBySlug\(slug\);/);
+    expect(layout).not.toMatch(/failOpen\([^)]*getClubContext/);
+    expect(layout).toMatch(/club = await getClubContext\(\{ slug \}\);/);
   });
 
   it("does not opt the render out of the Full Route Cache (that 500s on Next 15.5)", () => {

@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { CinematicPolicyContent } from "@/lib/cinematic-policies-content";
 
 const mocks = vi.hoisted(() => ({ club: vi.fn(), schema: vi.fn(), content: vi.fn(), trusted: {} }));
-vi.mock("@/lib/club-context", () => ({ getClubContextBySlug: mocks.club }));
+vi.mock("@/lib/club-context", () => ({ getClubContext: mocks.club }));
 vi.mock("@/lib/supabase-server", () => ({ createClient: async () => ({ schema: mocks.schema }), createPublicClient: () => ({ schema: mocks.schema }) }));
 vi.mock("@/lib/cinematic-policies-query", () => ({ fetchCinematicPolicyContent: mocks.content }));
 vi.mock("@/components/cinematic/CinematicDestination", () => ({ default: ({ labelId }: { labelId: string }) => createElement("p", null, `Placeholder ${labelId}`) }));

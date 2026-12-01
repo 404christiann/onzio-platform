@@ -87,8 +87,8 @@ describe("Match Summary page", () => {
   it("is Rose City's page on the existing tenant match route, chosen by slug and not by Host", () => {
     const read = (path: string) => readFileSync(resolve(process.cwd(), path), "utf8");
     const route = read("app/%5Fclubs/[slug]/schedule/[fixtureId]/page.tsx");
-    expect(route).toContain("getClubContextBySlug(slug)");
-    expect(route).not.toContain("getClubContext(");
+    expect(route).toContain("getClubContext({ slug })");
+    expect(route).not.toMatch(/getClubContext\(\s*\{\s*hostname/);
     expect(route).not.toContain("next/headers");
     expect(route).toContain("siteMatchPageFor(club)");
     expect(read("lib/site-public-pages/match.ts")).toContain('bySlug({ "rose-city": RoseCityMatchPage })');

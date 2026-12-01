@@ -3,7 +3,7 @@ import { codeSiteFor } from "@/lib/code-site";
 import CinematicDestination from "@/components/cinematic/CinematicDestination";
 import CinematicContact from "@/components/cinematic/CinematicContact";
 import AcademyContactPage from "@/components/sites/diverse-city/AcademyContactPage";
-import { getClubContextBySlug } from "@/lib/club-context";
+import { getClubContext } from "@/lib/club-context";
 import { fetchContactContent } from "@/lib/queries";
 import { cachedPublicClubRead } from "@/lib/public-club-cache";
 import { createPublicClient } from "@/lib/supabase-server";
@@ -15,7 +15,7 @@ export default async function TenantContactPage({
 }: {
   params: Promise<{ slug: string }>;
 }) {
-  const club = await getClubContextBySlug((await params).slug);
+  const club = await getClubContext({ slug: (await params).slug });
   if (club.presentationTemplateKey === "cinematic@2") {
     // The "Visible to visitors" map is a fail-open read ({} on any error): a row that leads to a hidden page is left out.
     const [content, visibility] = await Promise.all([

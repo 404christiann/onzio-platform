@@ -20,7 +20,7 @@ vi.mock("react", async (importOriginal) => {
   return { ...actual, useEffect: (effect: () => unknown, deps?: readonly unknown[]) => { mocks.effects.push({ effect, deps }); } };
 });
 vi.mock("@/lib/queries", () => ({ fetchSiteSponsorLogos: mocks.sponsors }));
-vi.mock("@/lib/club-context", () => ({ getClubContextBySlug: mocks.club }));
+vi.mock("@/lib/club-context", () => ({ getClubContext: mocks.club }));
 vi.mock("@/lib/supabase-server", () => ({ createClient: async () => ({ schema: () => serverClient }), createPublicClient: () => ({ schema: () => serverClient }) }));
 vi.mock("@/lib/cinematic-news-query", () => ({ fetchNewsArticles: mocks.articles, fetchNewsArticle: mocks.article }));
 vi.mock("@/lib/cinematic-identity", () => ({ fetchClubIdentity: mocks.identity }));

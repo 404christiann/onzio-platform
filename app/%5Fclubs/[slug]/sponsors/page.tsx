@@ -2,7 +2,7 @@ import SponsorsPage from "@/app/(public)/sponsors/page";
 import { codeSiteFor } from "@/lib/code-site";
 import AcademySponsorsPage from "@/components/sites/diverse-city/AcademySponsorsPage";
 import CinematicPartners from "@/components/cinematic/CinematicPartners";
-import { getClubContextBySlug } from "@/lib/club-context";
+import { getClubContext } from "@/lib/club-context";
 import { fetchCinematicPartners } from "@/lib/cinematic-partners-query";
 import { fetchSiteSponsorLogos } from "@/lib/queries";
 import { cachedPublicClubRead } from "@/lib/public-club-cache";
@@ -13,7 +13,7 @@ export default async function TenantSponsorsPage({
 }: {
   params: Promise<{ slug: string }>;
 }) {
-  const club = await getClubContextBySlug((await params).slug);
+  const club = await getClubContext({ slug: (await params).slug });
   if (club.presentationTemplateKey === "cinematic@2") {
     const partners = await cachedPublicClubRead(club.id, ["cinematic-partners"], () =>
       fetchCinematicPartners(club.id, createPublicClient().schema("onzio")),

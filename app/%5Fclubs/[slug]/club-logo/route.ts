@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { clubLogoRedirectPath, clubLogoUrl } from "@/lib/club-branding";
-import { getClubContextBySlug } from "@/lib/club-context";
+import { getClubContext } from "@/lib/club-context";
 import { cachedPublicClubRead } from "@/lib/public-club-cache";
 import { createPublicClient } from "@/lib/supabase-server";
 
@@ -8,7 +8,7 @@ export async function GET(
   _request: Request,
   { params }: { params: Promise<{ slug: string }> },
 ) {
-  const club = await getClubContextBySlug((await params).slug);
+  const club = await getClubContext({ slug: (await params).slug });
   // The path lookup is cached under the club tag; the redirect itself is never cached by browsers.
   const rows = await cachedPublicClubRead(club.id, ["club-logo-path"], async () => {
     const { data, error } = await createPublicClient()

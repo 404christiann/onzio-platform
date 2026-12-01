@@ -20,7 +20,7 @@ vi.mock("react", async (importOriginal) => {
 });
 vi.mock("next/navigation", () => ({ usePathname: () => "/", notFound: () => { throw new Error("not found"); } }));
 vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
-vi.mock("@/lib/club-context", () => ({ getClubContextBySlug: mocks.club }));
+vi.mock("@/lib/club-context", () => ({ getClubContext: mocks.club }));
 vi.mock("@/lib/telemetry/entitlement", () => ({ clubHasTelemetry: mocks.telemetry }));
 vi.mock("@/lib/code-site", () => ({ codeSiteFor: mocks.codeSite }));
 vi.mock("@/lib/supabase-server", () => ({ createClient: async () => ({ schema: () => ({}) }), createPublicClient: () => ({ schema: () => ({}) }) }));

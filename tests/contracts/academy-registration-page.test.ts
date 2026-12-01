@@ -3,12 +3,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ContractError } from "@/lib/contract-error";
 
 const mocks = vi.hoisted(() => ({
-  getClubContextBySlug: vi.fn(),
+  getClubContext: vi.fn(),
   loadOpenRegistrationForm: vi.fn(),
   notFound: vi.fn(() => { throw new Error("NOT_FOUND"); }),
 }));
 
-vi.mock("@/lib/club-context", () => ({ getClubContextBySlug: mocks.getClubContextBySlug }));
+vi.mock("@/lib/club-context", () => ({ getClubContext: mocks.getClubContext }));
 vi.mock("@/lib/registration-service", () => ({ loadOpenRegistrationForm: mocks.loadOpenRegistrationForm }));
 vi.mock("next/navigation", () => ({ notFound: mocks.notFound }));
 
@@ -28,18 +28,18 @@ const request = (checkout?: string) => ({ params: Promise.resolve({ slug: "alpha
 
 beforeEach(() => {
   vi.clearAllMocks();
-  mocks.getClubContextBySlug.mockResolvedValue(club);
+  mocks.getClubContext.mockResolvedValue(club);
   mocks.loadOpenRegistrationForm.mockResolvedValue(aggregate);
 });
 
 describe.each(["academy@1", "editorial@1", "clubhouse@1", null])("public registration page behavior for %s", (presentationTemplateKey) => {
   beforeEach(() => {
-    mocks.getClubContextBySlug.mockResolvedValue({ ...club, presentationTemplateKey });
+    mocks.getClubContext.mockResolvedValue({ ...club, presentationTemplateKey });
   });
 
   it.each([undefined, "cancelled"])("keeps exact page markup identical to neutral rendering for checkout=%s", async (checkout) => {
     const markup = renderToStaticMarkup(await RegistrationPage(request(checkout)));
-    mocks.getClubContextBySlug.mockResolvedValue({ ...club, presentationTemplateKey: null });
+    mocks.getClubContext.mockResolvedValue({ ...club, presentationTemplateKey: null });
     expect(markup).toBe(renderToStaticMarkup(await RegistrationPage(request(checkout))));
   });
 
@@ -54,7 +54,7 @@ describe.each(["academy@1", "editorial@1", "clubhouse@1", null])("public registr
   });
   it("loads only the resolved tenant's form and shows its title, description, and shared registration CTA", async () => {
     const markup = renderToStaticMarkup(await RegistrationPage(request()));
-    expect(mocks.getClubContextBySlug).toHaveBeenCalledWith("alpha");
+    expect(mocks.getClubContext).toHaveBeenCalledWith({ slug: "alpha" });
     expect(mocks.loadOpenRegistrationForm).toHaveBeenCalledWith(club.id, "academy");
     expect(markup).toContain(">Alpha FC</p>");
     expect(markup).toContain(">Academy registration</h1>");
@@ -78,7 +78,7 @@ describe.each(["academy@1", "editorial@1", "clubhouse@1", null])("public registr
     expect(markup).toContain("Registration closed</h1>");
     expect(markup).toContain("This registration is no longer accepting new submissions. Contact the club if you need help.");
     expect(markup).not.toContain("Register now");
-    mocks.getClubContextBySlug.mockResolvedValue({ ...club, presentationTemplateKey: null });
+    mocks.getClubContext.mockResolvedValue({ ...club, presentationTemplateKey: null });
     expect(markup).toBe(renderToStaticMarkup(await RegistrationPage(request())));
   });
 
@@ -87,7 +87,7 @@ describe.each(["academy@1", "editorial@1", "clubhouse@1", null])("public registr
     { lifecycle: "active", publicAccess: "suspended" },
     { lifecycle: "archived", publicAccess: "live" },
   ])("does not load forms for an unavailable club $lifecycle/$publicAccess", async (state) => {
-    mocks.getClubContextBySlug.mockResolvedValue({ ...club, presentationTemplateKey, ...state });
+    mocks.getClubContext.mockResolvedValue({ ...club, presentationTemplateKey, ...state });
     await expect(RegistrationPage(request())).rejects.toThrow("NOT_FOUND");
     expect(mocks.loadOpenRegistrationForm).not.toHaveBeenCalled();
   });
@@ -98,7 +98,7 @@ describe.each(["academy@1", "editorial@1", "clubhouse@1", null])("public registr
   });
 
   it("keeps confirmation tenant-resolution failure at the not-found boundary", async () => {
-    mocks.getClubContextBySlug.mockRejectedValue(new ContractError("UNKNOWN_TENANT"));
+    mocks.getClubContext.mockRejectedValue(new ContractError("UNKNOWN_TENANT"));
     await expect(RegistrationConfirmationPage({ params: request().params, searchParams: Promise.resolve({ token: "test-status-token" }) })).rejects.toThrow("NOT_FOUND");
   });
 
@@ -106,7 +106,7 @@ describe.each(["academy@1", "editorial@1", "clubhouse@1", null])("public registr
     const markup = renderToStaticMarkup(await RegistrationConfirmationPage({ params: request().params, searchParams: Promise.resolve({ token: "test-status-token" }) }));
     expect(markup).toContain("Confirming registration</h1>");
     expect(markup).toContain('aria-label="Confirmation pending"');
-    mocks.getClubContextBySlug.mockResolvedValue({ ...club, presentationTemplateKey: null });
+    mocks.getClubContext.mockResolvedValue({ ...club, presentationTemplateKey: null });
     expect(markup).toBe(renderToStaticMarkup(await RegistrationConfirmationPage({ params: request().params, searchParams: Promise.resolve({ token: "test-status-token" }) })));
   });
 });

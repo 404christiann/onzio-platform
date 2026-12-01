@@ -10,7 +10,9 @@ import type { ClubContext } from "@/lib/club-context";
 // Only the data layer is replaced. Whatever Host the request carries, a cinematic@2 club's match renders the Match
 // Summary on first paint; every other club renders what it always did.
 const mocks = vi.hoisted(() => ({ club: vi.fn(), byHost: vi.fn(), fixture: vi.fn(), identity: vi.fn() }));
-vi.mock("@/lib/club-context", () => ({ getClubContextBySlug: mocks.club, getClubContext: mocks.byHost }));
+vi.mock("@/lib/club-context", () => ({
+  getClubContext: (input: { slug?: string; hostname?: string }) => ("slug" in input ? mocks.club(input) : mocks.byHost(input)),
+}));
 vi.mock("next/headers", () => ({ headers: async () => new Headers({ host: "onzio-platform-git-rc-sam-example.vercel.app" }) }));
 vi.mock("@/lib/supabase-server", () => ({ createClient: async () => ({ schema: () => ({}) }), createPublicClient: () => ({ schema: () => ({}) }) }));
 vi.mock("@/lib/queries", () => ({ fetchFixtureById: mocks.fixture, fetchClubBranding: vi.fn() }));
