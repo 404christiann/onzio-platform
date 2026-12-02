@@ -410,10 +410,14 @@ describe("onzio.club_access and onzio.club_public_access exposure", () => {
   const indexableToday = (lifecycle: Lifecycle, access: PublicAccess) =>
     lifecycle === "active" && isPublicSiteIndexable(access);
 
-  it("denies anon execute on club_access and on the raw decision", async () => {
+  it("denies anon execute on club_access, the private full-row definer and the raw decision", async () => {
     const id = await createClub({ lifecycle: "active", kind: "customer", access: "live" });
     await asAnon();
     await expect(db.query("select * from onzio.club_access($1)", [id])).rejects.toThrow(/permission denied/);
+    await db.query("rollback");
+    await db.query("begin");
+    await asAnon();
+    await expect(db.query("select * from onzio_private.club_access($1)", [id])).rejects.toThrow(/permission denied/);
     await db.query("rollback");
     await db.query("begin");
     await asAnon();
@@ -423,9 +427,10 @@ describe("onzio.club_access and onzio.club_public_access exposure", () => {
   it.each(matrix)("gives anon exactly {public_site, indexable, billing_locked} for %s / %s / %s", async (lifecycle, kind, access) => {
     const id = await createClub({ lifecycle, kind, access });
     const want = expected(lifecycle, kind, access);
-    // Today's runtime value; demo/test + suspended is unlocked per decision d2.
+    // Today's runtime value is 'suspended' for archived (any kind) and for
+    // active + suspended (any kind); active demo/test + suspended is unlocked per d2.
     const runtime = (await db.query("select onzio.get_club_runtime_access($1) as v", [id])).rows[0].v;
-    const lockedToday = lifecycle !== "archived" && runtime === "suspended" && kind === "customer";
+    const lockedToday = runtime === "suspended" && (lifecycle === "archived" || kind === "customer");
     await asAnon();
     const result = await db.query("select * from onzio.club_public_access($1)", [id]);
     expect(result.rows).toHaveLength(1);
@@ -436,17 +441,28 @@ describe("onzio.club_access and onzio.club_public_access exposure", () => {
       billing_locked: lockedToday,
     });
     expect(result.rows[0].indexable).toBe(want.public_site === "open" && want.reason === "live");
-    expect(result.rows[0].billing_locked).toBe(want.admin === "billing_only");
+    expect(result.rows[0].billing_locked).toBe(want.admin === "billing_only" || want.reason === "archived");
   });
 
-  it("marks only customer + suspended (non-archived) as billing_locked, and demo/test + suspended as not", async () => {
+  it("marks customer + suspended and archived as billing_locked, and demo/test + suspended as not (d2)", async () => {
     const customer = await createClub({ lifecycle: "active", kind: "customer", access: "suspended" });
     const demo = await createClub({ lifecycle: "active", kind: "demo", access: "suspended" });
     const test = await createClub({ lifecycle: "active", kind: "test", access: "suspended" });
     const archived = await createClub({ lifecycle: "archived", kind: "customer", access: "suspended" });
     await asAnon();
     const locked = async (id: string) => (await db.query("select billing_locked from onzio.club_public_access($1)", [id])).rows[0].billing_locked;
-    expect([await locked(customer), await locked(demo), await locked(test), await locked(archived)]).toEqual([true, false, false, false]);
+    expect([await locked(customer), await locked(demo), await locked(test), await locked(archived)]).toEqual([true, false, false, true]);
+  });
+
+  it("returns identical club_public_access rows for an archived club and a billing-suspended customer club", async () => {
+    const archived = await createClub({ lifecycle: "archived", kind: "customer", access: "suspended" });
+    const suspended = await createClub({ lifecycle: "active", kind: "customer", access: "suspended" });
+    await asAnon();
+    const row = async (id: string) => (await db.query("select * from onzio.club_public_access($1)", [id])).rows;
+    const archivedRows = await row(archived);
+    const suspendedRows = await row(suspended);
+    expect(archivedRows).toEqual(suspendedRows);
+    expect(archivedRows).toEqual([{ public_site: "closed", indexable: false, billing_locked: true }]);
   });
 
   it("returns no row for an unknown club id", async () => {
