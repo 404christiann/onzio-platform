@@ -53,11 +53,18 @@ Environment overrides:
 
 Lane 1, About (`/admin/about`, Page heading field, public `/club/about`):
 
-1. **edit, save, hard reload, public**: the heading is set to `vesr-about-<ms>`. Save sends the POST and the
-   button reaches `data-state="saved"`. The editor GET returns the token, a hard reload shows it in the field,
-   and the server-rendered public `/club/about` h1 shows it at once (the route also calls `revalidateClub`;
-   see "What the public steps prove" for why this does not test that call). The original
-   About content is then saved back through the same route.
+1. **edit, save, hard reload, public**: before the edit, a signed-out visitor (a Playwright request context
+   with no storage state) GETs public `/club/about` and checks it does not contain the token yet. This warms
+   the page. Then the heading is set to `vesr-about-<ms>`. Save sends the POST and the button reaches
+   `data-state="saved"`, and the editor GET returns the token. The same visitor then polls `/club/about`
+   (up to 20 s) until the body contains the token. So a page this visitor already loaded with the old
+   heading shows the new one after the save. A hard reload shows the token in the editor field, and a
+   signed-out browser context screenshots the public h1 with the token (`05-public`). This does not
+   prove that `revalidateClub` ran; see "What the public steps prove". Cleanup: the original About content
+   is saved back through the same route. If Alpha had no About row before the run, the test deletes Alpha's
+   `onzio.about_page_content` row and the save receipts it created
+   (`onzio_private.about_editor_receipts`, matched by operation id) in the local database. The revision
+   counter is left to advance.
 2. **empty heading refused**: with the heading cleared, Save shows "Add a page heading before saving.",
    and no POST to `/api/admin/about-editor` is sent. After a reload, the field and the editor GET (revision and content)
    are unchanged.
@@ -72,7 +79,10 @@ Lane 2, classic roster (`/admin/roster`, Alpha Keeper's Hometown, public `/roste
    the editor shows it. Passes normally.
 5. **public roster**: opens Alpha Keeper on the public roster and expects the token. Expected green.
 
-The roster lane restores the original hometown in `afterAll` (local database at 127.0.0.1:54322 only).
+The roster lane restores the original hometown in `afterAll` through the editor's save path: a signed-in
+request context (from the storage state) POSTs to `/api/admin/data` the same `players` update body that
+`lib/admin-client.ts` sends, so the route revalidates the club as it does for a real save. It then reads
+the row in the local database (127.0.0.1:54322) to confirm the restore.
 
 ## Roster public step
 
@@ -90,11 +100,14 @@ Neither public step can catch a missing `revalidateClub`, even on a production b
   `force-dynamic`) that calls `fetchRoster` from `lib/queries.ts` in the browser. There is no
   server-rendered roster read on Alpha, so a green test 5 proves the token reached the database and
   the public read path, not that the server cache was invalidated.
-- **About (test 1)**: `app/(public)/club/about/page.tsx` is server-rendered, so test 1 does prove a
-  server-side public read of the saved row on a production build. But it reads through
-  `fetchAboutClubContent` (`lib/queries.ts`) directly, not through `cachedPublicClubRead`
-  (`lib/public-club-cache.ts`), and `app/(public)/layout.tsx` is `force-dynamic`. That read is not
-  cached, so it would be fresh even if the route stopped calling `revalidateClub`.
+- **About (test 1)**: `app/(public)/club/about/page.tsx` is server-rendered, so on a production build
+  test 1 proves that a signed-out visitor who loaded the page before the save gets the saved heading
+  after it. The test is set up to catch a stale page, but on Alpha it cannot fail for that reason. The
+  page reads through `fetchAboutClubContent` (`lib/queries.ts`) directly, not through
+  `cachedPublicClubRead` (`lib/public-club-cache.ts`), and `app/(public)/layout.tsx` is `force-dynamic`.
+  That read is not cached, so the warm-then-refreshed check would pass even if the route stopped calling
+  `revalidateClub`. If the About read moves to the cache, this check will start to catch a missing
+  `revalidateClub`.
 
 The static guard `tests/architecture/editor-routes-revalidate.test.ts` checks that the routes call
 `revalidateClub`. A stale-public regression only shows at runtime on a club whose public page reads

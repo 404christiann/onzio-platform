@@ -6,7 +6,7 @@
 import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { Client } from "pg";
-import { expect, test, type Page, type TestInfo } from "@playwright/test";
+import { expect, request as playwrightRequest, test, type Page, type TestInfo } from "@playwright/test";
 import { EMPTY_ABOUT_PAGE_CONTENT } from "../../../lib/about-content";
 import { aboutPageEditableContent } from "../../../lib/about-editor/save";
 import type { DBAboutPageContent } from "../../../lib/db-types";
@@ -22,6 +22,8 @@ const isLocalHost = (host: string) => host === "localhost" || host === "127.0.0.
 if (!new URL(BASE_URL).hostname.endsWith(".localhost")) throw new Error(`VESR_BASE_URL must be a *.localhost URL (got ${BASE_URL}).`);
 const localDb = () => new Client({ host: "127.0.0.1", port: 54322, user: "postgres", password: "postgres", database: "postgres" });
 const token = (lane: string) => `vesr-${lane}-${Date.now()}`;
+// An empty storage state: a signed-out visitor, whatever the config's `use.storageState` says.
+const SIGNED_OUT = { cookies: [], origins: [] };
 
 test.beforeAll(() => {
   if (!existsSync(STORAGE)) {
@@ -62,9 +64,26 @@ async function aboutSnapshot(page: Page): Promise<AboutSnapshot> {
 }
 
 // Put back the About content the test found, through the same route the editor uses.
-async function restoreAbout(page: Page, baseline: AboutSnapshot) {
+// If Alpha had no About row, save_about_editor created Alpha's onzio.about_page_content row (one per
+// club_id) and one onzio_private.about_editor_receipts row per save. The editor route cannot delete, so
+// remove exactly those rows in the local database. onzio_private.about_editor_revisions is left alone:
+// the delete trigger advances it, and the revision must never move backwards. No revalidation call is
+// made: no route revalidates without a write, and the public /club/about read is uncached (see SKILL.md).
+async function restoreAbout(page: Page, baseline: AboutSnapshot, operationIds: string[]) {
   if (!baseline.content) {
-    test.info().annotations.push({ type: "restore", description: "Alpha had no About row before the run; the test row was left in place." });
+    const db = localDb();
+    await db.connect();
+    try {
+      await db.query("delete from onzio.about_page_content where club_id=$1", [ALPHA]);
+      if (operationIds.length) {
+        await db.query("delete from onzio_private.about_editor_receipts where club_id=$1 and operation_id = any($2::uuid[])", [ALPHA, operationIds]);
+      }
+    } finally { await db.end(); }
+    expect((await aboutSnapshot(page)).content).toBeNull();
+    test.info().annotations.push({
+      type: "restore",
+      description: `Alpha had no About row before the run; deleted the row the test created and ${operationIds.length} save receipt(s) in local Supabase.`,
+    });
     return;
   }
   const current = await aboutSnapshot(page);
@@ -100,10 +119,19 @@ const aboutSave = (page: Page) => page.locator("[data-admin-save-button]");
 const isAboutPost = (method: string, url: string) => method === "POST" && new URL(url).pathname === ABOUT_API;
 
 test.describe("lane 1: About", () => {
-  test("About heading: edit, save, hard reload and public page all show the token", async ({ page }, info) => {
+  test("About heading: edit, save, hard reload and public page all show the token", async ({ page, browser }, info) => {
     const marker = token("about");
     const baseline = await aboutSnapshot(page);
+    const operationIds: string[] = [];
+    // A signed-out visitor (no storage state), as in tests/browser/public-page-isr-revalidation.spec.ts.
+    const visitor = await playwrightRequest.newContext({ baseURL: BASE_URL, storageState: SIGNED_OUT });
     try {
+      // Prime the public page before the save, so the check after the save reads a page that was already
+      // rendered with the old heading, not a first render.
+      const before = await visitor.get("/club/about");
+      expect(before.ok(), `GET /club/about returned ${before.status()}`).toBe(true);
+      expect(await before.text()).not.toContain(marker);
+
       await openAboutEditor(page);
       await shot(page, info, "about", "01-open");
 
@@ -116,22 +144,45 @@ test.describe("lane 1: About", () => {
 
       const saved = page.waitForResponse(response => isAboutPost(response.request().method(), response.url()));
       await aboutSave(page).click();
-      expect((await saved).ok()).toBe(true);
+      const savedResponse = await saved;
+      const operationId: unknown = savedResponse.request().postDataJSON()?.operationId;
+      if (typeof operationId === "string") operationIds.push(operationId);
+      expect(savedResponse.ok()).toBe(true);
       await expect(aboutSave(page)).toHaveAttribute("data-state", "saved");
       expect((await aboutSnapshot(page)).content?.hero_title).toBe(marker);
       await shot(page, info, "about", "03-saved");
+
+      // The same signed-out visitor now gets the new heading (the route calls revalidateClub after the commit).
+      await expect
+        .poll(async () => (await (await visitor.get("/club/about")).text()).includes(marker), {
+          message: "public /club/about never showed the saved heading to the signed-out visitor",
+          timeout: 20_000,
+          intervals: [250, 500, 500, 1_000],
+        })
+        .toBe(true);
 
       await page.reload({ waitUntil: "load" });
       await expect(page.locator(".aep-browser")).toHaveAttribute("data-phase", "content", { timeout: 45_000 });
       await expect(await openHeading(page)).toHaveValue(marker);
       await shot(page, info, "about", "04-reloaded");
 
-      // save_about_editor's route calls revalidateClub, so the public page must already show it.
-      await go(page, "/club/about");
-      await expect(page.getByRole("heading", { level: 1 }).filter({ hasText: marker })).toBeVisible();
-      await shot(page, info, "about", "05-public");
+      // Screenshot the public page in the browser as a signed-out visitor, with the same local-only guard.
+      const publicContext = await browser.newContext({ baseURL: BASE_URL, storageState: SIGNED_OUT });
+      try {
+        await publicContext.route("**/*", route => isLocalHost(new URL(route.request().url()).hostname) ? route.fallback() : route.abort());
+        const publicPage = await publicContext.newPage();
+        await go(publicPage, "/club/about");
+        await expect(publicPage.getByRole("heading", { level: 1 }).filter({ hasText: marker })).toBeVisible();
+        await shot(publicPage, info, "about", "05-public");
+      } finally {
+        await publicContext.close();
+      }
     } finally {
-      await restoreAbout(page, baseline);
+      try {
+        await restoreAbout(page, baseline, operationIds);
+      } finally {
+        await visitor.dispose();
+      }
     }
   });
 
@@ -222,13 +273,30 @@ test.describe("lane 2: classic roster", () => {
     if (originalHometown === null) throw new Error("Seeded Alpha Keeper is missing from local Supabase.");
   });
 
+  // Restore through the editor's own save path, so /api/admin/data revalidates the club as it does for a
+  // real save. The body is what execute() in lib/admin-client.ts sends for
+  // createClient().from("players").update(payload).eq("id", id) (components/admin/roster/ClassicRosterPage.tsx).
+  // afterAll has no page, so the signed-in request context is built from the storage state.
   test.afterAll(async () => {
     if (originalHometown === null) return;
-    const db = localDb();
-    await db.connect();
+    const admin = await playwrightRequest.newContext({ baseURL: BASE_URL, storageState: STORAGE });
     try {
-      await db.query("update onzio.players set hometown=$1 where club_id=$2 and id=$3", [originalHometown, ALPHA, ALPHA_KEEPER]);
-    } finally { await db.end(); }
+      const response = await admin.post("/api/admin/data", {
+        headers: { "Content-Type": "application/json" },
+        data: {
+          table: "players",
+          operation: "update",
+          columns: "*",
+          filters: [{ kind: "eq", column: "id", value: ALPHA_KEEPER }],
+          payload: { hometown: originalHometown },
+        },
+      });
+      const body = await response.text();
+      expect(response.ok(), body).toBe(true);
+      expect(JSON.parse(body).error, body).toBeNull();
+    } finally {
+      await admin.dispose();
+    }
     expect(await readHometown()).toBe(originalHometown);
   });
 
