@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { usePreviewLinkGuard } from "@/components/admin/ui/editor-kit/previewLinkGuard";
+import { previewDocumentReady } from "@/components/admin/preview-frame-document";
 import { markPageEditorFocusTarget } from "@/lib/page-editor-focus";
 
 /** A real responsive CSS viewport, isolated from admin styles and navigation. */
@@ -40,7 +41,7 @@ export default function TryoutsPreviewFrame({ children, phone, host, onSelect }:
     const mount = () => {
       observer?.disconnect();
       const doc = element.contentDocument;
-      if (!doc) return;
+      if (!previewDocumentReady(doc)) return;
       const syncStyles = () => {
         const current = ++generation;
         const previous = Array.from(doc.head.querySelectorAll("[data-tryouts-preview-styles]"));

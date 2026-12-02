@@ -7,6 +7,7 @@ import { ADMIN_MOTION_DURATIONS } from "@/lib/admin-motion";
 import { EDIT_TARGET_ATTRIBUTE, EDIT_TARGET_SELECTOR, resolveEditTarget, type EditTargetId } from "@/lib/admin-edit-targets";
 import { watchEditTargetStamps, type EditTargetStamp } from "@/components/admin/ui/editor-kit/editTargets";
 import { usePreviewLinkGuard } from "@/components/admin/ui/editor-kit/previewLinkGuard";
+import { previewDocumentReady } from "@/components/admin/preview-frame-document";
 
 /**
  * A real CSS viewport keeps the public page's phone breakpoints honest. Click to field (UI-PREVIEW-CLICK-SHOP, classic Shop only):
@@ -126,7 +127,7 @@ export default function ShopPreviewFrame({ children, host, phone, onSelect, clas
     const mount = () => {
       observer?.disconnect();
       const doc = iframe.contentDocument;
-      if (!doc) return;
+      if (!previewDocumentReady(doc)) return;
       doc.documentElement.lang = "en";
       doc.documentElement.className = document.documentElement.className.replace(/\bdark\b/g, "");
       // Mount the public page as soon as the iframe document exists. A slow or

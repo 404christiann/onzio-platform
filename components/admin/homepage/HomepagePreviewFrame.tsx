@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useDelayedLoading } from "@/components/admin/ui/useDelayedLoading";
 import { PREVIEW_LINK_SELECTOR, usePreviewLinkGuard } from "@/components/admin/ui/editor-kit/previewLinkGuard";
+import { previewDocumentReady } from "@/components/admin/preview-frame-document";
 import { useHomepagePreview } from "@/lib/homepage-editor/preview-context";
 import type { PieceId } from "@/lib/homepage-editor/model";
 import { preparePreviewDocument, setPreviewStatic } from "./preview-document";
@@ -122,9 +123,7 @@ export default function HomepagePreviewFrame({ children, host, playback = false,
     const mount = () => {
       observer?.disconnect();
       const doc = frame.contentDocument;
-      // A hidden iframe can expose its document before Chrome creates the
-      // srcDoc roots. Its load event retries mounting once they are available.
-      if (!doc?.documentElement || !doc.head || !doc.body) return;
+      if (!previewDocumentReady(doc)) return;
       doc.documentElement.lang = "en";
       // Only root font classes; admin theme attributes never cross the frame.
       doc.documentElement.className = document.documentElement.className.replace(/\bdark\b/g, "");

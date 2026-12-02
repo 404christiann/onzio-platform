@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import { EDIT_TARGET_ATTRIBUTE, EDIT_TARGET_SELECTOR, resolveEditTarget, type EditTargetId } from "@/lib/admin-edit-targets";
 import { watchEditTargetStamps, type EditTargetStamp } from "@/components/admin/ui/editor-kit/editTargets";
 import { usePreviewLinkGuard } from "@/components/admin/ui/editor-kit/previewLinkGuard";
+import { previewDocumentReady } from "@/components/admin/preview-frame-document";
 import styles from "./ShopScaledFrame.module.css";
 
 export type ShopFrameTarget = "copy" | "cta" | "photos" | "photoRows" | "editions" | "purchase" | "details" | "attributes" | "sizeChart" | "map" | "sponsors" | string;
@@ -74,7 +75,7 @@ export function ShopScaledFrame({ naturalWidth, naturalHeight, css, onSelect, ch
     const mount = () => {
       observer?.disconnect();
       const doc = iframe.contentDocument;
-      if (!doc) return;
+      if (!previewDocumentReady(doc)) return;
       doc.documentElement.lang = "en";
       doc.documentElement.className = document.documentElement.className.replace(/\bdark\b/g, "");
       setBody(doc.body);

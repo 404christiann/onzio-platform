@@ -2,6 +2,11 @@ import { z } from "zod";
 import { SITE_PAGE_LINK, linkDestinationSchema, renderableLink } from "@/lib/link-destination";
 import type { supabase } from "@/lib/supabase";
 
+/**
+ * The stored form URL a nav page's route redirects to when it is set (tryouts, media credentials, national anthem).
+ * A standalone union: deriving it from CinematicHomepageContent is circular, since the save schema's label check reads CINEMATIC_NAV_ITEMS.
+ */
+export type CinematicNavDestination = "tryouts" | "mediaCredentials" | "nationalAnthem";
 
 export const CINEMATIC_NAV_ITEMS = [
   { id: "home", label: "Home", href: "/" },
@@ -10,7 +15,7 @@ export const CINEMATIC_NAV_ITEMS = [
     { id: "roster", label: "Roster", href: "/roster" },
     { id: "club-crest", label: "Club crest", href: "/club/logo" },
     { id: "partners", label: "Club partners", href: "/sponsors" },
-    { id: "tryouts", label: "Tryouts", href: "/tryouts" },
+    { id: "tryouts", label: "Tryouts", href: "/tryouts", externalDestination: "tryouts" },
   ] },
   { id: "shop", label: "Shop", href: "/shop" },
   { id: "stadium-group", label: "Stadium", children: [
@@ -21,7 +26,7 @@ export const CINEMATIC_NAV_ITEMS = [
     { id: "know-before-you", label: "Know before you", href: "/tickets/know-before-you-go" },
     { id: "fan-code", label: "Fan code of conduct", href: "/stadium/fan-code" },
     { id: "foothill-transit", label: "Foothill Transit", href: "/stadium/foothill-transit" },
-    { id: "media-credentials", label: "Media credentials", href: "/stadium/media-credentials" },
+    { id: "media-credentials", label: "Media credentials", href: "/stadium/media-credentials", externalDestination: "mediaCredentials" },
   ] },
   // RC2027-TICKET-PAGES: Sam's Season Ticket Membership and Know Before You Go designs both sit under Tickets.
   { id: "tickets", label: "Tickets", children: [
@@ -36,10 +41,10 @@ export const CINEMATIC_NAV_ITEMS = [
   ] },
   { id: "community", label: "Community", children: [
     { id: "partnership", label: "Partnership opportunities", href: "/community/partnership" },
-    { id: "national-anthem", label: "National anthem request", href: "/community/national-anthem" },
+    { id: "national-anthem", label: "National anthem request", href: "/community/national-anthem", externalDestination: "nationalAnthem" },
     { id: "contact", label: "Contact us", href: "/contact" },
   ] },
-] satisfies { id: string; label: string; href?: string; children?: { id: string; label: string; href: string }[] }[];
+] satisfies { id: string; label: string; href?: string; externalDestination?: CinematicNavDestination; children?: { id: string; label: string; href: string; externalDestination?: CinematicNavDestination }[] }[];
 export const CINEMATIC_NAV_LABEL_IDS = CINEMATIC_NAV_ITEMS.flatMap(item => [item.id, ...("children" in item ? item.children?.map(child => child.id) ?? [] : [])]);
 
 const copy = z.string().max(1200);
