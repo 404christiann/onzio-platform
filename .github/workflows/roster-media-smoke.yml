@@ -4,6 +4,13 @@ on:
   workflow_dispatch:
   schedule:
     - cron: "17 15 * * *"
+  pull_request:
+    paths:
+      - ".github/workflows/roster-media-smoke.yml"
+      - "package.json"
+      - "package-lock.json"
+      - "playwright.site-media.config.ts"
+      - "tests/browser/site-media.spec.ts"
 
 permissions:
   contents: read
@@ -13,7 +20,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
-      SITE_MEDIA_BASE_URL: https://onzio-platform.vercel.app
+      SITE_MEDIA_BASE_URL: https://rosecityfutbolclub.com
 
     steps:
       - name: Check out repository
