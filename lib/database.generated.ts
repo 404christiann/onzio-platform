@@ -4405,6 +4405,14 @@ export type Database = {
         Args: { p_addon: string; p_club_id: string }
         Returns: boolean
       }
+      club_public_access: {
+        Args: { p_club_id: string }
+        Returns: {
+          billing_locked: boolean
+          indexable: boolean
+          public_site: string
+        }[]
+      }
       consume_hero_video_replace: {
         Args: { p_cap?: number; p_club_id: string }
         Returns: {

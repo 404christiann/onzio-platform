@@ -42,24 +42,51 @@ as $$
   where club.id = p_club_id;
 $$;
 
+-- The raw decision carries kind-derived reasons, so only the definer wrappers
+-- below (and service_role) may call it; anon and authenticated never do.
 revoke all on function onzio_private.club_access_decision(uuid) from public;
-grant execute on function onzio_private.club_access_decision(uuid)
-  to anon, authenticated, service_role;
+revoke all on function onzio_private.club_access_decision(uuid) from anon, authenticated;
+grant execute on function onzio_private.club_access_decision(uuid) to service_role;
 
+-- Full row for the admin path. authenticated callers get a row only when
+-- can_read_club is true (fresh member session or a publicly open club);
+-- service_role always does. anon has no execute grant.
 create or replace function onzio.club_access(p_club_id uuid)
 returns table (public_site text, admin text, reason text)
 language sql
 stable
-security invoker
+security definer
 set search_path = ''
 as $$
   select decision.public_site, decision.admin, decision.reason
-  from onzio_private.club_access_decision(p_club_id) decision;
+  from onzio_private.club_access_decision(p_club_id) decision
+  where coalesce(auth.jwt() ->> 'role', '') = 'service_role'
+    or onzio_private.can_read_club(p_club_id);
 $$;
 
 revoke all on function onzio.club_access(uuid) from public;
-grant execute on function onzio.club_access(uuid)
-  to anon, authenticated, service_role;
+revoke all on function onzio.club_access(uuid) from anon;
+grant execute on function onzio.club_access(uuid) to authenticated, service_role;
+
+-- Public/routing path: open/prelaunch/closed, the robots decision and whether
+-- the admin is billing-locked. billing_locked carries the same information the
+-- old get_club_runtime_access exposed as 'suspended' (demo/test never lock).
+create or replace function onzio.club_public_access(p_club_id uuid)
+returns table (public_site text, indexable boolean, billing_locked boolean)
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select
+    decision.public_site,
+    (decision.public_site = 'open' and decision.reason = 'live'),
+    (decision.admin = 'billing_only')
+  from onzio_private.club_access_decision(p_club_id) decision;
+$$;
+
+revoke all on function onzio.club_public_access(uuid) from public;
+grant execute on function onzio.club_public_access(uuid) to anon, authenticated, service_role;
 
 create or replace function onzio_private.is_publicly_accessible(p_club_id uuid)
 returns boolean
