@@ -18,6 +18,7 @@
     "test:pilot": "vitest run --project pilot",
     "test:browser:admin-classic": "playwright test --config=playwright.admin-classic.config.ts",
     "test:browser:roster": "playwright test --config=playwright.roster.config.ts",
+    "test:browser:roster-visibility": "playwright test --config=playwright.roster-visibility.config.ts",
     "test:browser:dcfc-304": "playwright test --config=playwright.dcfc-304.config.ts",
     "test:browser:dcfc-403": "playwright test --config=playwright.dcfc-403.config.ts",
     "test:browser:plat-101": "playwright test --config=playwright.plat-101.config.ts",
