@@ -132,7 +132,7 @@ export async function middleware(request: NextRequest) {
 
 /** What the handler learned about the request, for the robots decider. */
 type RobotsState = {
-  /** publicAccessFor(...).indexable; false until the club's access is known. */
+  /** The indexable flag from publicAccessFor; false until the club's access is known. */
   indexable: boolean;
   host: string | null;
   isPrimaryDomain: boolean;

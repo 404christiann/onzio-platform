@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { Client } from "pg";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { isPublicSiteIndexable } from "../../lib/club-access";
 import { USER_IDS } from "../fixtures/entities";
 import { assertSafeTestEnvironment } from "../helpers/environment";
 import { localPostgresConfig } from "../helpers/local-postgres";
@@ -407,6 +406,9 @@ describe("club access decider: phase-7 lifecycle states on a test club", () => {
 });
 
 describe("onzio.club_access and onzio.club_public_access exposure", () => {
+  // Frozen copy of the pre-PR2 TS oracle (isPublicSiteIndexable: open and not
+  // grace, i.e. only "live"), kept here because PR2 deletes it from lib/club-access.ts.
+  const isPublicSiteIndexable = (access: PublicAccess) => access === "live";
   const indexableToday = (lifecycle: Lifecycle, access: PublicAccess) =>
     lifecycle === "active" && isPublicSiteIndexable(access);
 

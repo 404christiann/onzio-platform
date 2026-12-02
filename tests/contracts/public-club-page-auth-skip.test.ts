@@ -104,7 +104,7 @@ describe("public club page auth skip (middleware)", () => {
       expect(response.status).toBe(200);
       expect(state.getUser).not.toHaveBeenCalled();
       expect(response.headers.get("set-cookie")).toBeNull();
-      expect(state.rpcCalls).toContain("get_club_runtime_access");
+      expect(state.rpcCalls).toContain("club_public_access");
     },
   );
 
@@ -153,7 +153,7 @@ describe("public club page auth skip (middleware)", () => {
     const response = await middleware(request("/"));
     expect(response.status).toBe(404);
     expect(state.getUser).not.toHaveBeenCalled();
-    expect(state.rpcCalls).toContain("get_club_runtime_access");
+    expect(state.rpcCalls).toContain("club_public_access");
   });
 
   it.each(["/admin", "/admin/login", "/admin/roster"])("GET %s on the same club host still calls getUser", async (pathname) => {
@@ -195,11 +195,11 @@ describe("public tenant identity cache", () => {
     resetPublicTenantCache();
   });
 
-  it("looks the host up once but calls get_club_runtime_access every request", async () => {
+  it("looks the host up once but calls club_public_access every request", async () => {
     await middleware(request("/", "GET", "club.example"));
     await middleware(request("/schedule", "GET", "club.example"));
     expect(state.domainLookups).toBe(1);
-    expect(state.rpcCalls.filter((name) => name === "get_club_runtime_access")).toHaveLength(2);
+    expect(state.rpcCalls.filter((name) => name === "club_public_access")).toHaveLength(2);
   });
 
   it("does not cache a miss", async () => {
