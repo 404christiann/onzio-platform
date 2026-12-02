@@ -5,7 +5,6 @@ import {
 } from "@/components/admin/insights/classic/ClassicSponsorInsights";
 import { monthDays, sponsorSummary } from "@/components/admin/insights/classic/sponsor-lines";
 import { loadSponsorInsightsPage } from "@/lib/admin-tab-page";
-import { publicAccessFor } from "@/lib/club-access";
 import { loadInsightsData } from "@/lib/telemetry/insights-data";
 import { parseInsightsRange } from "@/lib/telemetry/insights-math";
 import { formatClubDate } from "@/lib/club-time";
@@ -33,8 +32,11 @@ export default async function InsightsTabPage({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  const { supabase, club, portal } = await loadSponsorInsightsPage();
-  const held = (await publicAccessFor(club, supabase.schema("onzio"))).publicSite === "prelaunch";
+  const { supabase, club, portal, clubAccess } = await loadSponsorInsightsPage();
+  // Held: stored preview on an active club (reason "preview"); an onboarding
+  // club is not held. After a failed read the row is the stored-field fallback,
+  // which holds exactly when the stored public_access is preview (lib/admin-club-access.ts).
+  const held = clubAccess?.publicSite === "prelaunch" && clubAccess?.reason !== "onboarding";
   const query = await searchParams;
 
   if (held) return <ClassicInsightsEmpty held />;

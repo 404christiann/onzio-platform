@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
   club: null as unknown,
   portal: null as unknown,
   pathname: "/admin",
+  accessThrows: false,
   loadInsightsData: vi.fn(),
   readReportMonths: vi.fn(),
   readMonthlyReportRows: vi.fn(),
@@ -55,6 +56,7 @@ vi.mock("@/lib/club-access", async (importOriginal) => ({
 }));
 vi.mock("@/lib/club-access-server", () => ({
   clubAccessForSession: async () => {
+    if (mocks.accessThrows) throw new Error("club_access failed");
     const club = mocks.club as Pick<ClubContext, "lifecycle" | "publicAccess" | "kind">;
     const demoOrTest = club.kind === "demo" || club.kind === "test";
     if (club.lifecycle === "archived") return { publicSite: "closed", admin: "none", reason: "archived" };
@@ -171,6 +173,7 @@ function setClub(clubValue: ClubContext, portalValue: AdminPortalSettings) {
 
 beforeEach(() => {
   mocks.pathname = "/admin";
+  mocks.accessThrows = false;
   mocks.loadInsightsData.mockReset().mockResolvedValue({ status: "no-rollups" });
   mocks.readReportMonths.mockReset().mockResolvedValue({ status: "ready", months: [] });
   mocks.readMonthlyReportRows.mockReset().mockResolvedValue({ status: "error" });
@@ -270,6 +273,29 @@ describe("Insights on the classic admin", () => {
     const markup = await insightsPage();
     expect(markup).toContain("data-held");
     expect(mocks.loadInsightsData).not.toHaveBeenCalled();
+  });
+
+  it("does not hold an onboarding club: it reads its months and skips the held early return", async () => {
+    // club_access is prelaunch for every onboarding club; held is stored preview
+    // on an active club only (reason "preview"), as before PR2.
+    setClub(club({ lifecycle: "onboarding", publicAccess: "preview" }), portal());
+    const markup = await insightsPage();
+    expect(markup).not.toContain("data-held");
+    expect(markup).toMatch(/<h1[^>]*>No visits yet<\/h1>/);
+    expect(mocks.readReportMonths).toHaveBeenCalledTimes(1);
+  });
+
+  it("falls back to the stored preview rule when the access read throws", async () => {
+    mocks.accessThrows = true;
+    setClub(club({ publicAccess: "preview" }), portal());
+    const held = await insightsPage();
+    expect(held).toContain("data-held");
+    expect(mocks.readReportMonths).not.toHaveBeenCalled();
+
+    setClub(club({ publicAccess: "live" }), portal());
+    const open = await insightsPage();
+    expect(open).not.toContain("data-held");
+    expect(mocks.readReportMonths).toHaveBeenCalledTimes(1);
   });
 
   it("sends a club without the flag to /admin", async () => {

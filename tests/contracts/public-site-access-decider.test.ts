@@ -138,12 +138,15 @@ describe("one public-site visibility decider", () => {
   // Modules that legitimately look at public_access values for something other
   // than "is the public site visible". Each needs a reason; a new entry is a
   // review decision, not a way to add a second decider. Billing writers keep
-  // computing the stored column; they are matched by path below.
+  // computing the stored column; they are matched by path below. Every entry
+  // must still contain a MAPPING hit (checked below); a file with no hit drops
+  // off rather than staying as an existence-only entry. The decider
+  // (lib/club-access.ts) has no literal comparison and is pinned instead by
+  // "club_public_access and club_access are called only from lib/club-access.ts".
   const ALLOWLIST: Record<string, string> = {
-    [DECIDER]: "the only TS reader of the SQL decider; validates its enums",
     "lib/tenant-routing.ts": "tenant-resolution contract helper: SUSPENDED_TENANT error",
-    "lib/subscription-state.ts": "billing writer: resolveSubscriptionAccess computes the stored public_access",
-    "lib/stripe-event-routing.ts": "billing writer: routes Stripe events before the projection is stored",
+    "lib/admin-club-access.ts":
+      "admin-only throw fallback (ruling 5): the pre-PR2 stored canMutate / banner / held predicates when club_access throws",
   };
   const WRITER_PATHS: { pattern: RegExp; reason: string }[] = [
     { pattern: /^app\/api\/stripe\//, reason: "Stripe webhook/checkout writers" },
@@ -157,14 +160,22 @@ describe("one public-site visibility decider", () => {
   const MAPPING =
     /(?:public_?[aA]ccess|runtimeAccess|\baccess)\s*(?:===|!==|==|!=)\s*["'](?:live|grace|preview|suspended)["']|\.public_?[aA]ccess\s+in\s*\[|\[\s*["']live["']\s*,\s*["']grace["']\s*\]\.includes/;
 
-  it("the literal-comparison allowlist is exactly the decider, the writers and tenant routing", () => {
+  it("the literal-comparison allowlist is exactly tenant routing and the admin throw fallback", () => {
     expect(Object.keys(ALLOWLIST).sort()).toEqual([
-      "lib/club-access.ts",
-      "lib/stripe-event-routing.ts",
-      "lib/subscription-state.ts",
+      "lib/admin-club-access.ts",
       "lib/tenant-routing.ts",
     ]);
-    for (const path of ["middleware.ts", "lib/admin-tab-page.ts", "app/admin/(protected)/page.tsx", "components/AdminShell.tsx"]) {
+    for (const path of [
+      DECIDER,
+      "lib/subscription-state.ts",
+      "lib/stripe-event-routing.ts",
+      "middleware.ts",
+      "lib/admin-tab-page.ts",
+      "app/admin/(protected)/page.tsx",
+      "app/admin/(protected)/layout.tsx",
+      "app/admin/(protected)/insights/page.tsx",
+      "components/AdminShell.tsx",
+    ]) {
       expect(isAllowlisted(path), path).toBe(false);
     }
   });
@@ -179,14 +190,11 @@ describe("one public-site visibility decider", () => {
     expect(offenders).toEqual([]);
   });
 
-  it("every allowlist entry still exists and has a reason", () => {
+  it("every allowlist entry still exists, still matches, and has a reason", () => {
     for (const [file, reason] of Object.entries(ALLOWLIST)) {
       expect(reason.length, file).toBeGreaterThan(10);
-      expect(read(join(ROOT, file)).length, file).toBeGreaterThan(0);
+      expect(MAPPING.test(read(join(ROOT, file))), `${file} no longer needs its entry`).toBe(true);
     }
     for (const { reason } of WRITER_PATHS) expect(reason.length).toBeGreaterThan(10);
-    expect(read(join(ROOT, DECIDER))).toMatch(/club_public_access/);
-    expect(read(join(ROOT, DECIDER))).toMatch(/club_access/);
-    expect(MAPPING.test(read(join(ROOT, "lib/tenant-routing.ts"))), "lib/tenant-routing.ts no longer needs its entry").toBe(true);
   });
 });

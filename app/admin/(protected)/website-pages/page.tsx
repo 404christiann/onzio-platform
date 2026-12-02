@@ -5,7 +5,7 @@ import { readAdminPortal } from "@/lib/admin-portal";
 import { isWebsiteHubVisible } from "@/lib/admin-route-manifest";
 import { adminAccessFor } from "@/lib/admin-tab-page";
 import { requireFreshClubSession } from "@/lib/auth-session";
-import { clubAccessForSession } from "@/lib/club-access-server";
+import { adminClubAccess } from "@/lib/admin-club-access";
 import { getClubContext } from "@/lib/club-context";
 import { createClient } from "@/lib/supabase-server";
 
@@ -18,7 +18,7 @@ export default async function WebsitePagesPage() {
   const club = await getClubContext({ hostname: (await headers()).get("host") ?? "", userId });
   const [portal, access] = await Promise.all([
     readAdminPortal(supabase, club.id),
-    clubAccessForSession(club),
+    adminClubAccess(club),
   ]);
   if (!isWebsiteHubVisible(adminAccessFor(club, portal, access))) notFound();
   return <AllWebsitePages />;

@@ -9,7 +9,7 @@ import { ClubAccessProvider } from "@/components/admin/ClubAccessProvider";
 import { ClassicAdminUnsavedGuardProvider } from "@/components/admin/ui/UnsavedGuardDialog";
 import { requireFreshClubSession } from "@/lib/auth-session";
 import { readAdminPortal } from "@/lib/admin-portal";
-import { clubAccessForSession } from "@/lib/club-access-server";
+import { adminClubAccess } from "@/lib/admin-club-access";
 import {
   ADMIN_THEME_COOKIE_NAME,
   resolveAdminTheme,
@@ -59,8 +59,9 @@ export default async function ProtectedLayout({
 
   // Fail-safe: any read problem falls back to the default settings.
   const portal = await readAdminPortal(supabase, club.id);
-  // The club's access row for this session: canMutateContent and the billing banners.
-  const access = await clubAccessForSession(club);
+  // The club's access row for this session: canMutateContent and the billing
+  // banners. A failed read falls back to the stored fields (lib/admin-club-access.ts).
+  const access = await adminClubAccess(club);
 
   const cookieStore = await cookies();
   const initialTheme = resolveAdminTheme(

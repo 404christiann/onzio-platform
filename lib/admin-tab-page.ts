@@ -4,7 +4,7 @@ import { readAdminPortal, type AdminPortalSettings } from "@/lib/admin-portal";
 import { canSeeSponsorInsights, type AdminRouteAccessContext } from "@/lib/admin-route-manifest";
 import { requireFreshClubSession } from "@/lib/auth-session";
 import type { ClubAccess } from "@/lib/club-access";
-import { clubAccessForSession } from "@/lib/club-access-server";
+import { adminClubAccess } from "@/lib/admin-club-access";
 import { getClubContext, type ClubContext } from "@/lib/club-context";
 import type { CodeSiteInput } from "@/lib/code-site";
 import { createClient } from "@/lib/supabase-server";
@@ -45,6 +45,8 @@ export type SponsorInsightsPageContext = {
   club: ClubContext;
   portal: AdminPortalSettings;
   access: AdminRouteAccessContext;
+  /** The session's access row (adminClubAccess: stored-field fallback on a failed read); null when not readable. */
+  clubAccess: ClubAccess | null;
 };
 
 /**
@@ -64,9 +66,9 @@ export async function loadSponsorInsightsPage(): Promise<SponsorInsightsPageCont
   }
   const [portal, clubAccess] = await Promise.all([
     readAdminPortal(supabase, club.id),
-    clubAccessForSession(club),
+    adminClubAccess(club),
   ]);
   const access = adminAccessFor(club, portal, clubAccess);
   if (!canSeeSponsorInsights(access)) redirect("/admin");
-  return { supabase, club, portal, access };
+  return { supabase, club, portal, access, clubAccess };
 }

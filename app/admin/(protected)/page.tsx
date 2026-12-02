@@ -21,7 +21,7 @@ import {
 } from "@/lib/admin-dashboard-data";
 import { REGISTRATION_MIX_COLORS } from "@/lib/admin-dashboard-mix";
 import { requireFreshClubSession } from "@/lib/auth-session";
-import { clubAccessForSession } from "@/lib/club-access-server";
+import { adminClubAccess } from "@/lib/admin-club-access";
 import { clubToday } from "@/lib/club-time";
 import { getClubContext } from "@/lib/club-context";
 import {
@@ -225,7 +225,7 @@ async function AdminDashboardContent() {
   // the sidebar and this quick action could disagree.
   const isBillingAuthorized =
     club.role === "owner" && club.lifecycle !== "archived";
-  const access = await clubAccessForSession(club);
+  const access = await adminClubAccess(club);
   const canMutateContent = access?.admin === "edit";
   const routeAccess: AdminRouteAccessContext = {
     role: club.role,

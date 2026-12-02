@@ -406,8 +406,9 @@ describe("club access decider: phase-7 lifecycle states on a test club", () => {
 });
 
 describe("onzio.club_access and onzio.club_public_access exposure", () => {
-  // Frozen copy of the pre-PR2 TS oracle (isPublicSiteIndexable: open and not
-  // grace, i.e. only "live"), kept here because PR2 deletes it from lib/club-access.ts.
+  // Old-behavior parity oracle: a frozen copy of the pre-PR2 TS
+  // isPublicSiteIndexable (only stored "live" is indexable), kept here because
+  // PR2 deletes it from lib/club-access.ts. Do not change it to track the decider.
   const isPublicSiteIndexable = (access: PublicAccess) => access === "live";
   const indexableToday = (lifecycle: Lifecycle, access: PublicAccess) =>
     lifecycle === "active" && isPublicSiteIndexable(access);

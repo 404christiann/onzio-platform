@@ -238,8 +238,8 @@ describe("public subscription access contract", () => {
   //
   // Trialing follows option B (today's runtime): the decider reads no Stripe
   // status, so a new or trialing club is whatever its stored public_access says,
-  // typically preview (prelaunch). The old "canceling stays live before
-  // paid-through" case is writer clock math (d1: the decider does no clock math).
+  // typically preview (prelaunch). Canceling before paid-through is covered
+  // below as today's runtime: stored live stays live (d1: no clock math).
 
   function clubAccessRpc(row: Record<string, unknown>) {
     const calls: string[] = [];
@@ -286,6 +286,25 @@ describe("public subscription access contract", () => {
       publicSite: "prelaunch",
       admin: "edit",
       reason: "onboarding",
+    });
+    expect(calls).toEqual(["club_access"]);
+  });
+
+  // Replaces the old resolvePublicAccess clock case. Today's runtime (d1): the
+  // decider does no clock math and reads the stored public_access, so a
+  // canceling club whose stored public_access is still live, before its
+  // paid_through, is open with editing for reason live. cancel_at_period_end
+  // and paid_through are not inputs; only the writer moves the stored column.
+  it("canceling with stored live before paid_through is open, editing, reason live (stored column, no clock)", async () => {
+    const accessFor = await loadContract<typeof import("@/lib/club-access").accessFor>(
+      "@/lib/club-access",
+      "accessFor",
+    );
+    const { calls, client } = clubAccessRpc({ public_site: "open", admin: "edit", reason: "live" });
+    await expect(accessFor({ id: clubs.alpha.id }, client)).resolves.toEqual({
+      publicSite: "open",
+      admin: "edit",
+      reason: "live",
     });
     expect(calls).toEqual(["club_access"]);
   });
