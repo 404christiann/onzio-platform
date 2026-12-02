@@ -39,6 +39,8 @@
 .flag { border-radius:999px; padding:2px 8px; font-size:.6875rem; font-weight:600; white-space:nowrap; background:hsl(var(--secondary)); color:hsl(var(--muted-foreground)); }
 .flagWarn { background:hsl(var(--warning)/.15); color:hsl(var(--warning-ink)); }
 .visibility { display:inline-flex; align-items:center; gap:8px; margin-inline-start:auto; font-size:.75rem; color:hsl(var(--muted-foreground)); }
+/* A 44px tap target reaching into .foot's 8px block padding; the negative margin cancels the extra height, so the footer and the 46x28 switch are unchanged. */
+.visibility { min-block-size:44px; margin-block:-8px; cursor:pointer; }
 
 .empty { padding:40px 20px; text-align:center; }
 .empty h2 { margin:0 0 4px; font-size:1rem; font-weight:600; }
@@ -90,6 +92,7 @@
   .row2, .stats2 { grid-template-columns:minmax(0,1fr); }
   .footerBar { flex-direction:column; align-items:stretch; }
   .actions { justify-content:flex-end; }
-  .visibility span[aria-hidden] { display:none; }
+  .foot { flex-wrap:wrap; }
+  .visibility { flex:none; }
 }
 @media (prefers-reduced-motion:reduce) { .item[data-flash] { animation:none; } .face:active { filter:none; } }

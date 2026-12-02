@@ -1,6 +1,6 @@
 "use client";
 
-import type { MouseEvent } from "react";
+import { useId, type MouseEvent } from "react";
 import type { EditTargetId } from "@/lib/admin-edit-targets";
 import { useClubBranding } from "@/components/ClubBrandingProvider";
 import NationalityFlag from "@/components/NationalityFlag";
@@ -31,6 +31,7 @@ export function RosterPlayerCard({ player, totals, flash, switching, onEdit, onV
   const { clubLogoUrl } = useClubBranding();
   const hasPhoto = !isRosterPlaceholderLogo(player.photo_url);
   const name = player.name.trim();
+  const switchId = useId();
   // Click-to-field: every field on the card carries its edit target, keyed by the player's own id (never by position).
   const at = (field: RosterField) => editTargetProps(rosterTarget(player.id, field));
   return (
@@ -69,10 +70,11 @@ export function RosterPlayerCard({ player, totals, flash, switching, onEdit, onV
           {!hasPhoto && <span className={`${styles.flag} ${styles.flagWarn}`}>No photo</span>}
           {!player.active && <span className={styles.flag}>Hidden</span>}
         </span>
-        <span className={styles.visibility}>
+        {/* One control: the visible state word labels the switch, so tapping it toggles too; the switch keeps its own accessible name. */}
+        <label className={styles.visibility} htmlFor={switchId}>
           <span aria-hidden="true">{player.active ? "Shown" : "Hidden"}</span>
-          <AdminSwitch checked={player.active} label={`Show ${name} on the public roster`} disabled={switching} onCheckedChange={onVisibleChange} />
-        </span>
+          <AdminSwitch id={switchId} checked={player.active} label={`Show ${name} on the public roster`} disabled={switching} onCheckedChange={onVisibleChange} />
+        </label>
       </div>
     </li>
   );
