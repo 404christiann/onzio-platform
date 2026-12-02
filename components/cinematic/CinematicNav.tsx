@@ -21,9 +21,10 @@ function NavIcon({ name }: { name: "menu" | "close" | "arrow-left" | "caret-righ
 
 type NavItem = { id: string; label: string; href?: string; externalDestination?: CinematicNavDestination; children?: Array<{ id: string; label: string; href: string; externalDestination?: CinematicNavDestination }> };
 
-/** A page that redirects off-site (its route 307s to the club's form) gets a plain anchor: next/link's RSC prefetch of it fails CORS. */
-function NavLink({ externalRedirect, ...props }: Omit<ComponentProps<"a">, "href" | "ref"> & { href: string; externalRedirect?: boolean }) {
-  return externalRedirect ? <a {...props} /> : <Link {...props} />;
+/** A page that redirects off-site (its route 307s to the club's form) gets a plain anchor: next/link's RSC prefetch of it fails CORS.
+ * `prefetch={false}` is for a page that might redirect: it keeps client-side navigation without the prefetch. */
+function NavLink({ externalRedirect, prefetch, ...props }: Omit<ComponentProps<"a">, "href" | "ref"> & { href: string; externalRedirect?: boolean; prefetch?: false }) {
+  return externalRedirect ? <a {...props} /> : <Link {...props} prefetch={prefetch} />;
 }
 
 function drawerDuration(style: CSSStyleDeclaration) {
@@ -60,7 +61,9 @@ export default function CinematicNav({ editing = false }: { editing?: boolean })
   };
   const childLabel = label;
   // The same data and check the tryouts, media credentials and national anthem routes use to decide whether to redirect.
-  const redirectsOffSite = (key?: CinematicNavDestination) => !!key && !!renderableLink(content?.navigation.destinations[key]);
+  // Until the content arrives (the layout's server read failed and it loads on the client) whether a form page
+  // redirects is unknown, so it keeps ClubPageLink without the prefetch that would fail CORS if it does.
+  const formLink = (key?: CinematicNavDestination) => !key ? {} : content == null ? { prefetch: false as const } : { externalRedirect: !!renderableLink(content.navigation.destinations[key]) };
   const [open, setOpen] = useState<string | null>(null);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [mobileGroup, setMobileGroup] = useState<string | null>(null);
@@ -236,9 +239,9 @@ export default function CinematicNav({ editing = false }: { editing?: boolean })
             {label(item.id, item.label)}<span className="nav-caret" aria-hidden="true" />
           </button>
           <div className="dropdown" id={`${prefix}-${item.id}`} aria-hidden={open !== item.id} inert={open !== item.id}>
-            {item.children.map(child => <NavLink key={child.id} href={child.href} externalRedirect={redirectsOffSite(child.externalDestination)} aria-current={currentGroup === item.id && child.href === pathname ? "page" : undefined} onClick={() => setOpen(null)}>{childLabel(child.id, child.label)}</NavLink>)}
+            {item.children.map(child => <NavLink key={child.id} href={child.href} {...formLink(child.externalDestination)} aria-current={currentGroup === item.id && child.href === pathname ? "page" : undefined} onClick={() => setOpen(null)}>{childLabel(child.id, child.label)}</NavLink>)}
           </div>
-        </div> : <NavLink key={item.id} data-nav-id={item.id} className={`nav-item${isCurrent(item.href) ? " active" : ""}`} href={item.href ?? "/"} externalRedirect={redirectsOffSite(item.externalDestination)} aria-current={isCurrent(item.href) ? "page" : undefined}>{label(item.id, item.label)}</NavLink>)}
+        </div> : <NavLink key={item.id} data-nav-id={item.id} className={`nav-item${isCurrent(item.href) ? " active" : ""}`} href={item.href ?? "/"} {...formLink(item.externalDestination)} aria-current={isCurrent(item.href) ? "page" : undefined}>{label(item.id, item.label)}</NavLink>)}
         <span ref={indicator} className="nav-indicator" aria-hidden="true" />
       </nav>
       {shownPartner?.url && <div className="header-partner" data-transparent-mark={foothillPartner || undefined}><NativeImage src={foothillPartner ? "/images/cinematic/foothill-going-good-places.png" : shownPartner.url} alt={shownPartner.alt} width={foothillPartner ? 1951 : shownPartner.width ?? undefined} height={foothillPartner ? 313 : shownPartner.height ?? undefined} hideOnError /></div>}
@@ -260,13 +263,13 @@ export default function CinematicNav({ editing = false }: { editing?: boolean })
           <button type="button" className="back-menu" onClick={() => { returnGroup.current = mobileGroup; setMobileGroup(null); }}><NavIcon name="arrow-left" /><span>Back to menu</span></button>
           <h2 className="drill-heading" tabIndex={-1} ref={groupHeading}>{label(selectedGroup.id, selectedGroup.label)}</h2>
           <nav className="drill-links" aria-label={label(selectedGroup.id, selectedGroup.label)}>
-            {selectedGroup.children.map(child => <NavLink key={child.id} href={child.href} externalRedirect={redirectsOffSite(child.externalDestination)} onClick={() => closePhone(true)}><span>{childLabel(child.id, child.label)}</span><NavIcon name="caret-right" /></NavLink>)}
+            {selectedGroup.children.map(child => <NavLink key={child.id} href={child.href} {...formLink(child.externalDestination)} onClick={() => closePhone(true)}><span>{childLabel(child.id, child.label)}</span><NavIcon name="caret-right" /></NavLink>)}
           </nav>
         </> : <>
           <div className="quick-links">{ticketsShown && <Link href="/tickets" onClick={() => closePhone(true)}>Buy Tickets</Link>}<Link href="/schedule" onClick={() => closePhone(true)}>{label("schedule", "Schedule")}</Link></div>
           <nav className="phone-nav" aria-label="Phone navigation">{items.map(item => item.children?.length ?
             <button type="button" key={item.id} className="drill-button" data-phone-group={item.id} aria-controls={`${prefix}-phone-content`} onClick={() => setMobileGroup(item.id)}><span>{label(item.id, item.label)}</span><NavIcon name="caret-right" /></button> :
-            <NavLink key={item.id} href={item.href ?? "/"} externalRedirect={redirectsOffSite(item.externalDestination)} aria-current={isCurrent(item.href) ? "page" : undefined} onClick={() => closePhone(true)}>{label(item.id, item.label)}</NavLink>)}
+            <NavLink key={item.id} href={item.href ?? "/"} {...formLink(item.externalDestination)} aria-current={isCurrent(item.href) ? "page" : undefined} onClick={() => closePhone(true)}>{label(item.id, item.label)}</NavLink>)}
           </nav>
         </>}
       </div>

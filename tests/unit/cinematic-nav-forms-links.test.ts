@@ -12,9 +12,11 @@ vi.mock("@/components/ClubBrandingProvider", () => ({ useClubBranding: () => ({ 
 vi.mock("@/components/PublicPageVisibilityProvider", () => ({ usePublicPageVisibility: () => ({}) }));
 vi.mock("@/components/cinematic/CinematicContent", () => ({ useCinematicContent: () => ({ content: fixture.content }) }));
 vi.mock("@/components/cinematic/nav-indicator", () => ({ useNavIndicator: () => ({ nav: { current: null }, bar: { current: null } }) }));
-// Marks every link rendered through ClubPageLink (next/link with prefetch), so it can be told apart from a plain <a>.
+// Marks every link rendered through ClubPageLink (next/link), so it can be told apart from a plain <a>, and marks
+// prefetch={false} explicitly: React drops a boolean false attribute from a native <a>.
 vi.mock("@/components/ClubPageLink", () => ({
-  default: ({ children, ...props }: { children?: ReactNode; href: string }) => createElement("a", { ...props, "data-club-page-link": "" }, children),
+  default: ({ children, prefetch, ...props }: { children?: ReactNode; href: string; prefetch?: boolean | null }) =>
+    createElement("a", { ...props, "data-club-page-link": "", "data-prefetch": prefetch === false ? "false" : undefined }, children),
 }));
 import CinematicNav from "@/components/cinematic/CinematicNav";
 
@@ -31,12 +33,20 @@ const forms: Record<CinematicNavDestination, string> = {
 
 const anchors = (root: ParentNode, href: string) => Array.from(root.querySelectorAll<HTMLAnchorElement>(`a[href="${href}"]`));
 const viaClubPageLink = (anchor: Element) => anchor.hasAttribute("data-club-page-link");
+const prefetchDisabled = (anchor: Element) => anchor.getAttribute("data-prefetch") === "false";
 
-/** With a form URL set the route 307s off-site, so its nav link is a plain <a>. Blank, the route renders an in-site page. */
+/** With a form URL set the route 307s off-site, so its nav link is a plain <a>. Blank, the route renders an in-site page.
+ * Before the content loads (null) either may happen, so the link stays on ClubPageLink without prefetch. */
 const cases = [
-  { name: "with form URLs set", plain: true, content: () => { const content = defaultCinematicHomepageContent(); content.navigation.destinations = { ...forms }; return content; } },
-  { name: "with blank destinations", plain: false, content: () => defaultCinematicHomepageContent() },
+  { name: "with form URLs set", plain: true, unprefetched: false, how: "as plain anchors", content: () => { const content = defaultCinematicHomepageContent(); content.navigation.destinations = { ...forms }; return content; } },
+  { name: "with blank destinations", plain: false, unprefetched: false, how: "through ClubPageLink", content: () => defaultCinematicHomepageContent() },
+  { name: "while content is still loading", plain: false, unprefetched: true, how: "through ClubPageLink without prefetch", content: () => null },
 ];
+/** Every other nav link: ClubPageLink with its default prefetch. */
+const expectPrefetchingClubPageLink = (anchor: Element, href: string) => {
+  expect(viaClubPageLink(anchor), href).toBe(true);
+  expect(prefetchDisabled(anchor), href).toBe(false);
+};
 
 describe("cinematic nav: pages that may redirect to a form", () => {
   it("keys exactly the tryouts, media credentials and national anthem links to their destinations", () => {
@@ -47,20 +57,25 @@ describe("cinematic nav: pages that may redirect to a form", () => {
     ]);
   });
 
-  describe.each(cases)("$name", ({ plain, content }) => {
+  describe.each(cases)("$name", ({ plain, unprefetched, how, content }) => {
     beforeEach(() => { fixture.content = content(); });
+    const expectFormLink = (anchor: Element, href: string) => {
+      expect(viaClubPageLink(anchor), href).toBe(!plain);
+      expect(prefetchDisabled(anchor), href).toBe(unprefetched);
+    };
 
-    it(`renders them ${plain ? "as plain anchors" : "through ClubPageLink"} in the desktop drop-downs, and every other page through ClubPageLink`, () => {
+    it(`renders them ${how} in the desktop drop-downs, and every other page through prefetching ClubPageLink`, () => {
       const doc = new DOMParser().parseFromString(renderToStaticMarkup(createElement(CinematicNav)), "text/html");
       const desktop = doc.querySelector(".desktop-nav")!;
       for (const href of formHrefs) {
         expect(anchors(desktop, href), href).toHaveLength(1);
-        expect(viaClubPageLink(anchors(desktop, href)[0]), href).toBe(!plain);
+        expectFormLink(anchors(desktop, href)[0], href);
       }
       for (const href of pages) {
         expect(anchors(doc, href).length, href).toBeGreaterThan(0);
-        for (const anchor of anchors(doc, href)) expect(viaClubPageLink(anchor), href).toBe(true);
+        for (const anchor of anchors(doc, href)) expectPrefetchingClubPageLink(anchor, href);
       }
+      expectPrefetchingClubPageLink(doc.querySelector(".crest-link")!, "/");
     });
 
     describe("phone navigation", () => {
@@ -80,26 +95,26 @@ describe("cinematic nav: pages that may redirect to a form", () => {
       });
       afterEach(() => { act(() => root.unmount()); container.remove(); });
 
-      it.each([["club", "/tryouts"], ["stadium-group", "/stadium/media-credentials"], ["community", "/community/national-anthem"]])(`opens %s and renders %s ${plain ? "as a plain anchor" : "through ClubPageLink"}, beside ClubPageLink siblings`, (group, href) => {
+      it.each([["club", "/tryouts"], ["stadium-group", "/stadium/media-credentials"], ["community", "/community/national-anthem"]])(`opens %s and renders %s ${how}, beside prefetching ClubPageLink siblings`, (group, href) => {
         act(() => root.render(createElement(CinematicNav)));
         const drawer = container.querySelector("dialog")!;
         act(() => drawer.querySelector<HTMLButtonElement>(`[data-phone-group="${group}"]`)!.click());
         const drill = drawer.querySelector(".drill-links")!;
         expect(anchors(drill, href)).toHaveLength(1);
-        expect(viaClubPageLink(anchors(drill, href)[0])).toBe(!plain);
+        expectFormLink(anchors(drill, href)[0], href);
         const others = Array.from(drill.querySelectorAll("a")).filter(anchor => anchor.getAttribute("href") !== href);
         expect(others.length).toBeGreaterThan(0);
-        for (const anchor of others) expect(viaClubPageLink(anchor), anchor.getAttribute("href")!).toBe(true);
+        for (const anchor of others) expectPrefetchingClubPageLink(anchor, anchor.getAttribute("href")!);
       });
 
-      it("keeps Buy Tickets, Schedule and Shop on ClubPageLink in the phone menu", () => {
+      it("keeps Buy Tickets, Schedule and Shop on prefetching ClubPageLink in the phone menu", () => {
         act(() => root.render(createElement(CinematicNav)));
         const drawer = container.querySelector("dialog")!;
         for (const href of ["/tickets", "/schedule", "/shop"]) {
           // /schedule legitimately appears twice: in .quick-links and as the top-level Schedule item.
           const matches = anchors(drawer, href);
           expect(matches.length, href).toBeGreaterThanOrEqual(1);
-          for (const anchor of matches) expect(viaClubPageLink(anchor), href).toBe(true);
+          for (const anchor of matches) expectPrefetchingClubPageLink(anchor, href);
         }
       });
     });
