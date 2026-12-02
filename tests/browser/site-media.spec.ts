@@ -83,7 +83,11 @@ test("every public route renders direct healthy images", async ({ page }) => {
   }
 
   await page.goto("/roster", { waitUntil: "domcontentloaded" });
-  const playerCard = page.locator("[data-roster-player-card='true']").first();
+  // Legacy PlayerCard sets data-roster-player-card; the cinematic roster
+  // (CinematicRoster) renders button.squad-card[data-player-id] instead.
+  const playerCard = page
+    .locator("[data-roster-player-card='true'], button.squad-card[data-player-id]")
+    .first();
   await expect(playerCard).toBeVisible();
   await playerCard.click();
   await expectHealthyMedia(
