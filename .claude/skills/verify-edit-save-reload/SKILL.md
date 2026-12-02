@@ -19,7 +19,7 @@ All of it runs against the shared local stack. Wrap the server and the run with
 2. Export the test environment: `set -a; . ./.env.test; set +a`.
 3. App on port 3110, serving `alpha.localhost`, with a loopback-only `.env.local`. Use a production build
    (`npm run build && npx next start -p 3110`). `next dev` works for lane 1 and the roster persist
-   test, but see the dev-server caveat below.
+   test, but see "What the public steps prove" below.
 4. Sign in as the synthetic Alpha owner: `node scripts/homepage-local-auth.mjs`. This writes
    `/private/tmp/onzio-homepage-tests/local-auth.json`.
 
@@ -55,7 +55,8 @@ Lane 1, About (`/admin/about`, Page heading field, public `/club/about`):
 
 1. **edit, save, hard reload, public**: the heading is set to `vesr-about-<ms>`. Save sends the POST and the
    button reaches `data-state="saved"`. The editor GET returns the token, a hard reload shows it in the field,
-   and the public `/club/about` h1 shows it at once (the route calls `revalidateClub`). The original
+   and the server-rendered public `/club/about` h1 shows it at once (the route also calls `revalidateClub`;
+   see "What the public steps prove" for why this does not test that call). The original
    About content is then saved back through the same route.
 2. **empty heading refused**: with the heading cleared, Save shows "Add a page heading before saving.",
    and no POST to `/api/admin/about-editor` is sent. After a reload, the field and the editor GET (revision and content)
@@ -78,11 +79,43 @@ The roster lane restores the original hometown in `afterAll` (local database at 
 Classic roster (and branding) writes go through `createClient()` from `lib/admin-client.ts`, which POSTs
 to `/api/admin/data`. That route calls `revalidateClub(club.id)` on every non-select operation
 (`app/api/admin/data/route.ts`), so test 5 is expected to pass. Do not add waits to make it pass.
+`tests/architecture/admin-writes-through-data-route.test.ts` keeps admin UI code from importing a
+direct browser Supabase client, so table writes cannot bypass this route.
 
-**Dev-server caveat:** Alpha's public `/roster` (Academy) is client-rendered, and `next dev` ignores
-`revalidate`, so on Alpha test 5 sees fresh data either way. A green test 5 does not prove revalidation:
-a stale-public regression (for example, the route no longer revalidating) is only observable on a
-production build against a server-rendered club.
+## What the public steps prove
+
+Neither public step can catch a missing `revalidateClub`, even on a production build of Alpha:
+
+- **Roster (test 5)**: `app/(public)/roster/page.tsx` is a client component (`"use client"`,
+  `force-dynamic`) that calls `fetchRoster` from `lib/queries.ts` in the browser. There is no
+  server-rendered roster read on Alpha, so a green test 5 proves the token reached the database and
+  the public read path, not that the server cache was invalidated.
+- **About (test 1)**: `app/(public)/club/about/page.tsx` is server-rendered, so test 1 does prove a
+  server-side public read of the saved row on a production build. But it reads through
+  `fetchAboutClubContent` (`lib/queries.ts`) directly, not through `cachedPublicClubRead`
+  (`lib/public-club-cache.ts`), and `app/(public)/layout.tsx` is `force-dynamic`. That read is not
+  cached, so it would be fresh even if the route stopped calling `revalidateClub`.
+
+The static guard `tests/architecture/editor-routes-revalidate.test.ts` checks that the routes call
+`revalidateClub`. A stale-public regression only shows at runtime on a club whose public page reads
+through `cachedPublicClubRead`, which this skill does not drive. `next dev` also ignores `revalidate`,
+so a dev server cannot show it either.
+
+## CI
+
+`.github/workflows/verify-edit-save-reload.yml` ("Verify edit save reload") runs this skill on pull requests
+that touch `app/admin/**`, `components/admin/**`, `app/api/admin/**`, `lib/admin-client.ts`,
+`lib/revalidate-club.ts`, this skill, or the workflow file. It can also be started by hand
+(`workflow_dispatch`). It is not a required check and uses no secrets.
+
+It follows `db.yml`: it starts local Supabase on the runner (CLI 2.109.1, same `-x` list, so Auth and
+Mailpit stay up), runs `supabase db reset` (seeded Alpha and synthetic users), and exports the local keys.
+Then it runs `npm run build`, starts `next start -p 3110`, and waits for `alpha.localhost:3110`. The
+middleware resolves `*.localhost` by slug, so no domain setup is needed. It then runs
+`scripts/homepage-local-auth.mjs` into `/private/tmp/onzio-homepage-tests` and runs the Playwright config
+with `VESR_OUT=$RUNNER_TEMP/vesr`. The `verify-edit-save-reload` artifact holds the screenshots, traces,
+and JSON report. The job always uploads it, and prints the app server log if the job fails. CI runs on a
+production build, so the limits in "What the public steps prove" apply.
 
 ## Scope notes
 

@@ -1,0 +1,136 @@
+name: Verify edit save reload
+
+# Runs the verify-edit-save-reload skill (.claude/skills/verify-edit-save-reload) in CI: a production build of the app
+# on port 3110 serving synthetic Alpha at alpha.localhost, against a local Supabase stack started on the runner.
+# No secrets: the stack's keys are the fixed local demo keys, and the skill refuses any base URL that is not
+# *.localhost. Not a required check.
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "app/admin/**"
+      - "components/admin/**"
+      - "app/api/admin/**"
+      - "lib/admin-client.ts"
+      - "lib/revalidate-club.ts"
+      - ".claude/skills/verify-edit-save-reload/**"
+      - ".github/workflows/verify-edit-save-reload.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  verify-edit-save-reload:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      VESR_OUT: ${{ runner.temp }}/vesr
+      VESR_BASE_URL: http://alpha.localhost:3110
+      NEXT_SERVER_LOG: ${{ runner.temp }}/next-server.log
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Use Node.js 22
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      # Same CLI as db.yml.
+      - name: Set up Supabase CLI
+        uses: supabase/setup-cli@v1
+        with:
+          version: 2.109.1
+
+      - name: Install dependencies
+        run: npm ci
+
+      # Same exclusions as db.yml: Auth and Mailpit (54324, for the email sign-in code) stay up.
+      - name: Start local Supabase
+        run: supabase start -x studio,imgproxy,edge-runtime,logflare,vector,realtime,supavisor
+
+      # The seed creates the synthetic Alpha club and its owner/admin users.
+      - name: Reset the local database
+        run: supabase db reset
+
+      - name: Check Auth and Mailpit
+        run: |
+          eval "$(supabase status -o env)"
+          curl -fsS -o /dev/null -H "apikey: $ANON_KEY" "$API_URL/auth/v1/health"
+          curl -fsS -o /dev/null http://127.0.0.1:54324/api/v1/messages
+
+      # As db.yml. The app resolves *.localhost hosts by slug (middleware.ts, lib/club-context.ts), so
+      # alpha.localhost reaches Alpha without any root-domain or club_domains setting.
+      - name: Export the local test environment
+        run: |
+          eval "$(supabase status -o env)"
+          {
+            echo "SUPABASE_LOCAL=1"
+            echo "SUPABASE_TEST_URL=$API_URL"
+            echo "SUPABASE_TEST_ANON_KEY=$ANON_KEY"
+            echo "SUPABASE_TEST_SERVICE_ROLE_KEY=$SERVICE_ROLE_KEY"
+            echo "SUPABASE_TEST_JWT_SECRET=$JWT_SECRET"
+            echo "SUPABASE_DB_URL=$DB_URL"
+            echo "NEXT_PUBLIC_SUPABASE_URL=$API_URL"
+            echo "NEXT_PUBLIC_SUPABASE_ANON_KEY=$ANON_KEY"
+            echo "SUPABASE_SERVICE_ROLE_KEY=$SERVICE_ROLE_KEY"
+            echo "STRIPE_TEST_SECRET_KEY=sk_test_contract_only"
+            echo "STRIPE_TEST_WEBHOOK_SECRET=whsec_test_contract_only"
+            echo "STRIPE_CONNECT_WEBHOOK_SECRET=whsec_test_connect_contract_only"
+            echo "STRIPE_PRICE_ID_STARTER=price_test_starter"
+            echo "STRIPE_PRICE_ID_PRO=price_test_pro"
+            echo "ONZIO_ENVIRONMENT=staging"
+            echo "NEXT_TELEMETRY_DISABLED=1"
+          } >> "$GITHUB_ENV"
+
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Build the app
+        run: npm run build
+
+      - name: Start the app on port 3110
+        run: |
+          nohup npx next start -p 3110 > "$NEXT_SERVER_LOG" 2>&1 &
+          for attempt in $(seq 1 60); do
+            if curl -fsS -o /dev/null --resolve alpha.localhost:3110:127.0.0.1 http://alpha.localhost:3110/; then
+              echo "App is up after ${attempt} attempt(s)."
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "App did not respond on http://alpha.localhost:3110 within 120s." >&2
+          cat "$NEXT_SERVER_LOG" >&2
+          exit 1
+
+      # scripts/homepage-local-auth.mjs writes the signed-in storage state here.
+      - name: Prepare the auth state directory
+        run: |
+          sudo mkdir -p /private/tmp/onzio-homepage-tests
+          sudo chown -R "$(id -u):$(id -g)" /private/tmp/onzio-homepage-tests
+
+      - name: Sign in as the synthetic Alpha owner
+        run: node scripts/homepage-local-auth.mjs
+
+      - name: Run verify-edit-save-reload
+        run: npx playwright test --config .claude/skills/verify-edit-save-reload/playwright.config.ts
+
+      - name: Upload screenshots and traces
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: verify-edit-save-reload
+          path: ${{ runner.temp }}/vesr
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Dump the app server log
+        if: failure()
+        run: cat "$NEXT_SERVER_LOG" || true
