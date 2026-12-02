@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { previewDocumentReady } from "@/components/admin/preview-frame-document";
 import { usePreviewLinkGuard } from "@/components/admin/ui/editor-kit/previewLinkGuard";
 import { markPageEditorFocusTarget } from "@/lib/page-editor-focus";
 
@@ -50,7 +51,7 @@ export default function ProgramCanvasFrame({
     const mount = () => {
       observer?.disconnect();
       const documentInFrame = frame.contentDocument;
-      if (!documentInFrame) return;
+      if (!previewDocumentReady(documentInFrame)) return;
       documentInFrame.documentElement.lang = "en";
       documentInFrame.documentElement.className = document.documentElement.className.replace(/\bdark\b/g, "");
       const sync = () => {

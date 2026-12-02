@@ -4,6 +4,7 @@ import { memo, startTransition, useEffect, useRef, useState, type CSSProperties 
 import { createPortal } from "react-dom";
 import CinematicAvenirFonts from "@/components/cinematic/CinematicAvenirFonts";
 import CinematicCrest from "@/components/cinematic/CinematicCrest";
+import { previewDocumentReady } from "@/components/admin/preview-frame-document";
 import { usePreviewLinkGuard } from "@/components/admin/ui/editor-kit/previewLinkGuard";
 import { RangeSlider, type SliderRange } from "@/components/admin/ui/editor-kit";
 import { prefersReducedMotion } from "@/components/admin/ui/editor-kit/editTargets";
@@ -90,7 +91,7 @@ export const CrestIconPreview = memo(function CrestIconPreview({ features, index
     const mount = () => {
       observer?.disconnect();
       const doc = iframe.contentDocument;
-      if (!doc?.head || !doc.body) return;
+      if (!previewDocumentReady(doc)) return;
       // A card moved with Earlier/Later reloads its frame: hide it until the new document has its styles.
       setBody(current => current?.ownerDocument === doc ? current : null);
       doc.documentElement.lang = "en";

@@ -70,9 +70,11 @@ test("renders every roster card when optimization is unavailable", async ({
       .toContain("/storage/v1/object/public/onzio-media/");
   }
 
-  const firstPlayerCard = page.locator(
-    '[data-roster-player-card="true"]',
-  ).first();
+  // Legacy PlayerCard sets data-roster-player-card; the cinematic roster
+  // (CinematicRoster) renders button.squad-card[data-player-id] instead.
+  const firstPlayerCard = page
+    .locator("[data-roster-player-card='true'], button.squad-card[data-player-id]")
+    .first();
   await firstPlayerCard.click();
   await expectLoadedImages(page.locator('[data-roster-modal-image="true"]'));
 });

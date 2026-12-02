@@ -11,16 +11,19 @@ import type { DBSiteSocialLink } from "@/lib/db-types";
 import { fetchSiteSocialLinks } from "@/lib/queries";
 import { withoutHiddenPageLinks } from "@/lib/public-page-visibility";
 import type { FooterOverrides } from "@/components/Footer";
+import type { CinematicNavDestination } from "@/lib/cinematic-homepage-content";
 import { useCinematicContent } from "./CinematicContent";
 import CinematicSocialLink from "./CinematicSocialLink";
+import { formLink, NavLink } from "./form-nav-link";
 import { cinematicDisplaySocialLinks } from "./social-platform";
 
 
-const LINKS = [
+// Tryouts is the footer's only page that may redirect to a form; it uses the nav's plain-anchor/no-prefetch rule.
+const LINKS: { id: string; label: string; href: string; externalDestination?: CinematicNavDestination }[] = [
   { id: "home", label: "HOME", href: "/" }, { id: "club", label: "CLUB", href: "/club/about" },
   { id: "shop", label: "SHOP", href: "/shop" }, { id: "stadium-group", label: "STADIUM", href: "/stadium" },
   { id: "tickets", label: "TICKETS", href: "/tickets" }, { id: "schedule", label: "SCHEDULE", href: "/schedule" },
-  { id: "tryouts", label: "TRYOUT", href: "/tryouts" }, { id: "contact", label: "CONTACT", href: "/contact" },
+  { id: "tryouts", label: "TRYOUT", href: "/tryouts", externalDestination: "tryouts" }, { id: "contact", label: "CONTACT", href: "/contact" },
 ];
 
 
@@ -42,7 +45,7 @@ export default function CinematicFooter({ overrides }: { overrides?: FooterOverr
       // An owner-uploaded footer logo (e.g. a sub-mark) replaces the crest, name and tagline.
       ? <Link className="footer-brand footer-logo" href="/"><NativeImage src={footerLogo.url} alt={footerLogo.alt || club.name} width={footerLogo.width ?? undefined} height={footerLogo.height ?? undefined} loading="lazy" /></Link>
       : <Link className="footer-brand" href="/">{clubLogoUrl && <NativeImage src={clubLogoUrl} alt={`${club.name} crest`} width={52} height={52} />}<span><strong>{club.name}</strong>{(overrides?.tagline ?? footerTagline) && <small>{overrides?.tagline ?? footerTagline}</small>}</span></Link>}
-      <nav aria-label="Footer navigation">{withoutHiddenPageLinks(LINKS.filter(item => item.id !== "shop" || club.storeEnabled), { publicPageVisibility: visibility }).map(item => <Link key={item.id} href={item.href}>{content?.navigation.labels[item.id] || item.label}</Link>)}</nav>
+      <nav aria-label="Footer navigation">{withoutHiddenPageLinks(LINKS.filter(item => item.id !== "shop" || club.storeEnabled), { publicPageVisibility: visibility }).map(item => <NavLink key={item.id} href={item.href} {...formLink(content, item.externalDestination)}>{content?.navigation.labels[item.id] || item.label}</NavLink>)}</nav>
       <div className="socials">{links.map(social => <CinematicSocialLink key={social.id} social={social} />)}</div>
     </div>
     <p>© {new Date().getFullYear()} {club.name}. All rights reserved.</p>
