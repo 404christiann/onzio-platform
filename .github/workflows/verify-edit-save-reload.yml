@@ -92,7 +92,9 @@ jobs:
             echo "STRIPE_CONNECT_WEBHOOK_SECRET=whsec_test_connect_contract_only"
             echo "STRIPE_PRICE_ID_STARTER=price_test_starter"
             echo "STRIPE_PRICE_ID_PRO=price_test_pro"
-            echo "ONZIO_ENVIRONMENT=staging"
+            # Seeded synthetic Alpha club_domains rows are environment 'production';
+            # lib/club-context.ts filters on ONZIO_ENVIRONMENT, so staging gives PRIMARY_DOMAIN_REQUIRED.
+            echo "ONZIO_ENVIRONMENT=production"
             echo "NEXT_TELEMETRY_DISABLED=1"
           } >> "$GITHUB_ENV"
 
