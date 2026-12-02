@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { posix, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
@@ -7,6 +7,9 @@ import { describe, expect, it } from "vitest";
 // that route checks the session and club role and calls revalidateClub (see
 // tests/architecture/editor-routes-revalidate.test.ts). A direct browser client would bypass both.
 // Storage uploads through the admin-client's .storage are fine: they do not import a banned module.
+// Admin code may still load browser-client code indirectly: every lib/** module reachable from admin
+// files through the import graph that imports a browser client (found dynamically, so a new helper is
+// covered at once), and every allowlisted admin file, must make no insert/update/upsert/delete/rpc call.
 
 const root = resolve(import.meta.dirname, "../..");
 const ADMIN_DIRS = ["app/admin", "components/admin"];
@@ -30,6 +33,25 @@ const ALLOWLIST: Record<string, string> = {
 // .from(...).insert/update/upsert/delete(, allowing whitespace and newlines between the links.
 const TABLE_WRITE_RE = /\.from\(\s*[^)]*\)\s*\.\s*(?:insert|update|upsert|delete)\s*\(/;
 const QUERY_WRITE_RE = /\.\s*(?:insert|update|upsert|delete|rpc)\s*\(/;
+
+// Any .insert( .update( .upsert( .delete( .rpc( call, chained or not. Storage calls
+// (.storage.from(..).upload/remove/list/move/copy/createSignedUrl...) are not in the list.
+// It also matches Map/Set .delete( and read-only .rpc(; those go in WRITE_CALL_EXCEPTIONS, never in a looser regex.
+const WRITE_METHODS = ["insert", "update", "upsert", "delete", "rpc"] as const;
+type WriteMethod = (typeof WRITE_METHODS)[number];
+const WRITE_CALL_RE = new RegExp(`\\.\\s*(${WRITE_METHODS.join("|")})\\s*\\(`, "g");
+
+// The one sanctioned admin writer: lib/admin-client.ts writes only by fetch to /api/admin/data
+// (and the storage/media routes). It imports lib/supabase-browser for the auth session, so it is
+// excluded from the read-only helper set and checked on its own below.
+const SANCTIONED_WRITER = "lib/admin-client.ts";
+
+// Per file, per method: a write-looking call that is not a Supabase write. One-line reason each; the
+// rot check fails if the file is no longer checked or the method no longer matches in it.
+const WRITE_CALL_EXCEPTIONS: Record<string, Partial<Record<WriteMethod, string>>> = {};
+
+// Imports that are not code modules and so have no file to follow.
+const ASSET_IMPORT_RE = /\.(?:css|scss|sass|svg|png|jpe?g|gif|webp|avif|ico|json|md|txt|woff2?)$/i;
 
 function walk(dir: string): string[] {
   const out: string[] = [];
@@ -79,8 +101,64 @@ function bannedImports(file: string, source: string): string[] {
   return hits;
 }
 
+// "lib/x" -> the file it loads: lib/x.ts, lib/x.tsx, lib/x/index.ts or lib/x/index.tsx.
+function resolveModuleFile(module: string): string | null {
+  for (const candidate of [`${module}.ts`, `${module}.tsx`, `${module}/index.ts`, `${module}/index.tsx`]) {
+    const abs = resolve(root, candidate);
+    if (existsSync(abs) && statSync(abs).isFile()) return candidate;
+  }
+  return null;
+}
+
+// Every lib/** file reachable from the seeds through relative or "@/" imports, following lib -> lib edges
+// transitively (lib only). Local code imports that resolve to no file are returned, so a resolver gap
+// fails loudly instead of silently shrinking the helper set.
+function libImportClosure(seeds: string[]): { reached: string[]; unresolved: string[] } {
+  const reached = new Set<string>();
+  const unresolved: string[] = [];
+  const queue = [...seeds];
+  for (let i = 0; i < queue.length; i++) {
+    const file = queue[i];
+    for (const { specifier } of importsOf(read(file))) {
+      const resolvedModule = toRepoModule(file, specifier);
+      if (resolvedModule === null) continue;
+      const target = resolveModuleFile(resolvedModule);
+      if (target === null) {
+        if (!ASSET_IMPORT_RE.test(specifier)) unresolved.push(`${file} -> ${specifier}`);
+        continue;
+      }
+      if (!target.startsWith("lib/") || reached.has(target)) continue;
+      reached.add(target);
+      queue.push(target);
+    }
+  }
+  return { reached: [...reached].sort(), unresolved };
+}
+
+type WriteCall = { method: WriteMethod; line: number; text: string };
+
+function writeCalls(source: string): WriteCall[] {
+  return [...source.matchAll(WRITE_CALL_RE)].map((m) => {
+    const line = source.slice(0, m.index).split("\n").length;
+    return { method: m[1] as WriteMethod, line, text: source.split("\n")[line - 1].trim() };
+  });
+}
+
+function unexemptedWriteCalls(path: string): string[] {
+  const exempt = WRITE_CALL_EXCEPTIONS[path] ?? {};
+  return writeCalls(read(path))
+    .filter(({ method }) => !(method in exempt))
+    .map(({ method, line, text }) => `${path}:${line} .${method}( -> ${text}`);
+}
+
 const allFiles = ADMIN_DIRS.flatMap(walk);
 const checkedFiles = allFiles.filter((path) => !(path in ALLOWLIST));
+const libClosure = libImportClosure(allFiles);
+// lib helpers admin code loads that import a browser Supabase client themselves.
+const browserClientHelpers = libClosure.reached.filter(
+  (path) => path !== SANCTIONED_WRITER && bannedImports(path, read(path)).length > 0,
+);
+const readOnlyCheckedFiles = new Set([...browserClientHelpers, ...Object.keys(ALLOWLIST)]);
 
 describe("admin file discovery", () => {
   it("finds admin files, including ones that write through lib/admin-client", () => {
@@ -124,6 +202,106 @@ describe("banned-import detector", () => {
   it("detects multi-line table writes", () => {
     expect(TABLE_WRITE_RE.test('db\n  .from("players")\n  .update({ hometown })')).toBe(true);
     expect(TABLE_WRITE_RE.test('db.storage.from("media").upload(path, file)')).toBe(false);
+  });
+});
+
+describe("write-call detector", () => {
+  it.each([
+    ['db.from("players").update({ hometown })', "update"],
+    ['db\n  .from("players")\n  .delete()\n  .eq("id", id)', "delete"],
+    ['client.schema("onzio").from("t").insert([row])', "insert"],
+    ['db.from("t") . upsert ({ id })', "upsert"],
+    ['supabase.rpc("save_about_editor", { payload })', "rpc"],
+    ['supabase\n  .rpc("x")', "rpc"],
+    ["export const _x = (c: any) => c.from(\"t\").update({});", "update"],
+    // Not a Supabase write, matched on purpose: such a hit needs a WRITE_CALL_EXCEPTIONS entry.
+    ["seen.delete(key)", "delete"],
+  ])("flags %s", (source, method) => {
+    expect(writeCalls(source).map((call) => call.method)).toEqual([method]);
+  });
+
+  it.each([
+    ['db.storage.from("media").upload(path, file)'],
+    ['db.storage.from("media").remove([path])'],
+    ['db.from("players").select("*").eq("id", id)'],
+    ["const update = (patch: Patch) => patch;"],
+    ["function insert(row: Row) {}"],
+    ["supabase.auth.updateUser({ email })"],
+    ["node.insertBefore(child, ref)"],
+    ["rpcCall(\"x\")"],
+    ["row.deleted_at(now)"],
+    ["// update the roster"],
+  ])("allows %s", (source) => {
+    expect(writeCalls(source)).toEqual([]);
+  });
+
+  it("reports the line of each call", () => {
+    expect(writeCalls('const a = 1;\nconst b = 2;\ndb.from("t").insert({})')).toEqual([
+      { method: "insert", line: 3, text: 'db.from("t").insert({})' },
+    ]);
+  });
+});
+
+describe("lib helper discovery", () => {
+  it("resolves every relative and @/ code import reachable from admin code", () => {
+    expect(libClosure.unresolved, "these imports resolve to no file; fix resolveModuleFile").toEqual([]);
+  });
+
+  it("reaches the sanctioned writer and finds the known browser-client helpers", () => {
+    expect(libClosure.reached).toContain(SANCTIONED_WRITER);
+    expect(browserClientHelpers).not.toContain(SANCTIONED_WRITER);
+    expect(browserClientHelpers).toContain("lib/queries.ts");
+    expect(browserClientHelpers).toContain("lib/admin-dashboard-data.ts");
+    expect(browserClientHelpers.length).toBeGreaterThanOrEqual(6);
+  });
+});
+
+describe("lib helpers that admin code loads and that import a browser client stay read-only", () => {
+  // Admin code imports these (directly or through other lib modules), and they reach Supabase with a
+  // browser client. A write here would run in the admin's browser and bypass /api/admin/data.
+  it.each(browserClientHelpers)("%s", (path) => {
+    expect(
+      unexemptedWriteCalls(path),
+      `${path} is loaded by admin UI code and imports a browser Supabase client, so it must not insert/update/upsert/delete/rpc; move the write to createClient() from "@/lib/admin-client"`,
+    ).toEqual([]);
+  });
+});
+
+describe("allowlisted admin files make no write calls", () => {
+  it.each(Object.keys(ALLOWLIST))("%s", (path) => {
+    expect(
+      unexemptedWriteCalls(path),
+      `${path} is allowlisted to import a browser Supabase client, so it must not insert/update/upsert/delete/rpc; move the write to createClient() from "@/lib/admin-client"`,
+    ).toEqual([]);
+  });
+});
+
+describe("sanctioned writer", () => {
+  it(`${SANCTIONED_WRITER} writes only through fetch to /api/admin/data, never a direct table call`, () => {
+    const source = read(SANCTIONED_WRITER);
+    expect(source).toContain('fetch("/api/admin/data"');
+    expect(
+      writeCalls(source).map(({ method, line, text }) => `${SANCTIONED_WRITER}:${line} .${method}( -> ${text}`),
+      `${SANCTIONED_WRITER} must send writes to /api/admin/data, not call the Supabase client directly`,
+    ).toEqual([]);
+  });
+});
+
+describe("write-call exceptions", () => {
+  it("every entry has a reason, is a checked file, and still matches", () => {
+    const problems: string[] = [];
+    for (const [path, methods] of Object.entries(WRITE_CALL_EXCEPTIONS)) {
+      if (!readOnlyCheckedFiles.has(path)) {
+        problems.push(`${path}: no longer a checked helper or allowlisted file; remove its exception`);
+        continue;
+      }
+      const matched = new Set(writeCalls(read(path)).map((call) => call.method));
+      for (const [method, reason] of Object.entries(methods)) {
+        if (!reason?.trim()) problems.push(`${path} .${method}(: needs a one-line reason`);
+        if (!matched.has(method as WriteMethod)) problems.push(`${path} no longer calls .${method}(; remove the exception`);
+      }
+    }
+    expect(problems).toEqual([]);
   });
 });
 

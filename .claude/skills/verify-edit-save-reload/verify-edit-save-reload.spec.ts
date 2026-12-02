@@ -6,7 +6,7 @@
 import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { Client } from "pg";
-import { expect, request as playwrightRequest, test, type Page, type TestInfo } from "@playwright/test";
+import { expect, request as playwrightRequest, test, type APIRequestContext, type Page, type TestInfo } from "@playwright/test";
 import { EMPTY_ABOUT_PAGE_CONTENT } from "../../../lib/about-content";
 import { aboutPageEditableContent } from "../../../lib/about-editor/save";
 import type { DBAboutPageContent } from "../../../lib/db-types";
@@ -45,6 +45,51 @@ async function go(page: Page, path: string) {
   if (!isLocalHost(new URL(page.url()).hostname)) throw new Error(`Navigation left local hosts: ${page.url()}`);
 }
 
+// Alpha Keeper's hometown, read from the local database.
+async function readKeeperHometown(): Promise<string | null> {
+  const db = localDb();
+  await db.connect();
+  try {
+    return (await db.query<{ hometown: string }>("select hometown from onzio.players where club_id=$1 and id=$2", [ALPHA, ALPHA_KEEPER])).rows[0]?.hometown ?? null;
+  } finally { await db.end(); }
+}
+
+// Set Alpha Keeper's hometown through the classic roster's own save path. The body is what execute() in
+// lib/admin-client.ts sends for createClient().from("players").update(payload).eq("id", id)
+// (components/admin/roster/ClassicRosterPage.tsx). POST /api/admin/data calls revalidateClub(club.id)
+// after every non-select operation that returns no error (app/api/admin/data/route.ts). The signed-in
+// request context is built from the storage state, so this also works in afterAll, which has no page.
+async function saveKeeperHometownViaAdminData(hometown: string) {
+  const admin = await playwrightRequest.newContext({ baseURL: BASE_URL, storageState: STORAGE });
+  try {
+    const response = await admin.post("/api/admin/data", {
+      headers: { "Content-Type": "application/json" },
+      data: {
+        table: "players",
+        operation: "update",
+        columns: "*",
+        filters: [{ kind: "eq", column: "id", value: ALPHA_KEEPER }],
+        payload: { hometown },
+      },
+    });
+    const body = await response.text();
+    expect(response.ok(), body).toBe(true);
+    expect(JSON.parse(body).error, body).toBeNull();
+  } finally {
+    await admin.dispose();
+  }
+  expect(await readKeeperHometown()).toBe(hometown);
+}
+
+// Drop Alpha's public cache (tag club:<ALPHA>) with a committed write that changes nothing: Alpha Keeper's
+// current hometown is saved back unchanged through POST /api/admin/data. Use it after a direct database
+// change, which revalidates nothing by itself.
+async function revalidateAlphaViaAdminData() {
+  const hometown = await readKeeperHometown();
+  if (hometown === null) throw new Error("Seeded Alpha Keeper is missing from local Supabase; cannot revalidate Alpha.");
+  await saveKeeperHometownViaAdminData(hometown);
+}
+
 async function shot(page: Page, info: TestInfo, lane: string, step: string) {
   const dir = join(OUT, "screenshots", lane);
   mkdirSync(dir, { recursive: true });
@@ -63,13 +108,19 @@ async function aboutSnapshot(page: Page): Promise<AboutSnapshot> {
   return response.json();
 }
 
-// Put back the About content the test found, through the same route the editor uses.
-// If Alpha had no About row, save_about_editor created Alpha's onzio.about_page_content row (one per
-// club_id) and one onzio_private.about_editor_receipts row per save. The editor route cannot delete, so
-// remove exactly those rows in the local database. onzio_private.about_editor_revisions is left alone:
-// the delete trigger advances it, and the revision must never move backwards. No revalidation call is
-// made: no route revalidates without a write, and the public /club/about read is uncached (see SKILL.md).
-async function restoreAbout(page: Page, baseline: AboutSnapshot, operationIds: string[]) {
+// Put back the About content the test found, then prove the public page dropped the token.
+// Public /club/about on a tenant host is rewritten by middleware.ts to /_clubs/<slug>/club/about. That
+// route is ISR (app/%5Fclubs/[slug]/layout.tsx: revalidate = 300) and reads the About row through
+// cachedPublicClubRead (lib/public-club-cache.ts, tag club:<id>), so a direct database change stays
+// invisible to visitors for up to 300 s unless the club tag is revalidated.
+// - Alpha had an About row: save it back through the editor route, which calls revalidateClub.
+// - Alpha had no About row: save_about_editor created Alpha's onzio.about_page_content row (one per
+//   club_id) and one onzio_private.about_editor_receipts row per save. The editor route cannot delete,
+//   so remove exactly those rows in the local database, then revalidate Alpha with
+//   revalidateAlphaViaAdminData(). onzio_private.about_editor_revisions is left alone: the delete
+//   trigger advances it, and the revision must never move backwards.
+// Either way, the signed-out visitor must then stop seeing the token.
+async function restoreAbout(page: Page, baseline: AboutSnapshot, operationIds: string[], visitor: APIRequestContext, marker: string) {
   if (!baseline.content) {
     const db = localDb();
     await db.connect();
@@ -80,18 +131,30 @@ async function restoreAbout(page: Page, baseline: AboutSnapshot, operationIds: s
       }
     } finally { await db.end(); }
     expect((await aboutSnapshot(page)).content).toBeNull();
+    await revalidateAlphaViaAdminData();
     test.info().annotations.push({
       type: "restore",
-      description: `Alpha had no About row before the run; deleted the row the test created and ${operationIds.length} save receipt(s) in local Supabase.`,
+      description: `Alpha had no About row before the run; deleted the row the test created and ${operationIds.length} save receipt(s) in local Supabase, then revalidated Alpha with an unchanged roster save.`,
     });
-    return;
+  } else {
+    const current = await aboutSnapshot(page);
+    const content = aboutPageEditableContent({ page: "about", content: { ...EMPTY_ABOUT_PAGE_CONTENT, ...baseline.content } as DBAboutPageContent });
+    const response = await page.request.post(ABOUT_API, {
+      data: { page: "about", content, operationId: crypto.randomUUID(), expectedRevision: current.revision, designRevision: current.designRevision },
+    });
+    expect(response.ok(), await response.text()).toBe(true);
   }
-  const current = await aboutSnapshot(page);
-  const content = aboutPageEditableContent({ page: "about", content: { ...EMPTY_ABOUT_PAGE_CONTENT, ...baseline.content } as DBAboutPageContent });
-  const response = await page.request.post(ABOUT_API, {
-    data: { page: "about", content, operationId: crypto.randomUUID(), expectedRevision: current.revision, designRevision: current.designRevision },
-  });
-  expect(response.ok(), await response.text()).toBe(true);
+  // A 200 that no longer contains the token. An error page would lack it too, so the status counts.
+  await expect
+    .poll(async () => {
+      const response = await visitor.get("/club/about");
+      return response.ok() && !(await response.text()).includes(marker);
+    }, {
+      message: "public /club/about still showed the test heading (or failed) to the signed-out visitor after cleanup",
+      timeout: 10_000,
+      intervals: [250, 500, 500, 1_000],
+    })
+    .toBe(true);
 }
 
 async function closeAboutDialog(page: Page) {
@@ -127,7 +190,9 @@ test.describe("lane 1: About", () => {
     const visitor = await playwrightRequest.newContext({ baseURL: BASE_URL, storageState: SIGNED_OUT });
     try {
       // Prime the public page before the save, so the check after the save reads a page that was already
-      // rendered with the old heading, not a first render.
+      // rendered with the old heading, not a first render. /club/about is served from the ISR route
+      // /_clubs/<slug>/club/about (300 s, tag club:<id>), so on a production build the poll below only
+      // passes within its timeout if the save revalidated the club.
       const before = await visitor.get("/club/about");
       expect(before.ok(), `GET /club/about returned ${before.status()}`).toBe(true);
       expect(await before.text()).not.toContain(marker);
@@ -179,7 +244,7 @@ test.describe("lane 1: About", () => {
       }
     } finally {
       try {
-        await restoreAbout(page, baseline, operationIds);
+        await restoreAbout(page, baseline, operationIds, visitor, marker);
       } finally {
         await visitor.dispose();
       }
@@ -260,44 +325,16 @@ test.describe("lane 2: classic roster", () => {
   const marker = token("roster");
   let originalHometown: string | null = null;
 
-  const readHometown = async () => {
-    const db = localDb();
-    await db.connect();
-    try {
-      return (await db.query<{ hometown: string }>("select hometown from onzio.players where club_id=$1 and id=$2", [ALPHA, ALPHA_KEEPER])).rows[0]?.hometown ?? null;
-    } finally { await db.end(); }
-  };
-
   test.beforeAll(async () => {
-    originalHometown = await readHometown();
+    originalHometown = await readKeeperHometown();
     if (originalHometown === null) throw new Error("Seeded Alpha Keeper is missing from local Supabase.");
   });
 
-  // Restore through the editor's own save path, so /api/admin/data revalidates the club as it does for a
-  // real save. The body is what execute() in lib/admin-client.ts sends for
-  // createClient().from("players").update(payload).eq("id", id) (components/admin/roster/ClassicRosterPage.tsx).
-  // afterAll has no page, so the signed-in request context is built from the storage state.
+  // Restore through the editor's own save path (saveKeeperHometownViaAdminData), so /api/admin/data
+  // revalidates the club as it does for a real save; the helper then checks the database row.
   test.afterAll(async () => {
     if (originalHometown === null) return;
-    const admin = await playwrightRequest.newContext({ baseURL: BASE_URL, storageState: STORAGE });
-    try {
-      const response = await admin.post("/api/admin/data", {
-        headers: { "Content-Type": "application/json" },
-        data: {
-          table: "players",
-          operation: "update",
-          columns: "*",
-          filters: [{ kind: "eq", column: "id", value: ALPHA_KEEPER }],
-          payload: { hometown: originalHometown },
-        },
-      });
-      const body = await response.text();
-      expect(response.ok(), body).toBe(true);
-      expect(JSON.parse(body).error, body).toBeNull();
-    } finally {
-      await admin.dispose();
-    }
-    expect(await readHometown()).toBe(originalHometown);
+    await saveKeeperHometownViaAdminData(originalHometown);
   });
 
   async function openRoster(page: Page) {
@@ -331,7 +368,7 @@ test.describe("lane 2: classic roster", () => {
     expect(response.ok()).toBe(true);
     expect((await response.json()).error).toBeNull();
     await expect(dialog).not.toBeVisible();
-    await expect.poll(readHometown).toBe(marker);
+    await expect.poll(readKeeperHometown).toBe(marker);
     await shot(page, info, "roster", "03-saved");
 
     await page.reload({ waitUntil: "load" });
@@ -345,9 +382,9 @@ test.describe("lane 2: classic roster", () => {
 
   // The roster save goes through POST /api/admin/data, which calls revalidateClub on every
   // non-select operation, so the public roster must show the token at once. Do not add waits here.
-  // Caveat: Alpha's public /roster (Academy) is client-rendered, and `next dev` ignores revalidate, so
-  // a green result here does not prove revalidation. A stale-public regression is only observable on a
-  // production build against a server-rendered club.
+  // Caveat: Alpha's public /roster renders the shared client page (app/(public)/roster/page.tsx), which
+  // fetches the roster in the browser, so a green result here does not prove cache invalidation. Lane 1's
+  // warm-then-save check on /club/about (a cached route) is the one that does, on a production build.
   test("roster hometown: public roster shows the token right after save", async ({ page }, info) => {
     await go(page, "/roster");
     const card = page.locator('[data-roster-player-card="true"]').filter({ hasText: "Alpha Keeper" }).first();

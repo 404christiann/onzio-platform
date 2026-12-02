@@ -18,8 +18,9 @@ All of it runs against the shared local stack. Wrap the server and the run with
 1. Local Supabase: `supabase start` (or `npm run db:start`), with the seeded synthetic Alpha club.
 2. Export the test environment: `set -a; . ./.env.test; set +a`.
 3. App on port 3110, serving `alpha.localhost`, with a loopback-only `.env.local`. Use a production build
-   (`npm run build && npx next start -p 3110`). `next dev` works for lane 1 and the roster persist
-   test, but see "What the public steps prove" below.
+   (`npm run build && npx next start -p 3110`). `next dev` runs every test, but it does not reproduce
+   production caching, so only a production build makes test 1 catch a missing `revalidateClub` (see
+   "What the public steps prove" below).
 4. Sign in as the synthetic Alpha owner: `node scripts/homepage-local-auth.mjs`. This writes
    `/private/tmp/onzio-homepage-tests/local-auth.json`.
 
@@ -59,12 +60,17 @@ Lane 1, About (`/admin/about`, Page heading field, public `/club/about`):
    `data-state="saved"`, and the editor GET returns the token. The same visitor then polls `/club/about`
    (up to 20 s) until the body contains the token. So a page this visitor already loaded with the old
    heading shows the new one after the save. A hard reload shows the token in the editor field, and a
-   signed-out browser context screenshots the public h1 with the token (`05-public`). This does not
-   prove that `revalidateClub` ran; see "What the public steps prove". Cleanup: the original About content
-   is saved back through the same route. If Alpha had no About row before the run, the test deletes Alpha's
-   `onzio.about_page_content` row and the save receipts it created
+   signed-out browser context screenshots the public h1 with the token (`05-public`). On a production
+   build the poll proves the save revalidated the club; see "What the public steps prove".
+   Cleanup: the original About content is saved back through the same route, which revalidates the club.
+   If Alpha had no About row before the run, the editor route cannot delete one, so the test deletes
+   Alpha's `onzio.about_page_content` row and the save receipts it created
    (`onzio_private.about_editor_receipts`, matched by operation id) in the local database. The revision
-   counter is left to advance.
+   counter is left to advance. A direct database delete revalidates nothing, so the test then makes a
+   committed no-op write through `POST /api/admin/data`: Alpha Keeper's current hometown saved back
+   unchanged (`revalidateAlphaViaAdminData`), and that route calls `revalidateClub` after every
+   non-select operation. In both cases the signed-out visitor then polls `/club/about` (up to 10 s) until it
+   returns 200 without the token, so the cleanup is proven, not assumed.
 2. **empty heading refused**: with the heading cleared, Save shows "Add a page heading before saving.",
    and no POST to `/api/admin/about-editor` is sent. After a reload, the field and the editor GET (revision and content)
    are unchanged.
@@ -79,10 +85,11 @@ Lane 2, classic roster (`/admin/roster`, Alpha Keeper's Hometown, public `/roste
    the editor shows it. Passes normally.
 5. **public roster**: opens Alpha Keeper on the public roster and expects the token. Expected green.
 
-The roster lane restores the original hometown in `afterAll` through the editor's save path: a signed-in
-request context (from the storage state) POSTs to `/api/admin/data` the same `players` update body that
-`lib/admin-client.ts` sends, so the route revalidates the club as it does for a real save. It then reads
-the row in the local database (127.0.0.1:54322) to confirm the restore.
+The roster lane restores the original hometown in `afterAll` through the editor's save path
+(`saveKeeperHometownViaAdminData`, shared with the About cleanup): a signed-in request context (from the
+storage state) POSTs to `/api/admin/data` the same `players` update body that `lib/admin-client.ts`
+sends, so the route revalidates the club as it does for a real save. It then reads the row in the local
+database (127.0.0.1:54322) to confirm the restore.
 
 ## Roster public step
 
@@ -94,25 +101,26 @@ direct browser Supabase client, so table writes cannot bypass this route.
 
 ## What the public steps prove
 
-Neither public step can catch a missing `revalidateClub`, even on a production build of Alpha:
+On a tenant host, `middleware.ts` rewrites every public path (`isPublicTenantPath`,
+`lib/public-tenant-paths.ts`) to `/_clubs/<slug><path>`. The two public steps differ:
 
-- **Roster (test 5)**: `app/(public)/roster/page.tsx` is a client component (`"use client"`,
-  `force-dynamic`) that calls `fetchRoster` from `lib/queries.ts` in the browser. There is no
-  server-rendered roster read on Alpha, so a green test 5 proves the token reached the database and
-  the public read path, not that the server cache was invalidated.
-- **About (test 1)**: `app/(public)/club/about/page.tsx` is server-rendered, so on a production build
-  test 1 proves that a signed-out visitor who loaded the page before the save gets the saved heading
-  after it. The test is set up to catch a stale page, but on Alpha it cannot fail for that reason. The
-  page reads through `fetchAboutClubContent` (`lib/queries.ts`) directly, not through
-  `cachedPublicClubRead` (`lib/public-club-cache.ts`), and `app/(public)/layout.tsx` is `force-dynamic`.
-  That read is not cached, so the warm-then-refreshed check would pass even if the route stopped calling
-  `revalidateClub`. If the About read moves to the cache, this check will start to catch a missing
-  `revalidateClub`.
+- **About (test 1) catches a missing `revalidateClub` on a production build.** `/club/about` is served
+  by `app/%5Fclubs/[slug]/club/about/page.tsx`, not by `app/(public)/club/about/page.tsx`. That route is
+  ISR: its layout `app/%5Fclubs/[slug]/layout.tsx` sets `revalidate = 300` and an empty
+  `generateStaticParams`, and the page reads the About row with
+  `cachedPublicClubRead(club.id, ["about-club-content"], ...)` (`lib/public-club-cache.ts`), tagged
+  `club:<id>` with a 300 s backstop. The visitor's first GET warms that cache with the old heading.
+  If the editor route stopped calling `revalidateClub`, the page would keep the old heading for up to
+  300 s and the 20 s poll would fail. `next dev` renders routes on every request (no Full Route
+  Cache), so it does not reproduce production caching; use a production build for this check.
+- **Roster (test 5) does not prove cache invalidation.** `app/%5Fclubs/[slug]/roster/page.tsx` renders
+  the shared `app/(public)/roster/page.tsx` for every club except those with a site package (only
+  Rose City, `lib/site-public-pages/roster.ts`). That page is a client component (`"use client"`) that
+  calls `fetchRoster` from `lib/queries.ts` in the browser, so a green test 5 proves the token reached
+  the database and the public read path, not that the server cache was invalidated.
 
-The static guard `tests/architecture/editor-routes-revalidate.test.ts` checks that the routes call
-`revalidateClub`. A stale-public regression only shows at runtime on a club whose public page reads
-through `cachedPublicClubRead`, which this skill does not drive. `next dev` also ignores `revalidate`,
-so a dev server cannot show it either.
+The static guard `tests/architecture/editor-routes-revalidate.test.ts` also checks that the routes call
+`revalidateClub`.
 
 ## CI
 
@@ -128,7 +136,8 @@ middleware resolves `*.localhost` by slug, so no domain setup is needed. It then
 `scripts/homepage-local-auth.mjs` into `/private/tmp/onzio-homepage-tests` and runs the Playwright config
 with `VESR_OUT=$RUNNER_TEMP/vesr`. The `verify-edit-save-reload` artifact holds the screenshots, traces,
 and JSON report. The job always uploads it, and prints the app server log if the job fails. CI runs on a
-production build, so the limits in "What the public steps prove" apply.
+production build, so test 1 there does catch a missing `revalidateClub` on the About route (see "What the
+public steps prove").
 
 ## Scope notes
 
