@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import { accessFor, type ClubAccess } from "@/lib/club-access";
 import { archiveClub } from "@/lib/operator/archive-club";
 import { reactivateClub } from "@/lib/operator/reactivate-club";
 import { acquireOperatorAccessToken } from "@/scripts/operator-session";
@@ -135,14 +136,21 @@ async function main() {
     return { id, result };
   }
 
-  async function runtimeAccess(): Promise<string> {
-    const result = await onzio.rpc("get_club_runtime_access", {
-      p_club_id: bravoId,
-    });
-    if (result.error || typeof result.data !== "string") {
-      throw result.error ?? new Error("Runtime access was not returned");
-    }
-    return result.data;
+  // onzio.club_access through the service-role client: always one row.
+  async function runtimeAccess(): Promise<ClubAccess> {
+    const access = await accessFor({ id: bravoId }, onzio);
+    if (!access) throw new Error("Club access was not returned");
+    return access;
+  }
+
+  async function accessIs(
+    expected: Pick<ClubAccess, "publicSite"> & Partial<Pick<ClubAccess, "reason">>,
+  ): Promise<boolean> {
+    const access = await runtimeAccess();
+    return (
+      access.publicSite === expected.publicSite &&
+      (expected.reason === undefined || access.reason === expected.reason)
+    );
   }
 
   try {
@@ -153,7 +161,7 @@ async function main() {
       graceEndsAt: null,
       publicAccess: "live",
     });
-    if (active.result.error || (await runtimeAccess()) !== "live") {
+    if (active.result.error || !(await accessIs({ publicSite: "open", reason: "live" }))) {
       throw active.result.error ?? new Error("Active projection was not live");
     }
     bravoSubscriptionCreated = true;
@@ -168,7 +176,7 @@ async function main() {
       graceEndsAt: null,
       publicAccess: "live",
     });
-    if (pastDue.result.error || (await runtimeAccess()) !== "live") {
+    if (pastDue.result.error || !(await accessIs({ publicSite: "open", reason: "live" }))) {
       throw pastDue.result.error ?? new Error("Past-due projection was not live");
     }
 
@@ -179,7 +187,7 @@ async function main() {
       graceEndsAt: new Date(Date.now() + 4 * 86_400_000).toISOString(),
       publicAccess: "grace",
     });
-    if (grace.result.error || (await runtimeAccess()) !== "grace") {
+    if (grace.result.error || !(await accessIs({ publicSite: "open", reason: "grace" }))) {
       throw grace.result.error ?? new Error("Canceled projection missed grace");
     }
     if ((await hostedStatus("/")) !== 200) {
@@ -193,7 +201,7 @@ async function main() {
       graceEndsAt: new Date(Date.now() - 3 * 86_400_000).toISOString(),
       publicAccess: "suspended",
     });
-    if (suspended.result.error || (await runtimeAccess()) !== "suspended") {
+    if (suspended.result.error || !(await accessIs({ publicSite: "closed" }))) {
       throw suspended.result.error ?? new Error("Expired grace was not suspended");
     }
     if ((await hostedStatus("/")) !== 404) {
@@ -277,7 +285,7 @@ async function main() {
     if (
       reactivated.lifecycle !== "onboarding" ||
       reactivated.publicAccess !== "preview" ||
-      (await runtimeAccess()) !== "preview" ||
+      !(await accessIs({ publicSite: "prelaunch", reason: "onboarding" })) ||
       (await hostedStatus("/")) !== 404 ||
       (await hostedStatus("/admin/login")) !== 200
     ) {

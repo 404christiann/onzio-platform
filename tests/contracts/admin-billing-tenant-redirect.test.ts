@@ -10,7 +10,7 @@ vi.mock("@supabase/ssr", () => ({
     };
     return {
       auth: { getUser: async () => ({ data: { user: null } }) },
-      schema: () => ({ from: () => query, rpc: async () => ({ data: "suspended", error: null }) }),
+      schema: () => ({ from: () => query, rpc: async () => ({ data: [{ public_site: "closed", indexable: false, billing_locked: true }], error: null }) }),
     };
   },
 }));

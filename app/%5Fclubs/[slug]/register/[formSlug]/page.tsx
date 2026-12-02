@@ -1,5 +1,5 @@
 import { notFound } from "next/navigation";
-import { isPublicSiteOpen } from "@/lib/club-access";
+import { publicAccessFor } from "@/lib/club-access";
 import { codeSiteFor } from "@/lib/code-site";
 import AcademyRegistrationPage from "@/components/sites/diverse-city/AcademyRegistrationPage";
 import RegistrationCtaButton from "@/components/registration/RegistrationCtaButton";
@@ -7,6 +7,7 @@ import { ContractError } from "@/lib/contract-error";
 import { toPublicRegistrationForm } from "@/lib/registration-public";
 import { getClubContext } from "@/lib/club-context";
 import { loadOpenRegistrationForm } from "@/lib/registration-service";
+import { createPublicClient } from "@/lib/supabase-server";
 
 export const dynamic = "force-dynamic";
 
@@ -23,7 +24,12 @@ export default async function RegistrationPage({
   try {
     const club = await getClubContext({ slug });
     registrationSite = codeSiteFor(club) === "diverse-city" ? "academy" : "platform";
-    if (club.lifecycle !== "active" || !isPublicSiteOpen(club.publicAccess)) notFound();
+    // Cookieless anon read, like getClubContext's public read; a failure is treated as closed.
+    const publicSite = await publicAccessFor(club, createPublicClient().schema("onzio")).then(
+      (access) => access.publicSite,
+      () => "closed" as const,
+    );
+    if (publicSite !== "open") notFound();
     const form = toPublicRegistrationForm(await loadOpenRegistrationForm(club.id, formSlug));
     if (registrationSite === "academy") {
       return <AcademyRegistrationPage state="open" clubName={club.name} form={form} checkoutCancelled={query.checkout === "cancelled"} />;

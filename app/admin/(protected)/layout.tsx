@@ -5,9 +5,11 @@ import AdminShell from "@/components/AdminShell";
 import { AdminAnalyticsProvider } from "@/components/admin/AdminAnalyticsProvider";
 import { AdminPortalProvider } from "@/components/admin/AdminPortalProvider";
 import { AdminThemeProvider } from "@/components/admin/AdminThemeProvider";
+import { ClubAccessProvider } from "@/components/admin/ClubAccessProvider";
 import { ClassicAdminUnsavedGuardProvider } from "@/components/admin/ui/UnsavedGuardDialog";
 import { requireFreshClubSession } from "@/lib/auth-session";
 import { readAdminPortal } from "@/lib/admin-portal";
+import { clubAccessForSession } from "@/lib/club-access-server";
 import {
   ADMIN_THEME_COOKIE_NAME,
   resolveAdminTheme,
@@ -57,6 +59,8 @@ export default async function ProtectedLayout({
 
   // Fail-safe: any read problem falls back to the default settings.
   const portal = await readAdminPortal(supabase, club.id);
+  // The club's access row for this session: canMutateContent and the billing banners.
+  const access = await clubAccessForSession(club);
 
   const cookieStore = await cookies();
   const initialTheme = resolveAdminTheme(
@@ -74,11 +78,13 @@ export default async function ProtectedLayout({
         }}
         identity={{ userId, clubId: club.id, clubSlug: club.slug, role: club.role }}
       />
-      <AdminPortalProvider settings={portal} isOwner={club.role === "owner"}>
-        <ClassicAdminUnsavedGuardProvider>
-          <AdminShell>{children}</AdminShell>
-        </ClassicAdminUnsavedGuardProvider>
-      </AdminPortalProvider>
+      <ClubAccessProvider access={access}>
+        <AdminPortalProvider settings={portal} isOwner={club.role === "owner"}>
+          <ClassicAdminUnsavedGuardProvider>
+            <AdminShell>{children}</AdminShell>
+          </ClassicAdminUnsavedGuardProvider>
+        </AdminPortalProvider>
+      </ClubAccessProvider>
     </AdminThemeProvider>
   );
 }

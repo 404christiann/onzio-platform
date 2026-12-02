@@ -1,4 +1,3 @@
-import { isPublicSiteIndexable } from "@/lib/club-access";
 import { isPublicTenantPath } from "@/lib/public-tenant-paths";
 
 /**
@@ -8,7 +7,8 @@ import { isPublicTenantPath } from "@/lib/public-tenant-paths";
  *
  * A response is indexable only when ALL of these hold:
  *   - `VERCEL_ENV` is exactly "production" (unset, preview and development block);
- *   - the club's access is `live` (`grace` stays blocked: DCFC-D134);
+ *   - the club's site is indexable per the DB decider (open and live; `grace`
+ *     stays blocked: DCFC-D134);
  *   - the request is on the club's canonical hostname (its primary, verified,
  *     active domain), never `*.vercel.app`, localhost or a secondary domain;
  *   - the path is a public page (not admin, api, internal, auth or transactional).
@@ -26,8 +26,8 @@ export type RobotsInput = {
   /** Request hostname, any case, port tolerated. */
   host: string | null | undefined;
   path: string;
-  /** The club's runtime access; anything not a known state is blocked. */
-  publicAccess: unknown;
+  /** The club's site-level indexable flag (publicAccessFor in lib/club-access.ts); false when unknown. */
+  indexable: boolean;
   /** Whether `host` is the club's primary verified domain. */
   isPrimaryDomain: boolean;
 };
@@ -61,7 +61,7 @@ export function isIndexablePath(path: string): boolean {
 export function robotsDirective(input: RobotsInput): string {
   const indexable =
     input.vercelEnv === "production" &&
-    isPublicSiteIndexable(input.publicAccess) &&
+    input.indexable === true &&
     robotsHostKind(input.host, input.isPrimaryDomain) === "canonical" &&
     isIndexablePath(input.path);
   return indexable ? ROBOTS_INDEX : ROBOTS_NOINDEX;

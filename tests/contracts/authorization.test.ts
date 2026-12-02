@@ -1,6 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
-  accessStates,
   clubs,
   memberships,
   USER_IDS,
@@ -22,10 +21,6 @@ type AuthorizeMutation = (input: {
   feature: string;
   payload: Record<string, unknown>;
 }) => Promise<{ clubId: string; actorId: string }>;
-type ResolvePublicAccess = (
-  input: Record<string, unknown>,
-  now: Date,
-) => "preview" | "live" | "grace" | "suspended";
 
 describe("admin authentication and role contract", () => {
   it("allows an AAL1 owner to manage content and billing", async () => {
@@ -237,38 +232,61 @@ describe("tier-free mutation boundary contract", () => {
 });
 
 describe("public subscription access contract", () => {
-  const now = new Date("2026-07-26T12:00:00Z");
+  // The mapping from a stored (lifecycle, kind, public_access) lives in the SQL
+  // decider (onzio_private.club_access_decision) and is pinned by
+  // tests/database/club-access.test.ts. TS only reads its row.
+  //
+  // Trialing follows option B (today's runtime): the decider reads no Stripe
+  // status, so a new or trialing club is whatever its stored public_access says,
+  // typically preview (prelaunch). The old "canceling stays live before
+  // paid-through" case is writer clock math (d1: the decider does no clock math).
 
-  it.each([
-    ["onboarding", "preview"],
-    ["active", "live"],
-    ["trialing", "suspended"],
-    ["grace", "grace"],
-    ["suspended", "suspended"],
-    ["archived", "suspended"],
-  ] as const)("maps %s state to %s", async (state, expected) => {
-    const resolvePublicAccess = await loadContract<ResolvePublicAccess>(
-      "@/lib/club-access",
-      "resolvePublicAccess",
-    );
-    expect(resolvePublicAccess(accessStates[state], now)).toBe(expected);
+  function clubAccessRpc(row: Record<string, unknown>) {
+    const calls: string[] = [];
+    return {
+      calls,
+      client: {
+        rpc: async (name: string, args: { p_club_id: string }) => {
+          calls.push(name);
+          expect(args).toEqual({ p_club_id: clubs.alpha.id });
+          return { data: [row], error: null };
+        },
+      },
+    };
+  }
+
+  it("lib/club-access has no TS decider exports", async () => {
+    const exported = await vi.importActual<Record<string, unknown>>("@/lib/club-access");
+    for (const name of ["resolvePublicAccess", "publicSiteState", "isPublicSiteOpen", "isPublicSiteIndexable"]) {
+      expect(exported, name).not.toHaveProperty(name);
+    }
   });
 
-  it("keeps canceling subscriptions live before paid-through time", async () => {
-    const resolvePublicAccess = await loadContract<ResolvePublicAccess>(
+  it("active + stored preview is prelaunch, view only, reason preview", async () => {
+    const accessFor = await loadContract<typeof import("@/lib/club-access").accessFor>(
       "@/lib/club-access",
-      "resolvePublicAccess",
+      "accessFor",
     );
-    expect(
-      resolvePublicAccess(
-        {
-          lifecycle: "active",
-          status: "active",
-          cancelAtPeriodEnd: true,
-          paidThrough: "2026-08-01T00:00:00Z",
-        },
-        now,
-      ),
-    ).toBe("live");
+    const { calls, client } = clubAccessRpc({ public_site: "prelaunch", admin: "view", reason: "preview" });
+    await expect(accessFor({ id: clubs.alpha.id }, client)).resolves.toEqual({
+      publicSite: "prelaunch",
+      admin: "view",
+      reason: "preview",
+    });
+    expect(calls).toEqual(["club_access"]);
+  });
+
+  it("onboarding is prelaunch with editing, reason onboarding", async () => {
+    const accessFor = await loadContract<typeof import("@/lib/club-access").accessFor>(
+      "@/lib/club-access",
+      "accessFor",
+    );
+    const { calls, client } = clubAccessRpc({ public_site: "prelaunch", admin: "edit", reason: "onboarding" });
+    await expect(accessFor({ id: clubs.alpha.id }, client)).resolves.toEqual({
+      publicSite: "prelaunch",
+      admin: "edit",
+      reason: "onboarding",
+    });
+    expect(calls).toEqual(["club_access"]);
   });
 });

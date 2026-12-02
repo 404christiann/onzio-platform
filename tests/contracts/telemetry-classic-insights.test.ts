@@ -33,7 +33,45 @@ vi.mock("next/navigation", () => ({
   usePathname: () => mocks.pathname,
   useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
 }));
-vi.mock("@/lib/supabase-server", () => ({ createClient: async () => ({}) }));
+vi.mock("@/lib/supabase-server", () => ({ createClient: async () => ({ schema: () => ({}) }) }));
+// The pages now read onzio.club_public_access / onzio.club_access through
+// publicAccessFor / clubAccessForSession. Rows are derived from the mocked club
+// the same way the SQL decider (club_access_decision) does.
+vi.mock("@/lib/club-access", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/club-access")>()),
+  publicAccessFor: async () => {
+    const club = mocks.club as Pick<ClubContext, "lifecycle" | "publicAccess" | "kind">;
+    const publicSite =
+      club.lifecycle === "onboarding" ? "prelaunch"
+      : club.lifecycle === "active" && (club.publicAccess === "live" || club.publicAccess === "grace") ? "open"
+      : club.lifecycle === "active" && club.publicAccess === "preview" ? "prelaunch"
+      : "closed";
+    return {
+      publicSite,
+      indexable: publicSite === "open" && club.publicAccess === "live",
+      billingLocked: club.lifecycle === "active" && club.publicAccess === "suspended" && club.kind === "customer",
+    };
+  },
+}));
+vi.mock("@/lib/club-access-server", () => ({
+  clubAccessForSession: async () => {
+    const club = mocks.club as Pick<ClubContext, "lifecycle" | "publicAccess" | "kind">;
+    const demoOrTest = club.kind === "demo" || club.kind === "test";
+    if (club.lifecycle === "archived") return { publicSite: "closed", admin: "none", reason: "archived" };
+    if (club.lifecycle === "onboarding") return { publicSite: "prelaunch", admin: "edit", reason: "onboarding" };
+    if (club.lifecycle === "active" && (club.publicAccess === "live" || club.publicAccess === "grace")) {
+      return { publicSite: "open", admin: "edit", reason: club.publicAccess };
+    }
+    if (club.lifecycle === "active" && club.publicAccess === "preview") {
+      return { publicSite: "prelaunch", admin: demoOrTest ? "edit" : "view", reason: demoOrTest ? "demo_or_test" : "preview" };
+    }
+    if (club.lifecycle === "active" && club.publicAccess === "suspended") {
+      return { publicSite: "closed", admin: demoOrTest ? "edit" : "billing_only", reason: demoOrTest ? "demo_or_test" : "suspended" };
+    }
+    return { publicSite: "closed", admin: "none", reason: "unknown" };
+  },
+}));
+
 vi.mock("@/lib/supabase-browser", () => ({
   createClient: () => ({ auth: { getUser: async () => ({ data: { user: null } }), signOut: async () => undefined } }),
 }));

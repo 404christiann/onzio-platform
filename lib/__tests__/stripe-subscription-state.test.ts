@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { accessFor, publicAccessFor, type AccessRpcClient } from "@/lib/club-access";
 import {
-  isAdminLocked,
-  isPublicSiteLocked,
   resolvePaymentsUiState,
   type SubscriptionMirrorRow,
 } from "@/lib/stripe-subscription-state";
@@ -85,20 +84,40 @@ describe("PLAT-102 payment UI state", () => {
     });
   });
 
-  it("keeps content and the public site available through grace, then locks both", () => {
+  it("keeps content and the public site available through grace, then locks both", async () => {
+    // The payments UI only describes the mirror row; it gates nothing. The lock
+    // itself is the stored public_access the cron moves grace -> suspended, read
+    // back through the SQL decider (onzio.club_access / onzio.club_public_access).
     const grace = row({
       status: "past_due",
       current_period_end: PAID_THROUGH,
       grace_ends_at: GRACE_END,
     });
-    expect(isAdminLocked(grace, NOW)).toBe(false);
-    expect(isPublicSiteLocked(grace, NOW)).toBe(false);
+    expect(resolvePaymentsUiState(grace, NOW).state).toBe("grace");
     const suspended = row({
       status: "past_due",
       current_period_end: PAID_THROUGH,
       grace_ends_at: "2026-08-09T00:00:00.000Z",
     });
-    expect(isAdminLocked(suspended, NOW)).toBe(true);
-    expect(isPublicSiteLocked(suspended, NOW)).toBe(true);
+    expect(resolvePaymentsUiState(suspended, NOW).state).toBe("terminal");
+
+    const club = { id: "11111111-1111-4111-8111-111111111111" };
+    const graceAccess = await accessFor(club, rpcRows([{ public_site: "open", admin: "edit", reason: "grace" }]));
+    expect(graceAccess?.admin).toBe("edit");
+    expect(graceAccess?.publicSite).toBe("open");
+    const gracePublic = await publicAccessFor(club, rpcRows([{ public_site: "open", indexable: false, billing_locked: false }]));
+    expect(gracePublic.billingLocked).toBe(false);
+    expect(gracePublic.publicSite).toBe("open");
+
+    const suspendedAccess = await accessFor(club, rpcRows([{ public_site: "closed", admin: "billing_only", reason: "suspended" }]));
+    expect(suspendedAccess?.admin).toBe("billing_only");
+    expect(suspendedAccess?.publicSite).toBe("closed");
+    const suspendedPublic = await publicAccessFor(club, rpcRows([{ public_site: "closed", indexable: false, billing_locked: true }]));
+    expect(suspendedPublic.billingLocked).toBe(true);
+    expect(suspendedPublic.publicSite).toBe("closed");
   });
 });
+
+function rpcRows(data: Record<string, unknown>[]): AccessRpcClient {
+  return { rpc: async () => ({ data, error: null }) };
+}

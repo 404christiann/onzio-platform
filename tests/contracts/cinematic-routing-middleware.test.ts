@@ -5,7 +5,7 @@ const state = vi.hoisted(() => ({ published: null as unknown, calls: [] as numbe
 vi.mock('@supabase/ssr', () => ({ createServerClient: (_url: string, _key: string, options: { cookies: { getAll: () => unknown[] } }) => {
   state.calls.push(options.cookies.getAll().length);
   const query = (table: string, data: unknown) => { const q = { select: () => q, eq: (key: string, value: unknown) => { state.filters.push([table, key, value]); return q; }, maybeSingle: async () => ({ data, error: null }) }; return q; };
-  return { auth: { getUser: async () => ({ data: { user: { id: 'signed-in-owner' } } }) }, schema: () => ({ from: (table: string) => query(table, table === 'clubs' ? { id: '11111111-1111-4111-8111-111111111111', slug: 'alpha', lifecycle: 'active', public_access: 'live' } : table === 'presentation_state' ? (state.authorized ? { published_document_id: 'explicit-published-id' } : null) : state.published ? { configuration: state.published } : null), rpc: async () => ({ data: state.runtime, error: null }) }) };
+  return { auth: { getUser: async () => ({ data: { user: { id: 'signed-in-owner' } } }) }, schema: () => ({ from: (table: string) => query(table, table === 'clubs' ? { id: '11111111-1111-4111-8111-111111111111', slug: 'alpha', lifecycle: 'active', public_access: 'live' } : table === 'presentation_state' ? (state.authorized ? { published_document_id: 'explicit-published-id' } : null) : state.published ? { configuration: state.published } : null), rpc: async () => ({ data: [state.runtime === 'live' ? { public_site: 'open', indexable: true, billing_locked: false } : { public_site: 'closed', indexable: false, billing_locked: false }], error: null }) }) };
 } }));
 import { middleware } from '@/middleware';
 function document(version: 1 | 2) {

@@ -70,17 +70,3 @@ export function resolvePaymentsUiState(
   }
   return { state: "terminal" };
 }
-
-export function isAdminLocked(
-  row: SubscriptionMirrorRow,
-  now: Date = new Date(),
-): boolean {
-  return resolvePaymentsUiState(row, now).state === "terminal";
-}
-
-export function isPublicSiteLocked(
-  row: SubscriptionMirrorRow,
-  now: Date = new Date(),
-): boolean {
-  return resolvePaymentsUiState(row, now).state === "terminal";
-}

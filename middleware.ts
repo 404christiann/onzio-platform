@@ -1,7 +1,7 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { normalizeHostname } from "@/lib/tenant";
-import { isPublicSiteOpen } from "@/lib/club-access";
+import { publicAccessFor, type PublicClubAccess } from "@/lib/club-access";
 import { ROSE_CITY_PREVIEW_SLUG, roseCityPreviewHost } from "@/lib/rose-city-preview";
 import { CINEMATIC_PLACEHOLDER_ROUTES } from "@/lib/cinematic-routes";
 import { parsePresentationDocument, templateKey } from "@/packages/presentation";
@@ -119,20 +119,21 @@ export async function middleware(request: NextRequest) {
   }
   // One decider for indexing (lib/robots.ts): every response below, including each
   // 404 and redirect, gets its robots header from the state the handler resolves.
-  const robotsState: RobotsState = { publicAccess: undefined, host: null, isPrimaryDomain: false };
+  const robotsState: RobotsState = { indexable: false, host: null, isPrimaryDomain: false };
   const response = await handleTenantRequest(request, robotsState);
   return applyRobotsHeader(response, {
     vercelEnv: process.env.VERCEL_ENV,
     host: robotsState.host,
     path: request.nextUrl.pathname,
-    publicAccess: robotsState.publicAccess,
+    indexable: robotsState.indexable,
     isPrimaryDomain: robotsState.isPrimaryDomain,
   });
 }
 
 /** What the handler learned about the request, for the robots decider. */
 type RobotsState = {
-  publicAccess: unknown;
+  /** publicAccessFor(...).indexable; false until the club's access is known. */
+  indexable: boolean;
   host: string | null;
   isPrimaryDomain: boolean;
 };
@@ -320,7 +321,7 @@ async function handleTenantRequest(request: NextRequest, robotsState: RobotsStat
       publicLookupMissed ? Promise.resolve(null) : resolveTenant(supabase.schema("onzio"), false),
     ]);
   }
-  // Skip path: every query below is cookieless too. The runtime-access RPC still runs live.
+  // Skip path: every query below is cookieless too. The public-access RPC still runs live.
   const onzio = supabase ? supabase.schema("onzio") : publicSupabase.schema("onzio");
 
   if (
@@ -334,29 +335,28 @@ async function handleTenantRequest(request: NextRequest, robotsState: RobotsStat
     if (internalSlug !== tenant.slug) return notFound();
   }
 
-  const { data: runtimeAccess, error: runtimeAccessError } = await onzio.rpc(
-    "get_club_runtime_access",
-    { p_club_id: tenant.id },
-  );
-  if (runtimeAccessError || typeof runtimeAccess !== "string") {
+  let access: PublicClubAccess;
+  try {
+    access = await publicAccessFor(tenant, onzio);
+  } catch {
     return notFound();
   }
-  robotsState.publicAccess = runtimeAccess;
+  robotsState.indexable = access.indexable;
   robotsState.isPrimaryDomain = tenant.isPrimaryDomain;
   if (
-    runtimeAccess === "suspended" &&
+    access.billingLocked &&
     !isAdminRequest &&
     !isBillingRequest
   ) {
     return notFound();
   }
   // PLAT-D024: grace keeps full admin access (content editing stays open —
-  // the DB's `can_mutate_content` allows `live` and `grace`; AdminShell shows
-  // the grace banner). Suspension is the single enforcement boundary: only
-  // then is the admin portal locked down to the payments/billing surface.
+  // the DB decider gives admin `edit` for `live` and `grace`; AdminShell shows
+  // the grace banner). The billing lock is the single enforcement boundary:
+  // only then is the admin portal locked down to the payments/billing surface.
   if (
     isAdminRequest &&
-    runtimeAccess === "suspended" &&
+    access.billingLocked &&
     !isBillingRequest &&
     request.nextUrl.pathname !== "/admin/login" &&
     request.nextUrl.pathname !== "/admin/auth/callback"
@@ -371,7 +371,7 @@ async function handleTenantRequest(request: NextRequest, robotsState: RobotsStat
   }
 
   if (
-    !isPublicSiteOpen(runtimeAccess) &&
+    access.publicSite !== "open" &&
     !isRoseCityPreviewRequest &&
     isHeldPublicSiteRequest(request.nextUrl.pathname, request.method, tenant.slug)
   ) {
@@ -392,7 +392,7 @@ async function handleTenantRequest(request: NextRequest, robotsState: RobotsStat
     siteIndexable({
       vercelEnv: process.env.VERCEL_ENV,
       host: hostname,
-      publicAccess: runtimeAccess,
+      indexable: access.indexable,
       isPrimaryDomain: tenant.isPrimaryDomain,
     })
       ? "1"

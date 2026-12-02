@@ -1,9 +1,10 @@
 import { NextResponse } from "next/server";
-import { isPublicSiteOpen } from "@/lib/club-access";
+import { publicAccessFor } from "@/lib/club-access";
 import { getClubContext } from "@/lib/club-context";
 import { ContractError } from "@/lib/contract-error";
 import { hashRegistrationStatusToken } from "@/lib/registration-status-token";
 import { readRegistrationStatus } from "@/lib/registration-service";
+import { createPublicClient } from "@/lib/supabase-server";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -21,10 +22,12 @@ export async function GET(request: Request) {
     const club = await getClubContext({
       hostname: request.headers.get("host") ?? "",
     });
-    if (
-      club.lifecycle !== "active" ||
-      !isPublicSiteOpen(club.publicAccess)
-    ) {
+    // A failed public-access read is treated as closed.
+    const publicSite = await publicAccessFor(club, createPublicClient().schema("onzio")).then(
+      (access) => access.publicSite,
+      () => "closed" as const,
+    );
+    if (publicSite !== "open") {
       throw new ContractError("REGISTRATION_NOT_PUBLIC");
     }
     const status = await readRegistrationStatus(

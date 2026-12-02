@@ -3,6 +3,19 @@ import { NextRequest } from "next/server";
 
 const tenantState = vi.hoisted(() => ({ slug: "rose-city", access: "preview" }));
 
+// onzio.club_public_access row. Rose City is kind=demo (plat_102 migration),
+// so it is never billing-locked; Diverse City is a customer club.
+const publicAccessRow = vi.hoisted(() => (slug: string, access: string) => {
+  const billingLockable = slug !== "rose-city";
+  return access === "live"
+    ? { public_site: "open", indexable: true, billing_locked: false }
+    : access === "grace"
+      ? { public_site: "open", indexable: false, billing_locked: false }
+      : access === "preview"
+        ? { public_site: "prelaunch", indexable: false, billing_locked: false }
+        : { public_site: "closed", indexable: false, billing_locked: billingLockable };
+});
+
 vi.mock("@supabase/ssr", () => ({
   createServerClient: () => {
     const club = {
@@ -21,7 +34,7 @@ vi.mock("@supabase/ssr", () => ({
       auth: { getUser: async () => ({ data: { user: null } }) },
       schema: () => ({
         from: () => domainQuery,
-        rpc: async () => ({ data: tenantState.access, error: null }),
+        rpc: async () => ({ data: [publicAccessRow(tenantState.slug, tenantState.access)], error: null }),
       }),
     };
   },

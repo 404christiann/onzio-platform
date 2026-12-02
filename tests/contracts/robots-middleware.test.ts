@@ -31,6 +31,16 @@ const DOMAIN_ROWS: Record<string, { slug: string; is_primary: boolean }> = {
   [GAMMA]: { slug: "gamma", is_primary: true },
 };
 
+// onzio.club_public_access row for a customer club's stored public_access.
+const publicAccessRow = vi.hoisted(() => (access: string) =>
+  access === "live"
+    ? { public_site: "open", indexable: true, billing_locked: false }
+    : access === "grace"
+      ? { public_site: "open", indexable: false, billing_locked: false }
+      : access === "preview"
+        ? { public_site: "prelaunch", indexable: false, billing_locked: false }
+        : { public_site: "closed", indexable: false, billing_locked: true });
+
 vi.mock("@supabase/ssr", () => ({
   createServerClient: () => ({
     auth: { getUser: async () => ({ data: { user: null } }) },
@@ -56,9 +66,13 @@ vi.mock("@supabase/ssr", () => ({
       },
       rpc: (name: string, args?: { p_club_id?: string }) => {
         const result =
-          name === "get_club_runtime_access"
+          name === "club_public_access"
             ? {
-                data: Object.values(CLUBS).find((club) => club.id === args?.p_club_id)?.public_access ?? "suspended",
+                data: [
+                  publicAccessRow(
+                    Object.values(CLUBS).find((club) => club.id === args?.p_club_id)?.public_access ?? "suspended",
+                  ),
+                ],
                 error: null,
               }
             : { data: null, error: null };

@@ -5,6 +5,16 @@ const tenantState = vi.hoisted(() => ({
   publicAccess: "preview",
 }));
 
+// onzio.club_public_access row for a customer club's stored public_access.
+const publicAccessRow = vi.hoisted(() => (access: string) =>
+  access === "live"
+    ? { public_site: "open", indexable: true, billing_locked: false }
+    : access === "grace"
+      ? { public_site: "open", indexable: false, billing_locked: false }
+      : access === "preview"
+        ? { public_site: "prelaunch", indexable: false, billing_locked: false }
+        : { public_site: "closed", indexable: false, billing_locked: true });
+
 vi.mock("@supabase/ssr", () => ({
   createServerClient: () => {
     const clubQuery = {
@@ -27,7 +37,7 @@ vi.mock("@supabase/ssr", () => ({
       schema: () => ({
         from: () => clubQuery,
         rpc: async () => ({
-          data: tenantState.publicAccess,
+          data: [publicAccessRow(tenantState.publicAccess)],
           error: null,
         }),
       }),

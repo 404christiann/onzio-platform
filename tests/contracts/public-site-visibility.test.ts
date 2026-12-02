@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
 // Public visibility comes only from the club's public_access state, through
-// publicSiteState (lib/club-access.ts). No slug list, no subscription fields.
+// publicAccessFor (lib/club-access.ts). No slug list, no subscription fields.
 
 const HOST = "club.localhost";
 const PREVIEW_HOST = "onzio-platform-git-rc-preview-404christianns-projects.vercel.app";
@@ -13,6 +13,19 @@ const state = vi.hoisted(() => ({
   subscription: null as Record<string, unknown> | null,
   rpcCalls: [] as string[],
 }));
+
+// onzio.club_public_access row for a customer club's stored public_access. An
+// unrecognised state yields an invalid row (publicAccessFor throws -> fail closed).
+const publicAccessRow = vi.hoisted(() => (access: unknown) =>
+  access === "live"
+    ? { public_site: "open", indexable: true, billing_locked: false }
+    : access === "grace"
+      ? { public_site: "open", indexable: false, billing_locked: false }
+      : access === "preview"
+        ? { public_site: "prelaunch", indexable: false, billing_locked: false }
+        : access === "suspended"
+          ? { public_site: "closed", indexable: false, billing_locked: true }
+          : { public_site: access, indexable: false, billing_locked: false });
 
 vi.mock("@supabase/ssr", () => ({
   createServerClient: () => ({
@@ -32,8 +45,8 @@ vi.mock("@supabase/ssr", () => ({
       rpc: (name: string) => {
         state.rpcCalls.push(name);
         const result =
-          name === "get_club_runtime_access"
-            ? { data: state.access, error: null }
+          name === "club_public_access"
+            ? { data: [publicAccessRow(state.access)], error: null }
             : { data: null, error: null };
         return Object.assign(Promise.resolve(result), {
           maybeSingle: async () => result,

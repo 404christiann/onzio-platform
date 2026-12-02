@@ -30,14 +30,13 @@ export function resolveSubscriptionAccess(
   now = new Date(),
 ): {
   publicAccess: SubscriptionPublicAccess;
-  adminAccess: "full" | "billing_only";
   graceEndsAt: string | null;
 } {
   if (subscription?.lifecycle === "archived") {
-    return { publicAccess: "suspended", adminAccess: "billing_only", graceEndsAt: null };
+    return { publicAccess: "suspended", graceEndsAt: null };
   }
   if (!subscription) {
-    return { publicAccess: "preview", adminAccess: "billing_only", graceEndsAt: null };
+    return { publicAccess: "preview", graceEndsAt: null };
   }
 
   const fixture = typeof subscription.fixture === "string" ? subscription.fixture : null;
@@ -48,10 +47,10 @@ export function resolveSubscriptionAccess(
         ? "canceled"
         : fixture ?? subscription.status;
   if (status === "trialing") {
-    return { publicAccess: "preview", adminAccess: "billing_only", graceEndsAt: null };
+    return { publicAccess: "preview", graceEndsAt: null };
   }
   if (status === "active") {
-    return { publicAccess: "live", adminAccess: "full", graceEndsAt: null };
+    return { publicAccess: "live", graceEndsAt: null };
   }
 
   const paidThrough = timestamp(
@@ -68,17 +67,17 @@ export function resolveSubscriptionAccess(
 
   if (status === "past_due" || (typeof status === "string" && TERMINAL_STATUSES.has(status))) {
     if (paidThrough !== null && now.getTime() <= paidThrough) {
-      return { publicAccess: "live", adminAccess: "full", graceEndsAt: graceIso };
+      return { publicAccess: "live", graceEndsAt: graceIso };
     }
     if (
       fixture !== "canceled-after-grace" &&
       graceTime !== null &&
       now.getTime() <= graceTime
     ) {
-      return { publicAccess: "grace", adminAccess: "billing_only", graceEndsAt: graceIso };
+      return { publicAccess: "grace", graceEndsAt: graceIso };
     }
-    return { publicAccess: "suspended", adminAccess: "billing_only", graceEndsAt: graceIso };
+    return { publicAccess: "suspended", graceEndsAt: graceIso };
   }
 
-  return { publicAccess: "preview", adminAccess: "billing_only", graceEndsAt: null };
+  return { publicAccess: "preview", graceEndsAt: null };
 }

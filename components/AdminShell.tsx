@@ -21,6 +21,7 @@ import { useClubBranding } from "@/components/ClubBrandingProvider";
 import { useClubContext } from "@/components/ClubContextProvider";
 import { AdminAccountMenu } from "@/components/admin/AdminAccountMenu";
 import { useAdminPortal } from "@/components/admin/AdminPortalProvider";
+import { useClubAccess } from "@/components/admin/ClubAccessProvider";
 import {
   AdminRouteSearch,
   type AdminSearchRoute,
@@ -66,13 +67,7 @@ function isPathActive(pathname: string, href: string) {
 export function useAdminRouteAccess(isBillingAuthorized = false): AdminRouteAccessContext {
   const club = useClubContext();
   const { flags: adminFlags } = useAdminPortal();
-  const canMutateContent =
-    club.lifecycle === "onboarding" ||
-    (club.lifecycle === "active" &&
-      (club.kind === "demo" ||
-        club.kind === "test" ||
-        club.publicAccess === "live" ||
-        club.publicAccess === "grace"));
+  const canMutateContent = useClubAccess()?.admin === "edit";
   return useMemo<AdminRouteAccessContext>(
     () => ({
       role: club.role,
@@ -92,6 +87,7 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
   const router = useRouter();
   const requestNavigation = useUnsavedGuard();
   const club = useClubContext();
+  const access = useClubAccess();
   const { clubLogoUrl } = useClubBranding();
   const [userEmail, setUserEmail] = useState<string | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -417,7 +413,7 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
         </header>
 
         <main className={"min-w-0 flex-1 overflow-x-clip bg-background p-4 sm:p-6 lg:p-8 " + guided.shellMain}>
-          {club.kind === "customer" && club.publicAccess === "grace" ? (
+          {club.kind === "customer" && access?.reason === "grace" ? (
             <div className="mx-auto mb-6 max-w-7xl rounded-lg border border-billing-warning bg-billing-warning-soft px-4 py-3 text-sm text-billing-warning-foreground">
               Billing needs attention. Content editing remains available during the grace period.
               {isBillingAuthorized ? (
@@ -431,7 +427,7 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
               ) : null}
             </div>
           ) : null}
-          {club.kind === "customer" && club.publicAccess === "suspended" ? (
+          {club.kind === "customer" && access?.reason === "suspended" ? (
             <div className="mx-auto mb-6 max-w-7xl rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
               Content changes are paused while billing is suspended.
               {isBillingAuthorized ? (

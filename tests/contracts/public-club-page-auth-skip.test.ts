@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
 // PR 1a: public club page GET/HEAD never touches the session. Scoped by host + path + method,
-// not by whether the browser sent a cookie. get_club_runtime_access still runs every request.
+// not by whether the browser sent a cookie. club_public_access still runs every request.
 
 const CLUB_HOST = "club.localhost";
 const APP_HOST = "onzio-platform-abc123.vercel.app";
@@ -23,6 +23,16 @@ const CLUB = {
   lifecycle: "active",
   public_access: "live",
 };
+
+// onzio.club_public_access row for a customer club's stored public_access.
+const publicAccessRow = vi.hoisted(() => (access: unknown) =>
+  access === "live"
+    ? { public_site: "open", indexable: true, billing_locked: false }
+    : access === "grace"
+      ? { public_site: "open", indexable: false, billing_locked: false }
+      : access === "preview"
+        ? { public_site: "prelaunch", indexable: false, billing_locked: false }
+        : { public_site: "closed", indexable: false, billing_locked: true });
 
 vi.mock("@supabase/ssr", () => ({
   createServerClient: () => ({
@@ -56,8 +66,8 @@ vi.mock("@supabase/ssr", () => ({
       rpc: (name: string) => {
         state.rpcCalls.push(name);
         const result =
-          name === "get_club_runtime_access"
-            ? { data: state.access, error: null }
+          name === "club_public_access"
+            ? { data: [publicAccessRow(state.access)], error: null }
             : { data: null, error: null };
         return Object.assign(Promise.resolve(result), { maybeSingle: async () => result });
       },

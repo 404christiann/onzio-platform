@@ -42,6 +42,27 @@ vi.mock("@/lib/email/send-registration-notifications", () => ({
   recordRegistrationNotificationFailure: mocks.recordNotificationFailure,
 }));
 
+// The route now reads onzio.club_public_access through publicAccessFor on a cookieless
+// anon client. The row is derived from the mocked club the same way the SQL decider does.
+vi.mock("@/lib/supabase-server", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/supabase-server")>()),
+  createPublicClient: () => ({ schema: () => ({}) }),
+}));
+vi.mock("@/lib/club-access", () => ({
+  publicAccessFor: async (club: { lifecycle?: string; publicAccess?: string; kind?: string }) => {
+    const publicSite =
+      club.lifecycle === "onboarding" ? "prelaunch"
+      : club.lifecycle === "active" && (club.publicAccess === "live" || club.publicAccess === "grace") ? "open"
+      : club.lifecycle === "active" && club.publicAccess === "preview" ? "prelaunch"
+      : "closed";
+    return {
+      publicSite,
+      indexable: publicSite === "open" && club.publicAccess === "live",
+      billingLocked: club.lifecycle === "active" && club.publicAccess === "suspended" && club.kind !== "demo" && club.kind !== "test",
+    };
+  },
+}));
+
 import { POST } from "@/app/api/register/route";
 
 const club = {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isPublicSiteIndexable } from "@/lib/club-access";
+import { publicAccessFor, type AccessRpcClient } from "@/lib/club-access";
 import {
   ROBOTS_INDEX,
   ROBOTS_NOINDEX,
@@ -10,6 +10,13 @@ import {
 } from "@/lib/robots";
 
 const UUID = "123e4567-e89b-42d3-a456-426614174000";
+
+// club_public_access.indexable for an active club with this stored public_access
+// (supabase/migrations/20261201020000_club_access_decider.sql: open AND reason live).
+// Unknown states and an unknown tenant carry no indexable flag: false.
+function indexableFromStored(publicAccess: unknown): boolean {
+  return publicAccess === "live";
+}
 
 const ENVS = ["production", "preview", "development", "", undefined] as const;
 const ACCESS = ["live", "grace", "preview", "suspended", "unknown-state", undefined, null] as const;
@@ -74,7 +81,7 @@ describe("robotsDirective matrix: env x public_access x host kind x path kind", 
             const indexed =
               env === "production" && access === "live" && kind === "canonical" && pathIndexable;
             expect(
-              robotsDirective({ vercelEnv: env, host, path, publicAccess: access, isPrimaryDomain: primary }),
+              robotsDirective({ vercelEnv: env, host, path, indexable: indexableFromStored(access), isPrimaryDomain: primary }),
               pathLabel,
             ).toBe(indexed ? ROBOTS_INDEX : ROBOTS_NOINDEX);
           }
@@ -88,41 +95,59 @@ describe("named launch cases", () => {
   const base = { vercelEnv: "production", path: "/", isPrimaryDomain: true } as const;
 
   it("Rose City live on its canonical domain is indexable", () => {
-    expect(robotsDirective({ ...base, host: "rosecityfutbolclub.com", publicAccess: "live" })).toBe(ROBOTS_INDEX);
+    expect(robotsDirective({ ...base, host: "rosecityfutbolclub.com", indexable: indexableFromStored("live") })).toBe(ROBOTS_INDEX);
   });
 
   it("Diverse City in grace stays noindex (open decision: only live is indexed)", () => {
-    expect(robotsDirective({ ...base, host: "diversecityfc.com", publicAccess: "grace" })).toBe(ROBOTS_NOINDEX);
+    expect(robotsDirective({ ...base, host: "diversecityfc.com", indexable: indexableFromStored("grace") })).toBe(ROBOTS_NOINDEX);
   });
 
   it("a preview club stays noindex", () => {
-    expect(robotsDirective({ ...base, host: "bravo.example.com", publicAccess: "preview" })).toBe(ROBOTS_NOINDEX);
+    expect(robotsDirective({ ...base, host: "bravo.example.com", indexable: indexableFromStored("preview") })).toBe(ROBOTS_NOINDEX);
   });
 
   it("*.vercel.app stays noindex even for a live club", () => {
-    expect(robotsDirective({ ...base, host: "onzio-git-main.vercel.app", publicAccess: "live" })).toBe(ROBOTS_NOINDEX);
+    expect(robotsDirective({ ...base, host: "onzio-git-main.vercel.app", indexable: indexableFromStored("live") })).toBe(ROBOTS_NOINDEX);
   });
 
   it("an unknown tenant (no access, no host) is noindex", () => {
-    expect(robotsDirective({ ...base, host: null, publicAccess: undefined, isPrimaryDomain: false })).toBe(ROBOTS_NOINDEX);
+    expect(robotsDirective({ ...base, host: null, indexable: indexableFromStored(undefined), isPrimaryDomain: false })).toBe(ROBOTS_NOINDEX);
   });
 });
 
 describe("siteIndexable", () => {
   it("is true only where the home page would be indexed", () => {
-    const live = { vercelEnv: "production", host: "rosecityfutbolclub.com", publicAccess: "live", isPrimaryDomain: true };
+    const live = { vercelEnv: "production", host: "rosecityfutbolclub.com", indexable: indexableFromStored("live"), isPrimaryDomain: true };
     expect(siteIndexable(live)).toBe(true);
-    expect(siteIndexable({ ...live, publicAccess: "grace" })).toBe(false);
+    expect(siteIndexable({ ...live, indexable: indexableFromStored("grace") })).toBe(false);
     expect(siteIndexable({ ...live, vercelEnv: "preview" })).toBe(false);
     expect(siteIndexable({ ...live, isPrimaryDomain: false })).toBe(false);
   });
 });
 
-describe("isPublicSiteIndexable", () => {
-  it("accepts only live; grace is open to visitors but not indexed", () => {
-    expect(isPublicSiteIndexable("live")).toBe(true);
-    for (const other of ["grace", "preview", "suspended", "private_preview", "", null, undefined, 3]) {
-      expect(isPublicSiteIndexable(other)).toBe(false);
+// The live-only rule itself is SQL (onzio.club_public_access; tests/database/club-access.test.ts).
+// TS passes the decider's boolean through and fails closed on anything else.
+function rpcReturning(row: Record<string, unknown>): AccessRpcClient {
+  return { rpc: async () => ({ data: [row], error: null }) };
+}
+
+describe("publicAccessFor indexable", () => {
+  it("passes through only the decider's boolean; grace is open to visitors but not indexed", async () => {
+    const club = { id: "11111111-1111-4111-8111-111111111111" };
+    expect(
+      (await publicAccessFor(club, rpcReturning({ public_site: "open", indexable: true, billing_locked: false }))).indexable,
+    ).toBe(true);
+    for (const row of [
+      { public_site: "open", indexable: false, billing_locked: false },
+      { public_site: "prelaunch", indexable: false, billing_locked: false },
+      { public_site: "closed", indexable: false, billing_locked: true },
+    ]) {
+      expect((await publicAccessFor(club, rpcReturning(row))).indexable).toBe(false);
+    }
+    for (const indexable of ["true", 1, null, undefined]) {
+      await expect(
+        publicAccessFor(club, rpcReturning({ public_site: "open", indexable, billing_locked: false })),
+      ).rejects.toThrow();
     }
   });
 });

@@ -5,7 +5,7 @@ import {
 } from "@/components/admin/insights/classic/ClassicSponsorInsights";
 import { monthDays, sponsorSummary } from "@/components/admin/insights/classic/sponsor-lines";
 import { loadSponsorInsightsPage } from "@/lib/admin-tab-page";
-import { publicSiteState } from "@/lib/club-access";
+import { publicAccessFor } from "@/lib/club-access";
 import { loadInsightsData } from "@/lib/telemetry/insights-data";
 import { parseInsightsRange } from "@/lib/telemetry/insights-math";
 import { formatClubDate } from "@/lib/club-time";
@@ -34,7 +34,7 @@ export default async function InsightsTabPage({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const { supabase, club, portal } = await loadSponsorInsightsPage();
-  const held = publicSiteState(club.publicAccess) === "prelaunch";
+  const held = (await publicAccessFor(club, supabase.schema("onzio"))).publicSite === "prelaunch";
   const query = await searchParams;
 
   if (held) return <ClassicInsightsEmpty held />;

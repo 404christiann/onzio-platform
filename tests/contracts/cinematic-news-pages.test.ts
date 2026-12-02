@@ -36,7 +36,7 @@ vi.mock("@supabase/ssr", async importOriginal => ({
   ...(await importOriginal<typeof import("@supabase/ssr")>()),
   createServerClient: () => {
     const clubQuery = { select: () => clubQuery, eq: () => clubQuery, maybeSingle: async () => ({ data: { id: "11111111-1111-4111-8111-111111111111", slug: "alpha", lifecycle: "active", public_access: "live" } }) };
-    return { auth: { getUser: async () => ({ data: { user: null } }) }, schema: () => ({ from: () => clubQuery, rpc: async () => ({ data: "live", error: null }) }) };
+    return { auth: { getUser: async () => ({ data: { user: null } }) }, schema: () => ({ from: () => clubQuery, rpc: async () => ({ data: [{ public_site: "open", indexable: true, billing_locked: false }], error: null }) }) };
   },
 }));
 
