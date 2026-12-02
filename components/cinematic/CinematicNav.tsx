@@ -3,7 +3,7 @@
 // In-club navigation: next/link plus the pending report behind the route-change indicator.
 import Link from "@/components/ClubPageLink";
 import { usePathname } from "next/navigation";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type ComponentProps } from "react";
 import { useClubContext } from "@/components/ClubContextProvider";
 import { useClubBranding } from "@/components/ClubBrandingProvider";
 import { usePublicPageVisibility } from "@/components/PublicPageVisibilityProvider";
@@ -18,7 +18,12 @@ function NavIcon({ name }: { name: "menu" | "close" | "arrow-left" | "caret-righ
   return <svg className="nav-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href={`/icons/cinematic-navigation/sprite.svg#${name}`} /></svg>;
 }
 
-type NavItem = { id: string; label: string; href?: string; children?: Array<{ id: string; label: string; href: string }> };
+type NavItem = { id: string; label: string; href?: string; externalRedirect?: boolean; children?: Array<{ id: string; label: string; href: string; externalRedirect?: boolean }> };
+
+/** A page that redirects off-site gets a plain anchor: next/link's RSC prefetch of it fails CORS. */
+function NavLink({ externalRedirect, ...props }: Omit<ComponentProps<"a">, "href" | "ref"> & { href: string; externalRedirect?: boolean }) {
+  return externalRedirect ? <a {...props} /> : <Link {...props} />;
+}
 
 function drawerDuration(style: CSSStyleDeclaration) {
   // CSS optimizers may serialize 240ms as .24s; WAAPI always expects milliseconds.
@@ -228,9 +233,9 @@ export default function CinematicNav({ editing = false }: { editing?: boolean })
             {label(item.id, item.label)}<span className="nav-caret" aria-hidden="true" />
           </button>
           <div className="dropdown" id={`${prefix}-${item.id}`} aria-hidden={open !== item.id} inert={open !== item.id}>
-            {item.children.map(child => <Link key={child.id} href={child.href} aria-current={currentGroup === item.id && child.href === pathname ? "page" : undefined} onClick={() => setOpen(null)}>{childLabel(child.id, child.label)}</Link>)}
+            {item.children.map(child => <NavLink key={child.id} href={child.href} externalRedirect={child.externalRedirect} aria-current={currentGroup === item.id && child.href === pathname ? "page" : undefined} onClick={() => setOpen(null)}>{childLabel(child.id, child.label)}</NavLink>)}
           </div>
-        </div> : <Link key={item.id} data-nav-id={item.id} className={`nav-item${isCurrent(item.href) ? " active" : ""}`} href={item.href ?? "/"} aria-current={isCurrent(item.href) ? "page" : undefined}>{label(item.id, item.label)}</Link>)}
+        </div> : <NavLink key={item.id} data-nav-id={item.id} className={`nav-item${isCurrent(item.href) ? " active" : ""}`} href={item.href ?? "/"} externalRedirect={item.externalRedirect} aria-current={isCurrent(item.href) ? "page" : undefined}>{label(item.id, item.label)}</NavLink>)}
         <span ref={indicator} className="nav-indicator" aria-hidden="true" />
       </nav>
       {shownPartner?.url && <div className="header-partner" data-transparent-mark={foothillPartner || undefined}><NativeImage src={foothillPartner ? "/images/cinematic/foothill-going-good-places.png" : shownPartner.url} alt={shownPartner.alt} width={foothillPartner ? 1951 : shownPartner.width ?? undefined} height={foothillPartner ? 313 : shownPartner.height ?? undefined} hideOnError /></div>}
@@ -252,13 +257,13 @@ export default function CinematicNav({ editing = false }: { editing?: boolean })
           <button type="button" className="back-menu" onClick={() => { returnGroup.current = mobileGroup; setMobileGroup(null); }}><NavIcon name="arrow-left" /><span>Back to menu</span></button>
           <h2 className="drill-heading" tabIndex={-1} ref={groupHeading}>{label(selectedGroup.id, selectedGroup.label)}</h2>
           <nav className="drill-links" aria-label={label(selectedGroup.id, selectedGroup.label)}>
-            {selectedGroup.children.map(child => <Link key={child.id} href={child.href} onClick={() => closePhone(true)}><span>{childLabel(child.id, child.label)}</span><NavIcon name="caret-right" /></Link>)}
+            {selectedGroup.children.map(child => <NavLink key={child.id} href={child.href} externalRedirect={child.externalRedirect} onClick={() => closePhone(true)}><span>{childLabel(child.id, child.label)}</span><NavIcon name="caret-right" /></NavLink>)}
           </nav>
         </> : <>
           <div className="quick-links">{ticketsShown && <Link href="/tickets" onClick={() => closePhone(true)}>Buy Tickets</Link>}<Link href="/schedule" onClick={() => closePhone(true)}>{label("schedule", "Schedule")}</Link></div>
           <nav className="phone-nav" aria-label="Phone navigation">{items.map(item => item.children?.length ?
             <button type="button" key={item.id} className="drill-button" data-phone-group={item.id} aria-controls={`${prefix}-phone-content`} onClick={() => setMobileGroup(item.id)}><span>{label(item.id, item.label)}</span><NavIcon name="caret-right" /></button> :
-            <Link key={item.id} href={item.href ?? "/"} aria-current={isCurrent(item.href) ? "page" : undefined} onClick={() => closePhone(true)}>{label(item.id, item.label)}</Link>)}
+            <NavLink key={item.id} href={item.href ?? "/"} externalRedirect={item.externalRedirect} aria-current={isCurrent(item.href) ? "page" : undefined} onClick={() => closePhone(true)}>{label(item.id, item.label)}</NavLink>)}
           </nav>
         </>}
       </div>
