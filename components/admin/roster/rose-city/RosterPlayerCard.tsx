@@ -70,8 +70,10 @@ export function RosterPlayerCard({ player, totals, flash, switching, onEdit, onV
           {!hasPhoto && <span className={`${styles.flag} ${styles.flagWarn}`}>No photo</span>}
           {!player.active && <span className={styles.flag}>Hidden</span>}
         </span>
-        {/* One control: the visible state word labels the switch, so tapping it toggles too; the switch keeps its own accessible name. */}
-        <label className={styles.visibility} htmlFor={switchId}>
+        {/* One control: the visible state word labels the switch, so tapping it toggles too; the switch keeps its own accessible name.
+            One tap on the 44px label+switch toggles with no confirm, by design: it matches desktop, and the undo toast is the safety net.
+            A tap on the word fires the label's click and then the switch's synthetic click; stopping propagation here keeps both inside the control. */}
+        <label className={styles.visibility} htmlFor={switchId} onClick={event => event.stopPropagation()}>
           <span aria-hidden="true">{player.active ? "Shown" : "Hidden"}</span>
           <AdminSwitch id={switchId} checked={player.active} label={`Show ${name} on the public roster`} disabled={switching} onCheckedChange={onVisibleChange} />
         </label>
