@@ -76,6 +76,10 @@ type EffectBindings = {
   effects: Set<string>;
   /** True when the expression evaluates to a React effect hook (identifier, member, conditional, ...). */
   isEffect: (node: ts.Expression) => boolean;
+  /** Local names bound to the React namespace (namespace/default import, `require("react")`, aliases; always `React`). */
+  namespaces: Set<string>;
+  /** True when the expression evaluates to the React namespace (a namespace binding or `require("react")`). */
+  isNamespace: (node: ts.Expression) => boolean;
 };
 
 /**
@@ -171,7 +175,7 @@ function collectEffectBindings(source: string, fileName: string): EffectBindings
     for (const { target, value } of links) if (bind(target, value)) changed = true;
   }
 
-  return { sourceFile, effects, isEffect };
+  return { sourceFile, effects, isEffect, namespaces, isNamespace };
 }
 
 /** Counts direct calls to a React effect hook (see collectEffectBindings for how bindings are found). */
@@ -214,17 +218,21 @@ function isCommonJsExport(node: ts.Expression): boolean {
  * Names under which a file exports a React effect hook itself (not a custom hook that calls one): exported aliases
  * (`export const iso = cond ? useEffect : useLayoutEffect`), `export { local as name }`, re-exports from "react"
  * (named, `export *`, `export * as NS`), default exports and CommonJS `module.exports`/`exports.x` assignments.
- * Type-only exports are ignored.
+ * Exporting the React namespace counts the same way, since `Hooks.useEffect` in a consumer would dodge the ratchet:
+ * `export { R as Hooks }`, `export const ReactHooks = React`, `export default R`, `export { default as X } from "react"`
+ * and `module.exports = require("react")`. Type-only exports are ignored.
  */
 function exportedEffectAliases(source: string, fileName = "sample.tsx"): string[] {
-  const { sourceFile, effects, isEffect } = collectEffectBindings(source, fileName);
+  const { sourceFile, effects, isEffect, namespaces, isNamespace } = collectEffectBindings(source, fileName);
+  const isSource = (node: ts.Expression) => isEffect(node) || isNamespace(node);
+  const isSourceName = (name: string) => effects.has(name) || namespaces.has(name);
   const exported: string[] = [];
 
   for (const statement of sourceFile.statements) {
     if (ts.isVariableStatement(statement)) {
       if (!hasModifier(statement, ts.SyntaxKind.ExportKeyword) || hasModifier(statement, ts.SyntaxKind.DeclareKeyword)) continue;
       for (const declaration of statement.declarationList.declarations) {
-        for (const name of bindingNames(declaration.name)) if (effects.has(name)) exported.push(name);
+        for (const name of bindingNames(declaration.name)) if (isSourceName(name)) exported.push(name);
       }
     } else if (ts.isExportDeclaration(statement)) {
       if (statement.isTypeOnly) continue;
@@ -240,17 +248,18 @@ function exportedEffectAliases(source: string, fileName = "sample.tsx"): string[
         for (const element of clause.elements) {
           if (element.isTypeOnly) continue;
           const local = (element.propertyName ?? element.name).text;
-          if (fromReact ? EFFECT_HOOKS.has(local) : effects.has(local)) exported.push(element.name.text);
+          // `export { default as X } from "react"` re-exports the namespace object itself.
+          if (fromReact ? EFFECT_HOOKS.has(local) || local === "default" : isSourceName(local)) exported.push(element.name.text);
         }
       }
     } else if (ts.isExportAssignment(statement)) {
-      if (isEffect(statement.expression)) exported.push(statement.isExportEquals ? "export =" : "default");
+      if (isSource(statement.expression)) exported.push(statement.isExportEquals ? "export =" : "default");
     }
   }
 
   const visit = (node: ts.Node) => {
     if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken
-      && isCommonJsExport(node.left) && isEffect(node.right)) {
+      && isCommonJsExport(node.left) && isSource(node.right)) {
       exported.push(node.left.getText(sourceFile));
     }
     ts.forEachChild(node, visit);
@@ -402,6 +411,35 @@ describe("useEffect ratchet", () => {
       "exports.state = React.useState;",
     ].join("\n");
     expect(exportedEffectAliases(sample, "sample.cjs")).toEqual(["module.exports.onMount", "exports.layout"]);
+  });
+
+  it("detects export { ns as name } of a React namespace import", () => {
+    const exporter = [
+      'import * as R from "react";',
+      "export { R as Hooks };",
+      "export type { R as TypeOnly };",
+      "export { type R as AlsoTypeOnly };",
+    ].join("\n");
+    expect(exportedEffectAliases(exporter)).toEqual(["Hooks"]);
+    // The consumer is invisible to the per-file scanner, which is why the exporter has to be flagged.
+    const consumer = 'import { Hooks } from "./react-hooks";\nHooks.useEffect(() => {});';
+    expect(countRawEffects(consumer)).toBe(0);
+    expect(exportedEffectAliases('export { default as Hooks } from "react";')).toEqual(["Hooks"]);
+  });
+
+  it("detects an exported alias of the React default import", () => {
+    expect(exportedEffectAliases('import React from "react";\nexport const ReactHooks = React;')).toEqual(["ReactHooks"]);
+    expect(exportedEffectAliases('import Default from "react";\nconst ns = Default;\nexport const ReactHooks = ns;')).toEqual(["ReactHooks"]);
+  });
+
+  it("detects a default export of the React namespace", () => {
+    expect(exportedEffectAliases('import * as R from "react";\nexport default R;')).toEqual(["default"]);
+    expect(exportedEffectAliases('import * as R from "react";\nexport = R;', "sample.ts")).toEqual(["export ="]);
+  });
+
+  it("detects CommonJS exports of the React namespace", () => {
+    expect(exportedEffectAliases('module.exports = require("react");', "sample.cjs")).toEqual(["module.exports"]);
+    expect(exportedEffectAliases('const R = require("react");\nexports.Hooks = R;', "sample.cjs")).toEqual(["exports.Hooks"]);
   });
 
   it("allows custom hooks that call an effect and exports of unrelated names", () => {
