@@ -252,30 +252,61 @@ test.describe("lane 1: About", () => {
   });
 
   test("About empty heading is refused in the browser and nothing is persisted", async ({ page }, info) => {
-    const baseline = await aboutSnapshot(page);
-    expect(baseline.content?.hero_title?.trim(), "Alpha needs a saved About heading for this check").toBeTruthy();
-    const posts: string[] = [];
-    page.on("request", request => { if (isAboutPost(request.method(), request.url())) posts.push(request.url()); });
+    const originalBaseline = await aboutSnapshot(page);
+    // A fresh seed (CI) has no About row, so there is no saved heading to clear. Save one first through the
+    // same editor route, then clean it up exactly like the first About test does.
+    const needsSeed = !originalBaseline.content?.hero_title?.trim();
+    const seedMarker = token("seed");
+    const operationIds: string[] = [];
+    const visitor = needsSeed ? await playwrightRequest.newContext({ baseURL: BASE_URL, storageState: SIGNED_OUT }) : null;
+    try {
+      if (needsSeed) {
+        const operationId = crypto.randomUUID();
+        operationIds.push(operationId);
+        const content = aboutPageEditableContent({
+          page: "about",
+          content: { ...EMPTY_ABOUT_PAGE_CONTENT, ...originalBaseline.content, hero_title: seedMarker } as DBAboutPageContent,
+        });
+        const seeded = await page.request.post(ABOUT_API, {
+          data: { page: "about", content, operationId, expectedRevision: originalBaseline.revision, designRevision: originalBaseline.designRevision },
+        });
+        expect(seeded.ok(), await seeded.text()).toBe(true);
+        info.annotations.push({ type: "seed", description: "Alpha had no saved About heading; seeded one through the editor route for this check (removed in cleanup)." });
+      }
 
-    await openAboutEditor(page);
-    await shot(page, info, "about-empty-heading", "01-open");
-    await (await openHeading(page)).fill("");
-    await closeAboutDialog(page);
-    await expect(aboutSave(page)).toHaveAttribute("data-state", "dirty");
-    await shot(page, info, "about-empty-heading", "02-edited");
-    await aboutSave(page).click();
-    await expect(page.locator(".aep-error-bar")).toHaveText("Add a page heading before saving.");
-    await shot(page, info, "about-empty-heading", "03-refused");
-    expect(posts, "no save request may be sent for an empty heading").toEqual([]);
+      const baseline = await aboutSnapshot(page);
+      expect(baseline.content?.hero_title?.trim(), "Alpha needs a saved About heading for this check").toBeTruthy();
+      const posts: string[] = [];
+      page.on("request", request => { if (isAboutPost(request.method(), request.url())) posts.push(request.url()); });
 
-    await page.reload({ waitUntil: "load" });
-    await expect(page.locator(".aep-browser")).toHaveAttribute("data-phase", "content", { timeout: 45_000 });
-    await expect(await openHeading(page)).toHaveValue(baseline.content!.hero_title!);
-    await shot(page, info, "about-empty-heading", "04-reloaded");
-    const after = await aboutSnapshot(page);
-    expect(after.revision).toBe(baseline.revision);
-    expect(after.content).toEqual(baseline.content);
-    expect(posts).toEqual([]);
+      await openAboutEditor(page);
+      await shot(page, info, "about-empty-heading", "01-open");
+      await (await openHeading(page)).fill("");
+      await closeAboutDialog(page);
+      await expect(aboutSave(page)).toHaveAttribute("data-state", "dirty");
+      await shot(page, info, "about-empty-heading", "02-edited");
+      await aboutSave(page).click();
+      await expect(page.locator(".aep-error-bar")).toHaveText("Add a page heading before saving.");
+      await shot(page, info, "about-empty-heading", "03-refused");
+      expect(posts, "no save request may be sent for an empty heading").toEqual([]);
+
+      await page.reload({ waitUntil: "load" });
+      await expect(page.locator(".aep-browser")).toHaveAttribute("data-phase", "content", { timeout: 45_000 });
+      await expect(await openHeading(page)).toHaveValue(baseline.content!.hero_title!);
+      await shot(page, info, "about-empty-heading", "04-reloaded");
+      const after = await aboutSnapshot(page);
+      expect(after.revision).toBe(baseline.revision);
+      expect(after.content).toEqual(baseline.content);
+      expect(posts).toEqual([]);
+    } finally {
+      if (visitor) {
+        try {
+          await restoreAbout(page, originalBaseline, operationIds, visitor, seedMarker);
+        } finally {
+          await visitor.dispose();
+        }
+      }
+    }
   });
 
   for (const failure of ["500", "network"] as const) {

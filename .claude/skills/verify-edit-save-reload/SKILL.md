@@ -73,7 +73,13 @@ Lane 1, About (`/admin/about`, Page heading field, public `/club/about`):
    returns 200 without the token, so the cleanup is proven, not assumed.
 2. **empty heading refused**: with the heading cleared, Save shows "Add a page heading before saving.",
    and no POST to `/api/admin/about-editor` is sent. After a reload, the field and the editor GET (revision and content)
-   are unchanged.
+   are unchanged. The check needs a saved heading to clear. On a fresh seed (e.g. CI, where Alpha has no
+   About row), the test first saves a `vesr-seed-<ms>` heading through `POST /api/admin/about-editor`
+   (fresh `operationId`, current `expectedRevision`/`designRevision`) and uses the snapshot after that
+   save as the baseline for the "unchanged" checks. In a `finally` it then runs the same cleanup as test 1:
+   it deletes the seeded About row and its save receipt in local Supabase, revalidates Alpha, and polls
+   until the signed-out visitor no longer sees the seed heading. If Alpha already has a saved heading,
+   nothing is seeded.
 3. **forced 500 / network failure** (two tests): `page.route` fails only the save POST. The receipt probe
    reaches the real route and reports the save as not committed, so "Retry exact save" appears, the draft
    (token) stays in the field and the preview, and the persisted revision and content are unchanged.
