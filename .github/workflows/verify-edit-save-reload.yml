@@ -72,8 +72,10 @@ jobs:
           curl -fsS -o /dev/null -H "apikey: $ANON_KEY" "$API_URL/auth/v1/health"
           curl -fsS -o /dev/null http://127.0.0.1:54324/api/v1/messages
 
-      # As db.yml. The app resolves *.localhost hosts by slug (middleware.ts, lib/club-context.ts), so
-      # alpha.localhost reaches Alpha without any root-domain or club_domains setting.
+      # As db.yml. The app finds the tenant for *.localhost hosts by slug (middleware.ts,
+      # lib/club-context.ts), so alpha.localhost needs no root-domain setting. Slug resolution still
+      # loads the club's primary club_domains row filtered by ONZIO_ENVIRONMENT, so this must export
+      # the environment the seed uses (production; see below).
       - name: Export the local test environment
         run: |
           eval "$(supabase status -o env)"

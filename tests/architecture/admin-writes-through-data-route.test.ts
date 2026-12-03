@@ -7,14 +7,15 @@ import { describe, expect, it } from "vitest";
 // that route checks the session and club role and calls revalidateClub (see
 // tests/architecture/editor-routes-revalidate.test.ts). A direct browser client would bypass both.
 // Storage uploads through the admin-client's .storage are fine: they do not import a banned module.
-// Admin code may still load browser-client code indirectly: every lib/** module reachable from admin
-// files through the import graph that imports a browser client (found dynamically, so a new helper is
-// covered at once), and every allowlisted admin file, must make no insert/update/upsert/delete/rpc call.
+// Admin code may still load browser-client code indirectly: every local module (lib/, components/,
+// hooks/, app/, ...) reachable from admin files through the import graph that imports a browser client
+// (found dynamically, so a new helper or shared component is covered at once), and every allowlisted
+// admin file, must make no insert/update/upsert/delete/rpc call.
 
 const root = resolve(import.meta.dirname, "../..");
 const ADMIN_DIRS = ["app/admin", "components/admin"];
 // Admin UI files outside ADMIN_DIRS, imported by the protected admin layout
-// (app/admin/(protected)/layout.tsx). They are graph roots so their lib imports and any writes are
+// (app/admin/(protected)/layout.tsx). They are graph roots so their imports and any writes are
 // covered. Not allowlisted and not in the banned-import suite: AdminShell imports lib/supabase-browser
 // for auth only (getUser / signOut). The "explicit root entries" suite checks each exists and makes no write calls.
 const EXTRA_ROOTS = ["components/AdminShell.tsx"];
@@ -84,7 +85,8 @@ function importsOf(source: string): ImportRef[] {
   return refs;
 }
 
-// "@/lib/x" and relative "../../lib/x(.ts)(/index)" both become "lib/x".
+// "@/lib/x" and relative "../../lib/x(.ts)(/index)" both become "lib/x" (any directory, not only lib/).
+// Package imports return null.
 function toRepoModule(file: string, specifier: string): string | null {
   let path: string;
   if (specifier.startsWith("@/")) path = specifier.slice(2);
@@ -106,7 +108,7 @@ function bannedImports(file: string, source: string): string[] {
   return hits;
 }
 
-// "lib/x" -> the file it loads: lib/x.ts, lib/x.tsx, lib/x/index.ts or lib/x/index.tsx.
+// "dir/x" -> the file it loads: dir/x.ts, dir/x.tsx, dir/x/index.ts or dir/x/index.tsx.
 function resolveModuleFile(module: string): string | null {
   for (const candidate of [`${module}.ts`, `${module}.tsx`, `${module}/index.ts`, `${module}/index.tsx`]) {
     const abs = resolve(root, candidate);
@@ -115,11 +117,12 @@ function resolveModuleFile(module: string): string | null {
   return null;
 }
 
-// Every lib/** file reachable from the seeds through relative or "@/" imports, following lib -> lib edges
-// transitively (lib only). Local code imports that resolve to no file are returned, so a resolver gap
-// fails loudly instead of silently shrinking the helper set.
-function libImportClosure(seeds: string[]): { reached: string[]; unresolved: string[] } {
-  const reached = new Set<string>();
+// Every local file reachable from the seeds (seeds included) through relative or "@/" imports, following
+// every local edge transitively in any directory (lib/, components/, hooks/, app/, ...). Package and
+// asset imports are skipped. Local code imports that resolve to no file are returned, so a resolver gap
+// fails loudly instead of silently shrinking the checked set. The reached set stops import cycles.
+function importClosure(seeds: string[]): { reached: string[]; unresolved: string[] } {
+  const reached = new Set<string>(seeds);
   const unresolved: string[] = [];
   const queue = [...seeds];
   for (let i = 0; i < queue.length; i++) {
@@ -132,7 +135,7 @@ function libImportClosure(seeds: string[]): { reached: string[]; unresolved: str
         if (!ASSET_IMPORT_RE.test(specifier)) unresolved.push(`${file} -> ${specifier}`);
         continue;
       }
-      if (!target.startsWith("lib/") || reached.has(target)) continue;
+      if (reached.has(target)) continue;
       reached.add(target);
       queue.push(target);
     }
@@ -158,12 +161,14 @@ function unexemptedWriteCalls(path: string): string[] {
 
 const allFiles = ADMIN_DIRS.flatMap(walk);
 const checkedFiles = allFiles.filter((path) => !(path in ALLOWLIST));
-const libClosure = libImportClosure([...allFiles, ...EXTRA_ROOTS]);
-// lib helpers admin code loads that import a browser Supabase client themselves.
-const browserClientHelpers = libClosure.reached.filter(
+const closure = importClosure([...allFiles, ...EXTRA_ROOTS]);
+// Local modules admin code loads (any directory, roots included) that import a browser Supabase client
+// themselves. lib/admin-client.ts is excluded and checked on its own below.
+const browserClientModules = closure.reached.filter(
   (path) => path !== SANCTIONED_WRITER && bannedImports(path, read(path)).length > 0,
 );
-const readOnlyCheckedFiles = new Set([...browserClientHelpers, ...Object.keys(ALLOWLIST)]);
+const browserClientLibHelpers = browserClientModules.filter((path) => path.startsWith("lib/"));
+const readOnlyCheckedFiles = new Set([...browserClientModules, ...Object.keys(ALLOWLIST)]);
 
 describe("admin file discovery", () => {
   it("finds admin files, including ones that write through lib/admin-client", () => {
@@ -247,24 +252,28 @@ describe("write-call detector", () => {
   });
 });
 
-describe("lib helper discovery", () => {
+describe("import closure discovery", () => {
   it("resolves every relative and @/ code import reachable from admin code", () => {
-    expect(libClosure.unresolved, "these imports resolve to no file; fix resolveModuleFile").toEqual([]);
+    expect(closure.unresolved, "these imports resolve to no file; fix resolveModuleFile").toEqual([]);
   });
 
-  it("reaches the sanctioned writer and finds the known browser-client helpers", () => {
-    expect(libClosure.reached).toContain(SANCTIONED_WRITER);
-    expect(browserClientHelpers).not.toContain(SANCTIONED_WRITER);
-    expect(browserClientHelpers).toContain("lib/queries.ts");
-    expect(browserClientHelpers).toContain("lib/admin-dashboard-data.ts");
-    expect(browserClientHelpers.length).toBeGreaterThanOrEqual(6);
+  it("follows non-lib imports out of admin code (HomepageEditor -> components/Nav)", () => {
+    expect(closure.reached).toContain("components/Nav.tsx");
+  });
+
+  it("reaches the sanctioned writer and finds the known browser-client lib helpers", () => {
+    expect(closure.reached).toContain(SANCTIONED_WRITER);
+    expect(browserClientModules).not.toContain(SANCTIONED_WRITER);
+    expect(browserClientLibHelpers).toContain("lib/queries.ts");
+    expect(browserClientLibHelpers).toContain("lib/admin-dashboard-data.ts");
+    expect(browserClientLibHelpers.length).toBeGreaterThanOrEqual(6);
   });
 });
 
-describe("lib helpers that admin code loads and that import a browser client stay read-only", () => {
-  // Admin code imports these (directly or through other lib modules), and they reach Supabase with a
-  // browser client. A write here would run in the admin's browser and bypass /api/admin/data.
-  it.each(browserClientHelpers)("%s", (path) => {
+describe("local modules that admin code loads and that import a browser client stay read-only", () => {
+  // Admin code imports these (directly or through other local modules, in any directory), and they reach
+  // Supabase with a browser client. A write here would run in the admin's browser and bypass /api/admin/data.
+  it.each(browserClientModules)("%s", (path) => {
     expect(
       unexemptedWriteCalls(path),
       `${path} is loaded by admin UI code and imports a browser Supabase client, so it must not insert/update/upsert/delete/rpc; move the write to createClient() from "@/lib/admin-client"`,
@@ -310,7 +319,7 @@ describe("write-call exceptions", () => {
     const problems: string[] = [];
     for (const [path, methods] of Object.entries(WRITE_CALL_EXCEPTIONS)) {
       if (!readOnlyCheckedFiles.has(path)) {
-        problems.push(`${path}: no longer a checked helper or allowlisted file; remove its exception`);
+        problems.push(`${path}: no longer a checked browser-client module or allowlisted file; remove its exception`);
         continue;
       }
       const matched = new Set(writeCalls(read(path)).map((call) => call.method));
