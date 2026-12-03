@@ -37,8 +37,24 @@ concurrency:
 
 jobs:
   e2e:
+    name: e2e (${{ matrix.name }})
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Shards run in parallel, each on its own Supabase stack; the admin-classic suite alone is ~1,100 tests
+          # on one worker. Contact, tryouts, tooling, registrations, roster, payments, sponsors are not acceptance
+          # specs and are not run here.
+          - name: homepage
+            specs: "admin-classic:admin-classic-homepage"
+          - name: programs-standings-analytics
+            specs: "admin-classic:admin-classic-programs+admin-classic-standings+admin-classic-shop-photo-manager+admin-classic-analytics"
+          - name: about-crest-schedule-logo-shop
+            specs: "admin-classic:admin-classic-about+admin-classic-crest+admin-classic-schedule+admin-classic-shell-logo+admin-classic-shop.spec"
+          - name: rose-city-and-hero-video
+            specs: "cinematic-homepage,schedule-click,shop-click,about-contact-policies,hero-video"
     env:
       # The specs and the owner's first-visit time-zone confirmation assume the club's local zone
       # (admin-classic-schedule.spec.ts compares against America/Los_Angeles). Chromium, Node and Next follow TZ.
@@ -59,7 +75,7 @@ jobs:
       - name: Select configs
         id: select
         env:
-          SPECS: ${{ github.event.inputs.specs || 'all' }}
+          SPECS: ${{ github.event.inputs.specs || matrix.specs }}
         run: |
           all="admin-classic cinematic-homepage schedule-click shop-click about-contact-policies hero-video"
           spec="$(echo "$SPECS" | tr -d '[:space:]')"
@@ -314,7 +330,7 @@ jobs:
         if: ${{ !cancelled() && steps.summary.outputs.status != '0' }}
         uses: actions/upload-artifact@v4
         with:
-          name: e2e-browser-results
+          name: e2e-browser-results-${{ matrix.name }}
           path: |
             test-results/
             .codex-work/**/*.png
