@@ -224,6 +224,8 @@ begin
   insert into onzio.page_daily_totals (club_id, local_date, views) values (c, current_date, 1);
   insert into onzio.page_daily_breakdowns (club_id, local_date, dimension, value, views) values (c, current_date, 'path', '/', 1);
   insert into onzio.sponsor_daily_rollups (club_id, local_date, sponsor_id, logo_views) values (c, current_date, gen_random_uuid(), 1);
+  -- G1.5 grace extensions: append-only, but the club delete's cascade removes them.
+  insert into onzio_private.club_grace_extensions (club_id, granted_until, reason, granted_by) values (c, now() + interval '1 day', 'fixture', 'fixture');
 end
 $fixture$;
 `;
