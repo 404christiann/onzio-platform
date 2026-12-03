@@ -1,24 +1,29 @@
 # P2 — Registration / payment / retry statechart: findings
 
-Status: **TLC 2.19 re-ran on the fixed model** with `-workers 1`.
+Status: **TLC 2.19 re-ran on the fixed model** with `-workers 1`, once
+with `AllowLate=TRUE` (the default config) and once with `AllowLate=FALSE`.
 
-Constants: `MaxAttempts=2, MaxEvents=4, AllowLate/AllowDupSamePI/AllowDupDiffPI=TRUE`.
-Java 17, TLC invoked directly (the pstack `statechart` wrapper was not used).
-`TypeOK` holds: 23,569,877 states generated, 3,670,045 distinct, depth 19, no error.
+Constants otherwise: `MaxAttempts=2, MaxEvents=4, AllowDupSamePI=TRUE,
+AllowDupDiffPI=TRUE`. Java 17, TLC invoked directly (the pstack
+`statechart` wrapper was not used).
+
+- `AllowLate=TRUE`: `TypeOK` holds (23,569,877 states generated,
+  3,670,045 distinct, depth 19, no error).
+- `AllowLate=FALSE`: `TypeOK` holds (4,263,174 states generated,
+  664,659 distinct, depth 19, no error).
+
+A duplicate completion's `late` flag is `IF AllowLate THEN BOOLEAN ELSE
+{FALSE}`. When `AllowLate=TRUE` the flag is free (a late duplicate of an
+on-time, already-applied payment is reachable). When `AllowLate=FALSE`,
+late events — including late duplicates — are switched off.
+
 Safety counterexample lengths are from single-worker BFS (`-workers 1`).
-Liveness traces are whatever TLC reported; they are not unique.
+Liveness traces are whatever this run reported; they are not unique.
+Every action sequence in §3a is copied from this run's TLC output.
 
-Round-1 model fixes this run is based on:
-
-- A duplicate completion's `late` flag is left free (`BOOLEAN`), not copied
-  from the original. The earlier HOLDS results for `RefundedFrozen` (Inv 3′)
-  and `DuplicateChargeIdempotent` (Inv 4b) were a model artifact: copying
-  `e.late` made a late duplicate of an on-time, already-applied payment
-  unreachable. Both properties are now **violated** (10 and 8 states).
-- `Next` is one named disjunct per action. Because `events` is a variable,
-  TLC would still label `\E e \in events : Deliver(e)` as `Next`, so the
-  spec exposes named wrappers `DeliverAny`, `DupSamePIAny`, and
-  `DupDiffPIAny`. Traces use those labels.
+`Next` is one named disjunct per action. Because `events` is a variable,
+TLC would label `\E e \in events : Deliver(e)` as `Next`, so the spec
+exposes named wrappers `DeliverAny`, `DupSamePIAny`, and `DupDiffPIAny`.
 
 The "hand-traced expectation" column in §3 was written from code reading
 before TLC ran.
@@ -129,35 +134,32 @@ run() { "$JAVA" -XX:+UseParallelGC -cp "$JAR" tlc2.TLC -workers 1 -deadlock \
 Equivalent single command for one config:
 `java -XX:+UseParallelGC -cp tla2tools.jar tlc2.TLC -workers 1 -deadlock -config <cfg> Registration.tla`.
 
-Constants for every run: `MaxAttempts=2, MaxEvents=4, AllowLate=TRUE,
-AllowDupSamePI=TRUE, AllowDupDiffPI=TRUE`. Safety properties run under BFS
-with a single worker (`-workers 1`), so the reported counterexample length
-is deterministic. Liveness runs use `Spec` fairness: weak fairness on route
-completion, `Tick`, `Cron`, and delivery of each event id. Customer and club
-choices (pay, refund, retry) get no fairness.
+Default constants: `MaxAttempts=2, MaxEvents=4, AllowLate=TRUE,
+AllowDupSamePI=TRUE, AllowDupDiffPI=TRUE`. The `AllowLate=FALSE` column
+uses the same constants except `AllowLate`. Safety properties run under
+BFS with a single worker (`-workers 1`). Liveness runs use `Spec`
+fairness: weak fairness on route completion, `Tick`, `Cron`, and delivery
+of each event id. Customer and club choices (pay, refund, retry) get no
+fairness. To flip the constant, change `AllowLate` in `Registration.cfg`
+(or in the generated per-property cfg) before `run`.
 
-Results below are from the post-fix model, `-workers 1`. An earlier
-`-workers auto` run against the buggy model (duplicate copied `e.late`)
-is superseded; it wrongly reported Inv 3′ and Inv 4b as holding, and
-some of its safety traces were longer than the single-worker BFS traces.
-
-| Property | Kind | Command | Hand-traced expectation | TLC result (`-workers 1`) |
-|---|---|---|---|---|
-| `TypeOK` | invariant | `run Registration` (default cfg) | holds | holds (23,569,877 generated, 3,670,045 distinct, depth 19) |
-| Inv 1 `EveryChargeResolves` | liveness | `mk inv1 PROPERTY EveryChargeResolves && run inv1` | **violated**: late payment (§4.1); refund delivered before completion (§4.3); other-PI charge (§4.4) | **VIOLATED**, 8 states (includes stutter) |
-| Inv 1b `RecoveryHasExit` | liveness | `mk inv1b PROPERTY RecoveryHasExit && run inv1b` | **violated** (Hole 2) | **VIOLATED**, 9 states (includes stutter) |
-| Inv 1c `NoFlaggedCharge` | invariant | `mk inv1c INVARIANT NoFlaggedCharge && run inv1c` | **violated**: `Submit, CreateSession, AttachOk, PayLate, Deliver` | **VIOLATED**, 6 states |
-| Inv 2 `AtMostOnePaidPerSubmission` | invariant | `mk inv2 INVARIANT AtMostOnePaidPerSubmission && run inv2` | **violated** (§4.2) | **VIOLATED**, 11 states |
-| Inv 2′ `AtMostOneChargePerSubmission` | invariant | `mk inv2b INVARIANT AtMostOneChargePerSubmission && run inv2b` | **violated** (two rows each paid once, or a second charge on one row) | **VIOLATED**, 6 states |
-| Inv 3 `RefundedTerminal` | action property | `mk inv3 PROPERTY RefundedTerminal && run inv3` | holds: nothing moves status off `refunded` (the late branch M3:84-100 leaves status untouched; M3:102-115 catches other completions before M3:117) | holds (3,670,045 distinct states) |
-| Inv 3′ `RefundedFrozen` | action property | `mk inv3b PROPERTY RefundedFrozen && run inv3b` | **violated**: a late completion under a new event id sets the flag on a refunded row (M3:84-100 runs before M3:102-115). Needs `AllowLate` and a duplicate | **VIOLATED**, 10 states |
-| Inv 4a `DuplicateDeliveryIdempotent` | action property | `mk inv4a PROPERTY DuplicateDeliveryIdempotent && run inv4a` | holds (W:111-113, M3:50-60) | holds (3,670,045 distinct states) |
-| Inv 4b `DuplicateChargeIdempotent` | action property | `mk inv4b PROPERTY DuplicateChargeIdempotent && run inv4b` | **violated** through the late-before-paid ordering (a new-id late same-PI duplicate on a paid row sets the flag). Holds with `AllowLate=FALSE` | **VIOLATED**, 8 states |
-| Hole 1 `AtMostOnePendingPerSubmission` | invariant | `mk hole1 INVARIANT AtMostOnePendingPerSubmission && run hole1` | **violated**: `Submit, Submit` | **VIOLATED**, 3 states |
-| Hole 2 `RecoveryNeverCleared` | action property | `mk hole2 PROPERTY RecoveryNeverCleared && run hole2` | holds, which confirms the hole | holds (3,670,045 distinct states) = flag never cleared, confirmed |
-| Probe `NoExpiredToPaid` | action property | `mk probeA PROPERTY NoExpiredToPaid && run probeA` | **violated** (witness for T7) | **VIOLATED**, 8 states |
-| Probe `RefundedMeansFull` | invariant | `mk probeB INVARIANT RefundedMeansFull && run probeB` | **violated** (a partial refund gives `refunded`) | **VIOLATED**, 8 states |
-| Probe `ChargeOnlyOnAttachedRow` | invariant | `mk probeC INVARIANT ChargeOnlyOnAttachedRow && run probeC` | holds: attach failure never returns a URL (R:194-210) | holds (3,670,045 distinct states) |
+| Property | Kind | Command | Hand-traced expectation | `AllowLate=TRUE` (`-workers 1`) | `AllowLate=FALSE` (`-workers 1`) |
+|---|---|---|---|---|---|
+| `TypeOK` | invariant | `run Registration` (default cfg) | holds | holds (23,569,877 generated, 3,670,045 distinct, depth 19) | holds (4,263,174 generated, 664,659 distinct, depth 19) |
+| Inv 1 `EveryChargeResolves` | liveness | `mk inv1 PROPERTY EveryChargeResolves && run inv1` | **violated**: late payment (§4.1); refund delivered before completion (§4.3); other-PI charge (§4.4) | **VIOLATED**, 9 states (includes stutter); see §3a | **VIOLATED**, 12 states (includes stutter): a `DupDiffPI` charge never resolves. Does not need `AllowLate`. |
+| Inv 1b `RecoveryHasExit` | liveness | `mk inv1b PROPERTY RecoveryHasExit && run inv1b` | **violated** (Hole 2) | **VIOLATED**, 9 states (includes stutter) | holds (664,659 distinct): the flag is never set, so the liveness property holds vacuously. Needs `AllowLate` to fail. |
+| Inv 1c `NoFlaggedCharge` | invariant | `mk inv1c INVARIANT NoFlaggedCharge && run inv1c` | **violated**: `Submit, CreateSession, AttachOk, PayLate, Deliver` | **VIOLATED**, 6 states | holds (664,659 distinct). Needs `AllowLate` to fail. |
+| Inv 2 `AtMostOnePaidPerSubmission` | invariant | `mk inv2 INVARIANT AtMostOnePaidPerSubmission && run inv2` | **violated** (§4.2) | **VIOLATED**, 11 states | **VIOLATED**, 11 states (same trace) |
+| Inv 2′ `AtMostOneChargePerSubmission` | invariant | `mk inv2b INVARIANT AtMostOneChargePerSubmission && run inv2b` | **violated** (two rows each paid once, or a second charge on one row) | **VIOLATED**, 6 states | **VIOLATED**, 6 states (same trace). Depends on `AllowDupDiffPI`, not `AllowLate`. |
+| Inv 3 `RefundedTerminal` | action property | `mk inv3 PROPERTY RefundedTerminal && run inv3` | holds: nothing moves status off `refunded` (the late branch M3:84-100 leaves status untouched; M3:102-115 catches other completions before M3:117) | holds (3,670,045 distinct states) | holds (664,659 distinct states) |
+| Inv 3′ `RefundedFrozen` | action property | `mk inv3b PROPERTY RefundedFrozen && run inv3b` | **violated**: a late completion under a new event id sets the flag on a refunded row (M3:84-100 runs before M3:102-115). Needs `AllowLate` and a duplicate | **VIOLATED**, 10 states | holds (664,659 distinct states). Confirmed: needs `AllowLate` to fail. |
+| Inv 4a `DuplicateDeliveryIdempotent` | action property | `mk inv4a PROPERTY DuplicateDeliveryIdempotent && run inv4a` | holds (W:111-113, M3:50-60) | holds (3,670,045 distinct states) | holds (664,659 distinct states) |
+| Inv 4b `DuplicateChargeIdempotent` | action property | `mk inv4b PROPERTY DuplicateChargeIdempotent && run inv4b` | **violated** through the late-before-paid ordering (a new-id late same-PI duplicate on a paid row sets the flag). Holds with `AllowLate=FALSE` | **VIOLATED**, 8 states | holds (664,659 distinct states). Confirmed: holds with `AllowLate=FALSE`. |
+| Hole 1 `AtMostOnePendingPerSubmission` | invariant | `mk hole1 INVARIANT AtMostOnePendingPerSubmission && run hole1` | **violated**: `Submit, Submit` | **VIOLATED**, 3 states | **VIOLATED**, 3 states (same trace) |
+| Hole 2 `RecoveryNeverCleared` | action property | `mk hole2 PROPERTY RecoveryNeverCleared && run hole2` | holds, which confirms the hole | holds (3,670,045 distinct states) = flag never cleared, confirmed | holds (664,659 distinct states) |
+| Probe `NoExpiredToPaid` | action property | `mk probeA PROPERTY NoExpiredToPaid && run probeA` | **violated** (witness for T7) | **VIOLATED**, 8 states | **VIOLATED**, 8 states (same trace) |
+| Probe `RefundedMeansFull` | invariant | `mk probeB INVARIANT RefundedMeansFull && run probeB` | **violated** (a partial refund gives `refunded`) | **VIOLATED**, 8 states | **VIOLATED**, 8 states (same trace) |
+| Probe `ChargeOnlyOnAttachedRow` | invariant | `mk probeC INVARIANT ChargeOnlyOnAttachedRow && run probeC` | holds: attach failure never returns a URL (R:194-210) | holds (3,670,045 distinct states) | holds (664,659 distinct states) |
 
 ## 3a. TLC counterexamples (action sequences)
 
@@ -175,8 +177,8 @@ stuttering state.
 | Inv 2 `AtMostOnePaidPerSubmission` | `Submit, Submit, CreateSession, CreateSession, AttachOk, AttachOk, Pay, Pay, DeliverAny, DeliverAny` (11 states): both rows paid. Consequence of Hole 1. |
 | Inv 2′ `AtMostOneChargePerSubmission` | `Submit, CreateSession, AttachOk, Pay, DupDiffPIAny` (6 states): `Pay` adds charge (row 1, PI 1); `DupDiffPIAny` emits a different-PI completion for the same row and adds charge (row 1, PI 3). No delivery is involved. Depends on `AllowDupDiffPI`, an over-approximation of Stripe. |
 | Inv 1c `NoFlaggedCharge` | `Submit, CreateSession, AttachOk, PayLate, DeliverAny` (6 states): charge on a row that is flagged `payment_recovery_required` and stays `pending`. |
-| Inv 1 `EveryChargeResolves` | `Submit, CreateSession, AttachOk, PayLate, Cron, DeliverAny, stutter` (8 states): row ends `expired` + flagged, charge never resolves. Liveness; not unique. |
-| Inv 1b `RecoveryHasExit` | `Submit, CreateSession, AttachOk, PayLate, DeliverAny, DupDiffPIAny, DeliverAny, stutter` (9 states): flag set, then never cleared. Liveness; not unique. The `DupDiffPIAny` step is TLC's choice in this lasso, not required to exhibit the hole. |
+| Inv 1 `EveryChargeResolves` | `Submit, CreateSession, AttachOk, PayLate, Cron, DeliverAny, DeliverAny, stutter` (9 states): row ends `expired` + flagged, charge never resolves. Copied from this run's TLC output (`AllowLate=TRUE`). Liveness traces are not unique. With `AllowLate=FALSE` TLC instead prints `Submit, CreateSession, AttachOk, Pay, DupDiffPIAny, DupSamePIAny, DeliverAny, DeliverAny, DeliverAny, Tick, stutter` (12 states): a different-PI charge never resolves. |
+| Inv 1b `RecoveryHasExit` | `Submit, CreateSession, AttachOk, PayLate, DupDiffPIAny, DeliverAny, DeliverAny, stutter` (9 states): flag set, then never cleared. Copied from this run's TLC output (`AllowLate=TRUE`). Liveness; not unique. The `DupDiffPIAny` step is TLC's choice in this lasso, not required to exhibit the hole. Holds with `AllowLate=FALSE` (flag never set). |
 | Probe `NoExpiredToPaid` | `Submit, CreateSession, AttachOk, Pay, Tick, Cron, DeliverAny` (8 states): on-time payment delivered after the expiry cron turns an expired row paid. |
 | Probe `RefundedMeansFull` | `Submit, CreateSession, AttachOk, Pay, StripeRefund, DeliverAny, DeliverAny` (8 states): a partial refund sets `refunded`. |
 | Inv 3′ `RefundedFrozen` | `Submit, CreateSession, AttachOk, Pay, StripeRefund, DeliverAny, DeliverAny, DupSamePIAny, DeliverAny` (10 states): on-time pay then refund are applied; a late same-PI duplicate (`DupSamePIAny`) delivered afterwards sets `payment_recovery_required` on the refunded row. |
@@ -301,11 +303,12 @@ paid/refunded row" is finding F3, confirmed.
   Infrastructure 500s (no ledger row) are equivalent to "not delivered yet".
 - `AllowDupSamePI` and `AllowDupDiffPI` over-approximate Stripe. A
   counterexample that depends on them is labeled as such above.
-- A duplicate completion's late flag is left fully free (`BOOLEAN`),
-  independent of the original event. That over-approximates Stripe (an
-  on-time duplicate of a late original is allowed). The case needed for
-  Inv 3′ / Inv 4b is the other direction: a late duplicate of an on-time
-  original.
+- A duplicate completion's late flag is `IF AllowLate THEN BOOLEAN ELSE
+  {FALSE}`, independent of the original event when `AllowLate` is on.
+  That over-approximates Stripe (an on-time duplicate of a late original
+  is allowed). The case needed for Inv 3′ / Inv 4b is the other
+  direction: a late duplicate of an on-time original, which requires
+  `AllowLate=TRUE`.
 
 ## 8. How to run
 

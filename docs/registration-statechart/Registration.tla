@@ -239,12 +239,12 @@ StripeRefund(r, amt) ==
 (* duplicate. This matters because the late branch (M3:84-100) is checked  *)
 (* BEFORE the paid/refunded branch (M3:102-115), so a new-id late          *)
 (* completion flags a paid or refunded row. Copying e.late (the earlier    *)
-(* model) made that unreachable. Leaving the flag fully free also allows   *)
-(* an on-time duplicate of a late original (an over-approximation).        *)
-DupLateChoices(e) ==
-    BOOLEAN   \* left free: a new event has its own `created` timestamp.
-              \* A late duplicate of an on-time original is the case the
-              \* code can hit (M3:84-100 before M3:102-115).
+(* model) made that unreachable. When AllowLate is TRUE the flag is left   *)
+(* free (BOOLEAN), which also allows an on-time duplicate of a late        *)
+(* original (an over-approximation). When AllowLate is FALSE, a duplicate  *)
+(* cannot be late either, so late events are fully switched off.           *)
+DupLateChoices ==
+    IF AllowLate THEN BOOLEAN ELSE {FALSE}
 
 (* Duplicate completion under a NEW event id, same PI (environment         *)
 (* over-approximation; same-id redelivery is just Deliver again).          *)
@@ -252,7 +252,7 @@ DupSamePI(e) ==
     /\ AllowDupSamePI
     /\ nextId <= MaxEvents
     /\ e \in events /\ e.kind = "complete" /\ e.dupOf = 0 /\ e.pi = e.r
-    /\ \E late \in DupLateChoices(e) :
+    /\ \E late \in DupLateChoices :
          /\ events' = events \cup {NewEvent("complete", e.r, e.pi, late, 0, e.id)}
     /\ nextId' = nextId + 1
     /\ lastAct' = Act("dupSamePI", e.r)
@@ -268,7 +268,7 @@ DupDiffPI(e) ==
     /\ LET p == e.r + MaxAttempts IN
          /\ <<e.r, p>> \notin charges
          /\ charges' = charges \cup {<<e.r, p>>}
-         /\ \E late \in DupLateChoices(e) :
+         /\ \E late \in DupLateChoices :
               /\ events' = events \cup {NewEvent("complete", e.r, p, late, 0, e.id)}
     /\ nextId' = nextId + 1
     /\ lastAct' = Act("dupDiffPI", e.r)
@@ -345,7 +345,8 @@ Deliver(e) ==
 
 -----------------------------------------------------------------------------
 (* One top-level disjunct per action so TLC labels each trace step with    *)
-(* the action name (Deliver, DupSamePI, ...) instead of "Next".            *)
+(* the action name (DeliverAny, DupSamePIAny, DupDiffPIAny, ...)           *)
+(* instead of "Next".                                                      *)
 (* TLC names `\E x \in S : Op(x)` as Op only when S is a constant set.
    `events` is a variable, so the Deliver/Dup* disjuncts need named
    wrappers or TLC labels those steps "Next". *)
