@@ -207,8 +207,11 @@ describe("club access decider: billing states on a customer club", () => {
     await lifecycleRun(after, false);
     await expectStored(id, "grace", "active");
     await lifecycleRun(after, true);
-    await expectStored(id, "suspended", "active");
-    expect(await decision(id)).toEqual([{ public_site: "closed", admin: "billing_only", reason: "suspended" }]);
+    // G1.5 round 1: the cron ran with p_now = now + 24d and latched 'suspended', but at the
+    // database's real now() this past_due club is still inside its stored grace (now + 23d),
+    // so the clock decider overrides the latch (basis clock_open).
+    expect(await stored(id)).toMatchObject({ lifecycle: "active", kind: "customer", public_access: "suspended" });
+    expect(await decision(id)).toEqual([{ public_site: "open", admin: "edit", reason: "grace" }]);
   });
 
   it("tracks past_due after grace with suspension off, then on, on a fresh club", async () => {
