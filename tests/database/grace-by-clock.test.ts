@@ -573,7 +573,7 @@ describe("club_access_at: the boundary second", () => {
 });
 
 describe("today's incident end to end: canceled, latch grace, grace in the past", () => {
-  it("closes the public site, RLS, telemetry and editing with the cron's suspension switch off", async () => {
+  it("closes the public site, RLS, telemetry and editing before the cron runs", async () => {
     const control = await createClub({ lifecycle: "active", kind: "customer", access: "live", member: true, domain: true });
     await project(control, {
       ...stripeIds(), status: "canceled", paidThrough: new Date(Date.now() - 10 * DAY), graceEndsAt: new Date(Date.now() + 10 * DAY), access: "grace",
@@ -583,8 +583,9 @@ describe("today's incident end to end: canceled, latch grace, grace in the past"
     const { id } = await clockClosedClub({ member: true, domain: true });
     await publishDocument(id);
 
-    // The cron is not the gate: with suspension off it leaves the latch at grace.
-    await lifecycleRun(new Date(), false);
+    // The cron is not the gate: with no cron run the cache is still 'grace' and
+    // the decider closes the club by the clock alone. (The cron now always
+    // converges the cache; p_suspension_enabled is ignored.)
     expect(await stored(id)).toBe("grace");
 
     expect(await decision(id)).toEqual([CLOSED_BY_BILLING]);
@@ -963,15 +964,18 @@ describe("M1: a grace extension survives the real webhook and the cron", () => {
     await expectOpenOverLatch(id);
   });
 
-  it("stays open after run_billing_lifecycle(now(), true, false) latches it, and closes 1 microsecond after granted_until", async () => {
+  it("stays open after run_billing_lifecycle(now(), true, false), and closes 1 microsecond after granted_until", async () => {
     const { id, until } = await extendedCanceledClub();
     await asService();
     await db.query("select onzio.run_billing_lifecycle(now(), true, false)");
     await asOwner();
-    // The cron still writes its latch (its own business); the decider overrides it.
-    expect((await auditRows(id, "billing_suspended")).length).toBe(1);
-    await expectOpenOverLatch(id);
-    expect(await accessAt(id, until.toISOString())).toEqual([OPEN_OVER_LATCH]);
+    // The cron converges the cache to the decider, which keeps an extended
+    // club open, so it leaves the 'grace' cache alone and writes no latch.
+    expect(await auditRows(id, "billing_suspended")).toEqual([]);
+    expect(await stored(id)).toBe("grace");
+    expect(await decision(id)).toEqual([{ public_site: "open", admin: "edit", reason: "grace" }]);
+    expect(await basisNow(id)).toBe("stored");
+    expect(await accessAt(id, until.toISOString())).toEqual([{ ...OPEN_OVER_LATCH, basis: "stored" }]);
     expect(await accessAtPlusMicro(id, until)).toEqual({ ...CLOSED_BY_BILLING, basis: "clock" });
   });
 });
@@ -1392,7 +1396,7 @@ describe("database guard: who reads public_access", () => {
     "onzio_private.club_access_at", // the decider
     "onzio_private.extend_club_grace", // writer: resets a suspended latch to grace, audited
     "onzio_private.resolve_verified_tenant", // identity only, behind onzio.resolve_verified_tenant
-    "onzio_private.run_billing_lifecycle", // writer: the cron's latch suspension (convergence deferred)
+    "onzio_private.run_billing_lifecycle", // writer: the cron's latch convergence for clock-closed clubs
   ];
 
   it("finds public_access only in allowlisted functions and in no policy", async () => {

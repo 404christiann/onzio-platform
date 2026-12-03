@@ -113,11 +113,78 @@ function requiredFlag(name: string): boolean {
   failContract("LIFECYCLE_CONFIGURATION_INVALID", `${name} must be true or false.`);
 }
 
-export async function runBillingLifecycle(now = new Date()): Promise<{
+/**
+ * A customer club the run could not settle: lapsed with no deadline at all (a human must set one;
+ * reason "lapsed with no deadline"), or its stored public_access still disagrees with the
+ * database decider after the run's write (reason "not converged").
+ */
+export type OverdueClub = { clubId: string; reason: string };
+
+/**
+ * Counts from one lifecycle run. `eligible` and `overdue` are required: a result missing either
+ * is a shape mismatch, not a clean run.
+ */
+export type BillingLifecycleResult = {
   warnings: number;
   suspensions: number;
   divergences: number;
-}> {
+  eligible: number;
+  overdue: OverdueClub[];
+};
+
+const MAX_OVERDUE_REASON_LENGTH = 100;
+
+function parseOverdue(value: unknown): OverdueClub[] {
+  if (!Array.isArray(value)) throw new Error("BILLING_LIFECYCLE_RESULT_INVALID");
+  return value.map((entry) => {
+    const item = entry as Record<string, unknown> | null;
+    const clubId = item?.club_id;
+    const reason = item?.reason;
+    if (
+      typeof clubId !== "string" ||
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(clubId) ||
+      typeof reason !== "string" ||
+      reason.length === 0 ||
+      reason.length > MAX_OVERDUE_REASON_LENGTH
+    ) {
+      throw new Error("BILLING_LIFECYCLE_RESULT_INVALID");
+    }
+    return { clubId, reason };
+  });
+}
+
+/** Validates the RPC's jsonb result. Throws `BILLING_LIFECYCLE_RESULT_INVALID` on any bad field. */
+export function parseBillingLifecycleResult(data: unknown): BillingLifecycleResult {
+  if (!data || typeof data !== "object" || Array.isArray(data)) {
+    throw new Error("BILLING_LIFECYCLE_RESULT_INVALID");
+  }
+  const result = data as Record<string, unknown>;
+  const counts = (keys: readonly string[]): number[] =>
+    keys.map((key) => {
+      const value = result[key];
+      if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) {
+        throw new Error("BILLING_LIFECYCLE_RESULT_INVALID");
+      }
+      return value;
+    });
+  const [warnings, suspensions, divergences] = counts(["warnings", "suspensions", "divergences"]);
+  // Missing overdue fields are a different failure from a malformed value: the caller cannot
+  // tell whether anything past grace is still public.
+  const overdueKeys = ["eligible", "overdue"];
+  if (overdueKeys.some((key) => !(key in result))) {
+    throw new Error("LIFECYCLE_RESULT_SHAPE_MISMATCH");
+  }
+  const [eligible] = counts(["eligible"]);
+  return {
+    warnings,
+    suspensions,
+    divergences,
+    eligible,
+    overdue: parseOverdue(result.overdue),
+  };
+}
+
+export async function runBillingLifecycle(now = new Date()): Promise<BillingLifecycleResult> {
   if (!Number.isFinite(now.getTime())) failContract("INVALID_LIFECYCLE_TIME");
   // Wall-clock start (not p_now, which a caller may backdate); audit rows are stamped by the database.
   const startedAt = new Date(Date.now() - 60_000);
@@ -125,32 +192,38 @@ export async function runBillingLifecycle(now = new Date()): Promise<{
     .schema("onzio")
     .rpc("run_billing_lifecycle", {
       p_now: now.toISOString(),
+      // Ignored by the SQL (a dead parameter: the run always converges). Still passed and still
+      // validated so the RPC signature and env contract stay unchanged until the switch is retired.
       p_suspension_enabled: requiredFlag("LIFECYCLE_SUSPENSION_ENABLED"),
       p_reconciliation_enabled: requiredFlag("LIFECYCLE_RECONCILIATION_ENABLED"),
     });
   if (error || !data || typeof data !== "object") {
     throw new Error("BILLING_LIFECYCLE_FAILED");
   }
-  const result = data as Record<string, unknown>;
-  const warnings = Number(result.warnings);
-  const suspensions = Number(result.suspensions);
-  const divergences = Number(result.divergences);
-  if (![warnings, suspensions, divergences].every(Number.isSafeInteger)) {
-    throw new Error("BILLING_LIFECYCLE_RESULT_INVALID");
+  const result = parseBillingLifecycleResult(data);
+  // `reopened` is informational, not part of the result contract; it is read raw only to decide
+  // whether reopened clubs need revalidating too.
+  const reopened = (data as Record<string, unknown>).reopened;
+  if (result.suspensions > 0) await revalidateClubsFromAudit("billing_suspended", startedAt);
+  if (typeof reopened === "number" && reopened > 0) {
+    await revalidateClubsFromAudit("billing_access_cache_reopened", startedAt);
   }
-  if (suspensions > 0) await revalidateSuspendedClubs(startedAt);
-  return { warnings, suspensions, divergences };
+  return result;
 }
 
-// The RPC only returns counts, so find the clubs it just suspended from their audit rows. Best
-// effort: a failed lookup must not fail a run that committed (the 300s cache expiry is the backstop).
-async function revalidateSuspendedClubs(since: Date): Promise<void> {
+// The RPC only returns counts, so find the clubs it just suspended or reopened from their audit
+// rows. Best effort: a failed lookup must not fail a run that committed (the 300s cache expiry is
+// the backstop).
+async function revalidateClubsFromAudit(
+  operation: "billing_suspended" | "billing_access_cache_reopened",
+  since: Date,
+): Promise<void> {
   try {
     const { data, error } = await createServiceRoleClient()
       .schema("onzio")
       .from("audit_events")
       .select("club_id")
-      .eq("operation", "billing_suspended")
+      .eq("operation", operation)
       .gte("created_at", since.toISOString());
     if (error) throw error;
     const clubIds = new Set<string>();
