@@ -36,7 +36,9 @@ let root: Root;
 
 const rail = () => container.querySelector('[aria-label="Players"]')!;
 const pressedNames = () => [...rail().querySelectorAll('button[aria-pressed="true"]')].map(button => button.getAttribute("title"));
-const click = (element: Element) => act(() => element.dispatchEvent(new MouseEvent("click", { bubbles: true })));
+async function click(element: Element) {
+  await act(async () => { element.dispatchEvent(new MouseEvent("click", { bubbles: true })); });
+}
 
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -67,17 +69,17 @@ describe("ClassicAnalyticsPage selection", () => {
     await act(async () => root.render(<StrictMode><ClassicAnalyticsPage /></StrictMode>));
     expect(pressedNames()).toEqual(["Keeper"]);
 
-    click(container.querySelector('button[aria-label="Midfielder"]')!);
+    await click(container.querySelector('button[aria-label="Midfielder"]')!);
     expect(pressedNames()).toEqual(["Mid One"]);
 
-    click(rail().querySelector('button[title="Mid Two"]')!);
+    await click(rail().querySelector('button[title="Mid Two"]')!);
     expect(pressedNames()).toEqual(["Mid Two"]);
 
     // Back to All keeps a selection that is still in the list.
-    click(container.querySelector('button[aria-label="All"]')!);
+    await click(container.querySelector('button[aria-label="All"]')!);
     expect(pressedNames()).toEqual(["Mid Two"]);
 
-    click(container.querySelector('button[aria-label="Goalkeeper"]')!);
+    await click(container.querySelector('button[aria-label="Goalkeeper"]')!);
     expect(pressedNames()).toEqual(["Keeper"]);
   });
 });
