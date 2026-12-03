@@ -138,8 +138,8 @@ test("dialog fields, payload identity, dirty guard, media type error and confirm
   const result = await mutation;
   expect(result.ok()).toBe(true);
   const payload = result.request().postDataJSON().payload;
-  const expected = Object.fromEntries(["date", "time", "opponent", "opponent_short_name", "opponent_logo_url", "competition", "sponsor_name", "sponsor_logo_url", "sponsor_link", "home", "venue", "address", "city", "state", "rose_city_score", "opponent_score", "season_id"].map((key) => [key, key === "venue" ? "Changed synthetic venue" : rows[0][key]]));
-  expect(payload).toEqual({ ...expected, opponent_logo_asset_id: rows[0].opponent_logo_asset_id, sponsor_logo_asset_id: rows[0].sponsor_logo_asset_id });
+  const expected = Object.fromEntries(["date", "time", "opponent", "opponent_short_name", "opponent_logo_url", "competition", "sponsor_name", "sponsor_logo_url", "sponsor_link", "home", "venue", "address", "city", "state", "rose_city_score", "opponent_score", "season_id", "league_logo_url", "replay_video_url"].map((key) => [key, key === "venue" ? "Changed synthetic venue" : rows[0][key]]));
+  expect(payload).toEqual({ ...expected, opponent_logo_asset_id: rows[0].opponent_logo_asset_id, sponsor_logo_asset_id: rows[0].sponsor_logo_asset_id, league_logo_asset_id: rows[0].league_logo_asset_id });
   await expect(dialog.locator("[data-admin-save-button]")).toHaveAttribute("data-state", "saved");
   await expect(dialog).not.toBeVisible();
   const timing = await page.evaluate(() => (window as typeof window & { matchSavedTiming: { savedAt: number; closedAt: number } }).matchSavedTiming);

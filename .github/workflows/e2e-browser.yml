@@ -18,8 +18,6 @@ on:
         description: 'Configs to run: "all" or e.g. "admin-classic:about+shop,schedule-click"'
         required: false
         default: all
-  push:
-    branches: [test/e2e-editor-specs-green]
   pull_request:
     paths:
       - ".github/workflows/e2e-browser.yml"
@@ -100,7 +98,7 @@ jobs:
           server=false
           [ "$rose" = true ] && server=true
           # The Rose City owner state is signed in on :3198 when a Rose City config runs, else on the admin-classic
-          # server (:3110), whose crest spec runs on rose-city.localhost. Cookies ignore the port.
+          # server (:3110), whose crest and logo-sidebar specs run on rose-city.localhost. Cookies ignore the port.
           rose_auth=""
           [ "$rose" = true ] && rose_auth="http://rose-city.localhost:3198"
           case " $keys " in *" admin-classic "*) server=true; [ -n "$rose_auth" ] || rose_auth="http://rose-city.localhost:3110" ;; esac
@@ -243,7 +241,8 @@ jobs:
         continue-on-error: true
         env:
           ADMIN_CLASSIC_STORAGE_STATE: ${{ env.E2E_AUTH_DIR }}/alpha-owner.json
-          # admin-classic-crest-icon-sliders.spec.ts runs on rose-city.localhost:3110 (the editor is cinematic@2-only).
+          # admin-classic-crest-icon-sliders and admin-classic-shell-logo-sidebar run on rose-city.localhost:3110
+          # (the editors they check are cinematic@2-only; tests/browser/helpers/rose-city-admin-classic.ts).
           ADMIN_CLASSIC_ROSE_CITY_STORAGE_STATE: ${{ env.E2E_AUTH_DIR }}/rose-city-owner.json
           PLAYWRIGHT_JSON_OUTPUT_FILE: ${{ env.E2E_RESULTS_DIR }}/admin-classic.json
           PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ env.E2E_RESULTS_DIR }}/admin-classic.json

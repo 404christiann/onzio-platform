@@ -1,8 +1,10 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { Client } from "pg";
+import { useRoseCityAdminClassic } from "./helpers/rose-city-admin-classic";
 
-// UI-FIX-LOGO-FOOTER-PREVIEW, on the classic admin with the owner's local browser state (any loopback tenant; Rose City
-// for the footer preview). The only database write is the pinned-sidebar test's temporary synthetic players, removed
+// UI-FIX-LOGO-FOOTER-PREVIEW, on the classic admin with the owner's local browser state, on Rose City (cinematic@2): the
+// Edit-button branding dialog and its footer preview exist only in RoseCityBranding (Alpha's ClassicBranding edits
+// inline, with no dialog). The only database write is the pinned-sidebar test's temporary synthetic players, removed
 // when it ends.
 // - The desktop sidebar stays put while the page scrolls and while the branding dialog opens and closes. It used to
 //   scroll away: tailwind-merge dropped `lg:top-0` in favour of a later `lg:inset-y-auto`, leaving sticky with top:auto.
@@ -10,6 +12,8 @@ import { Client } from "pg";
 // - The branding dialog's footer preview is the public footer at its real desktop size, scaled into a fixed frame.
 
 const config = { host: "127.0.0.1", port: 54322, user: "postgres", password: "postgres", database: "postgres" };
+
+useRoseCityAdminClassic("Branding dialog and footer preview checks");
 
 async function queryOne<T>(page: Page, text: string): Promise<T | undefined> {
   const slug = new URL(page.url()).hostname.split(".")[0];

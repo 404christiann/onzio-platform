@@ -179,7 +179,28 @@ from (values
   ('e2e0c000-0000-4000-8000-000000000109', 'homepage', 'graphic', 1000, 600),     -- ticket and map artwork
   ('e2e0c000-0000-4000-8000-000000000110', 'homepage', 'graphic', 600, 600),      -- championship trophy
   ('e2e0c000-0000-4000-8000-000000000111', 'shop', 'graphic', 1200, 800),         -- shop route map
-  ('e2e0c000-0000-4000-8000-000000000112', 'branding', 'graphic', 512, 512)       -- club crest
+  ('e2e0c000-0000-4000-8000-000000000112', 'branding', 'graphic', 512, 512),      -- club crest
+  ('e2e0c000-0000-4000-8000-000000000113', 'about', 'graphic', 2436, 1493),       -- Club Logo annotated crest artwork
+  ('e2e0c000-0000-4000-8000-000000000114', 'about', 'graphic', 991, 1281),        -- Club Logo club map artwork
+  ('e2e0c000-0000-4000-8000-000000000115', 'shop', 'photograph', 1000, 1000),     -- homepage shop feature, home kit photo 1
+  ('e2e0c000-0000-4000-8000-000000000116', 'shop', 'photograph', 1000, 1000)      -- homepage shop feature, home kit photo 2
+) as a(id, surface, kind, width, height)
+on conflict (id) do nothing;
+
+-- Diverse City's kit photos (AcademyShopPage and the academy homepage shop feature render nothing without photos).
+insert into onzio.media_assets (
+  id, club_id, storage_bucket, storage_path, surface, media_kind, mime_type, byte_size, width, height,
+  checksum_sha256, status, created_by, published_at
+)
+select a.id::uuid, 'e2e0d000-0000-4000-8000-000000000001', 'onzio-media',
+  'e2e0d000-0000-4000-8000-000000000001/' || a.surface || '/' || a.id || '.png',
+  a.surface, a.kind, 'image/png', 4096, a.width, a.height, repeat('0', 64), 'published',
+  'eeeeeeee-eeee-4eee-8eee-eeeeeeeee001', now()
+from (values
+  ('e2e0d000-0000-4000-8000-000000000101', 'shop', 'photograph', 1000, 1000),     -- Shop page, home kit front
+  ('e2e0d000-0000-4000-8000-000000000102', 'shop', 'photograph', 1000, 1000),     -- Shop page, home kit back
+  ('e2e0d000-0000-4000-8000-000000000103', 'shop', 'photograph', 1000, 1000),     -- homepage shop feature, photo 1
+  ('e2e0d000-0000-4000-8000-000000000104', 'shop', 'photograph', 1000, 1000)      -- homepage shop feature, photo 2
 ) as a(id, surface, kind, width, height)
 on conflict (id) do nothing;
 
@@ -291,6 +312,18 @@ on conflict (club_id, surface, kit_variant) do update set
   eyebrow = excluded.eyebrow, title = excluded.title, description = excluded.description, bullet_points = excluded.bullet_points,
   store_note = excluded.store_note, cta_label = excluded.cta_label, cta_link = excluded.cta_link;
 
+-- Homepage shop feature photos: ShopKitSectionContainer (and CinematicHome's jersey) render nothing without one.
+-- Stored form of onzio_private.replace_shop_photos: url = the asset's storage_path, identity in media_asset_id.
+insert into onzio.shop_kit_photos (id, club_id, surface, kit_variant, url, media_asset_id, sort_order)
+values
+  ('e2e0c000-0000-4000-8000-000000000411', 'e2e0c000-0000-4000-8000-000000000001', 'home', 'home',
+   'e2e0c000-0000-4000-8000-000000000001/shop/e2e0c000-0000-4000-8000-000000000115.png', 'e2e0c000-0000-4000-8000-000000000115', 0),
+  ('e2e0c000-0000-4000-8000-000000000412', 'e2e0c000-0000-4000-8000-000000000001', 'home', 'home',
+   'e2e0c000-0000-4000-8000-000000000001/shop/e2e0c000-0000-4000-8000-000000000116.png', 'e2e0c000-0000-4000-8000-000000000116', 1)
+on conflict (id) do update set
+  surface = excluded.surface, kit_variant = excluded.kit_variant, url = excluded.url,
+  media_asset_id = excluded.media_asset_id, sort_order = excluded.sort_order;
+
 insert into onzio.shop_purchase_details (club_id, heading, cards, cta_eyebrow, cta_text, cta_label, cta_link)
 values ('e2e0c000-0000-4000-8000-000000000001', 'Synthetic jersey information',
   '[{"label":"Step one","title":"Synthetic card one","body":"Synthetic body one."},
@@ -325,6 +358,21 @@ on conflict (club_id, surface, kit_variant) do update set
   eyebrow = excluded.eyebrow, title = excluded.title, description = excluded.description, bullet_points = excluded.bullet_points,
   store_note = excluded.store_note, cta_label = excluded.cta_label, cta_link = excluded.cta_link;
 
+-- Two photos per surface (site definition: shopPageShows / homeFeatureShows photos: 2). AcademyShopPage returns null
+-- without a photo, which collapses the admin's "Desktop Shop page preview" frame.
+insert into onzio.shop_kit_photos (id, club_id, surface, kit_variant, url, media_asset_id, sort_order)
+select p.id::uuid, 'e2e0d000-0000-4000-8000-000000000001', p.surface, 'home',
+  'e2e0d000-0000-4000-8000-000000000001/shop/' || p.asset || '.png', p.asset::uuid, p.sort_order
+from (values
+  ('e2e0d000-0000-4000-8000-000000000411', 'shop', 'e2e0d000-0000-4000-8000-000000000101', 0),
+  ('e2e0d000-0000-4000-8000-000000000412', 'shop', 'e2e0d000-0000-4000-8000-000000000102', 1),
+  ('e2e0d000-0000-4000-8000-000000000413', 'home', 'e2e0d000-0000-4000-8000-000000000103', 0),
+  ('e2e0d000-0000-4000-8000-000000000414', 'home', 'e2e0d000-0000-4000-8000-000000000104', 1)
+) as p(id, surface, asset, sort_order)
+on conflict (id) do update set
+  surface = excluded.surface, kit_variant = excluded.kit_variant, url = excluded.url,
+  media_asset_id = excluded.media_asset_id, sort_order = excluded.sort_order;
+
 -- ---------------------------------------------------------------- About and Club Logo (about-contact-policies, crest sliders)
 -- Contact and Policies need no rows: their editors start from starter content when none is saved.
 insert into onzio.about_page_content (
@@ -336,7 +384,8 @@ values ('e2e0c000-0000-4000-8000-000000000001', 'About the synthetic club',
   '[{"title":"Synthetic value one","description":"Synthetic value description one."},
     {"title":"Synthetic value two","description":"Synthetic value description two."},
     {"title":"Synthetic value three","description":"Synthetic value description three."}]'::jsonb,
-  '', '', '')
+  -- The closing button renders (and is stamped) only with a label and an allowed internal link (isAboutContentDestination).
+  'Synthetic closing invitation for local browser tests.', 'Contact the synthetic club', '/contact')
 on conflict (club_id) do update set
   hero_title = excluded.hero_title, story_paragraphs = excluded.story_paragraphs, values_heading = excluded.values_heading,
   values = excluded.values, closing_text = excluded.closing_text, closing_cta_label = excluded.closing_cta_label,
@@ -344,14 +393,25 @@ on conflict (club_id) do update set
 
 -- Crest sliders read features->0 and drag icon_size toward 128 and icon_scale toward 1.55, so feature 0 starts at 60 / 1.
 -- Icon images must load (an icon with alt="" is dropped on error); both files ship under public/images/logo/.
-insert into onzio.club_logo_page_content (club_id, annotated_image_url, features, map_image_url, color_cards)
-values ('e2e0c000-0000-4000-8000-000000000001', '',
-  '[{"title":"Synthetic crest","description":"Synthetic crest feature for local browser tests.","patch_url":"","icon_url":"/images/logo/fifa_logo_white.png","icon_size":60,"icon_scale":1},
-    {"title":"Synthetic star","description":"A second synthetic crest feature.","patch_url":"","icon_url":"/images/logo/fifa_logo_white2.png","icon_size":50,"icon_scale":1}]'::jsonb,
-  '',
+-- Five features (the real tenant has several): the Crest features dialog preview shows only .identity-features (the
+-- intro and map are hidden by AboutEditor.module.css data-only) at ~300px wide, and must be taller than its frame.
+-- Annotated crest and club map artwork use the stored form save_about_editor writes: a relative public-object URL plus
+-- the asset identity (media surface 'about'), sized like real artwork.
+insert into onzio.club_logo_page_content (club_id, annotated_image_url, annotated_image_asset_id, features, map_image_url, map_image_asset_id, color_cards)
+values ('e2e0c000-0000-4000-8000-000000000001',
+  '/storage/v1/object/public/onzio-media/e2e0c000-0000-4000-8000-000000000001/about/e2e0c000-0000-4000-8000-000000000113.png',
+  'e2e0c000-0000-4000-8000-000000000113',
+  '[{"title":"Synthetic crest","description":"Synthetic crest feature for local browser tests. The shield outline stands for a made-up city and its made-up river.","patch_url":"","icon_url":"/images/logo/fifa_logo_white.png","icon_size":60,"icon_scale":1},
+    {"title":"Synthetic star","description":"A second synthetic crest feature. One star for a fictional league title won in a season that never happened.","patch_url":"","icon_url":"/images/logo/fifa_logo_white2.png","icon_size":50,"icon_scale":1},
+    {"title":"Synthetic stripes","description":"A third synthetic crest feature. Seven stripes, one for each placeholder neighbourhood around the test stadium.","patch_url":"","icon_url":"/images/logo/fifa_logo_white.png","icon_size":56,"icon_scale":1},
+    {"title":"Synthetic bridge","description":"A fourth synthetic crest feature. The arch recalls an invented bridge that fans cross on synthetic match days.","patch_url":"","icon_url":"/images/logo/fifa_logo_white2.png","icon_size":52,"icon_scale":1},
+    {"title":"Synthetic year","description":"A fifth synthetic crest feature. The founding year under the shield is fictional and exists only for tests.","patch_url":"","icon_url":"/images/logo/fifa_logo_white.png","icon_size":48,"icon_scale":1}]'::jsonb,
+  '/storage/v1/object/public/onzio-media/e2e0c000-0000-4000-8000-000000000001/about/e2e0c000-0000-4000-8000-000000000114.png',
+  'e2e0c000-0000-4000-8000-000000000114',
   '[{"label":"Synthetic red","image_url":""},{"label":"Synthetic black","image_url":""},{"label":"Synthetic white","image_url":""}]'::jsonb)
 on conflict (club_id) do update set
-  annotated_image_url = excluded.annotated_image_url, features = excluded.features,
-  map_image_url = excluded.map_image_url, color_cards = excluded.color_cards;
+  annotated_image_url = excluded.annotated_image_url, annotated_image_asset_id = excluded.annotated_image_asset_id,
+  features = excluded.features, map_image_url = excluded.map_image_url, map_image_asset_id = excluded.map_image_asset_id,
+  color_cards = excluded.color_cards;
 
 commit;

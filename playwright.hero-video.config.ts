@@ -6,5 +6,8 @@ export default defineConfig({
   timeout: 60_000,
   workers: 1,
   reporter: "list",
-  use: { viewport: { width: 1280, height: 800 } },
+  // Playwright empties outputDir on start; the default (test-results/) would wipe the traces of configs that ran
+  // earlier in the same CI job. The spec writes its own screenshots to test-results/hero-video-completion.
+  outputDir: "test-results/hero-video",
+  use: { viewport: { width: 1280, height: 800 }, trace: "retain-on-failure" },
 });

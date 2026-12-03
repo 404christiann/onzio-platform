@@ -1,6 +1,6 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test as base, type BrowserContext, type Page } from "@playwright/test";
 import type { ShopSaveRequest, ShopSnapshot } from "../../lib/shop-editor/contract";
 import { checkAdminDialog, checkAdminSaveButton } from "./helpers/admin-design-checks";
 import { Client } from "pg";
@@ -27,6 +27,74 @@ function snapshot(surface: "shop" | "home" = "shop"): ShopSnapshot {
     photoRows: [], purchase: { heading: "How to order", cards: [{ label: "Sizes", title: "Retained title", body: "Adult and youth" }], cta_eyebrow: "Ask us", cta_text: "Contact the office", cta_label: "Contact", cta_link: "https://example.test/contact" }, media: [],
   };
 }
+
+const alphaClubId = "11111111-1111-4111-8111-111111111111";
+// supabase/seed.sql publishes this Academy document for Alpha (dcfc-304-alpha-academy).
+const alphaAcademyDocumentId = "88888888-8888-4888-8888-888888888804";
+const localDatabase = { host: "127.0.0.1", port: 54322, user: "postgres", password: "postgres", database: "postgres" };
+
+/** Drops Alpha's club-tagged public Data Cache (revalidateClub) so the public pages read the current rows. Once Alpha's
+ *  time zone is confirmed, the owner's time-zone confirmation writes nothing and still revalidates the club. */
+async function revalidateAlpha(context: BrowserContext, baseURL: string, timeZone: string) {
+  const response = await context.request.post(new URL("/api/admin/club-time-zone", baseURL).href, { data: { timeZone } });
+  expect(response.status(), await response.text()).toBe(200);
+}
+
+/**
+ * This spec checks the generic classic Shop editor (no template: Home/Away/Third kits, the shared public kit preview).
+ * Seeded Alpha publishes Academy, whose Shop policy is Diverse City's (one Home kit, club-page preview), so every test
+ * runs with Alpha unpublished (published_document_id null: no template, lib/club-context.ts) and with Alpha's Shop
+ * switch on. The switch matters because the Homepage shop feature preview links to the public /shop, and Next prefetches
+ * that link; with the switch off the public /shop is a 404. Both rows, Alpha's homepage assignment epoch and the audit
+ * trail are put back exactly afterwards, and the public cache is dropped on each side so no other page keeps either state.
+ */
+const test = base.extend<{ classicAlpha: void }>({
+  classicAlpha: [async ({ context, baseURL }, use) => {
+    const db = new Client(localDatabase);
+    await db.connect();
+    try {
+      const raw = async (table: string, key = "club_id") => (await db.query(`select coalesce(jsonb_agg(to_jsonb(t) order by to_jsonb(t)::text),'[]'::jsonb)::text as raw from ${table} t where ${key}=$1`, [alphaClubId])).rows[0].raw as string;
+      const captured: Array<[string, string, string]> = [
+        ["onzio.presentation_state", "club_id", await raw("onzio.presentation_state")],
+        ["onzio.clubs", "id", await raw("onzio.clubs", "id")],
+        ["onzio_private.homepage_assignment_epochs", "club_id", await raw("onzio_private.homepage_assignment_epochs")],
+      ];
+      const documents = await raw("onzio.presentation_documents");
+      const auditStart = (await db.query("select coalesce(max(id),0)::text as id from onzio.audit_events where club_id=$1", [alphaClubId])).rows[0].id as string;
+      const club = JSON.parse(captured[1][2])[0] as { time_zone: string } | undefined;
+      if (JSON.parse(captured[0][2]).length !== 1 || !club || JSON.parse(captured[2][2]).length !== 1) throw new Error("Seeded local Alpha (presentation state, club, homepage assignment) is required.");
+      const restore = async () => {
+        await db.query("begin");
+        try {
+          await db.query("set local session_replication_role=replica");
+          for (const [table, key, before] of captured) {
+            if (await raw(table, key) === before) continue;
+            const [schema, name] = table.split(".");
+            const columns = (await db.query("select column_name from information_schema.columns where table_schema=$1 and table_name=$2 order by ordinal_position", [schema, name])).rows.map((row) => `"${row.column_name}"`);
+            await db.query(`update ${table} set (${columns.join(",")})=(select ${columns.join(",")} from jsonb_populate_record(null::${table},$1::jsonb)) where ${key}=$2`, [JSON.stringify(JSON.parse(before)[0]), alphaClubId]);
+          }
+          await db.query("delete from onzio.audit_events where club_id=$1 and id>$2::bigint", [alphaClubId, auditStart]);
+          await db.query("commit");
+        } catch (error) { await db.query("rollback"); throw error; }
+      };
+      try {
+        await db.query("update onzio.presentation_state set published_document_id=null where club_id=$1", [alphaClubId]);
+        await db.query("update onzio.clubs set store_enabled=true where id=$1", [alphaClubId]);
+        await revalidateAlpha(context, baseURL!, club.time_zone);
+        await use();
+      } finally {
+        await restore();
+        await revalidateAlpha(context, baseURL!, club.time_zone);
+        // An unconfirmed time zone would have been confirmed by that request: put the club row back once more.
+        await restore();
+        for (const [table, key, before] of captured) expect(await raw(table, key), `${table} is restored`).toBe(before);
+        expect(await raw("onzio.presentation_documents"), "onzio.presentation_documents is unchanged").toBe(documents);
+        expect((await db.query("select count(*)::int as count from onzio.audit_events where club_id=$1 and id>$2::bigint", [alphaClubId, auditStart])).rows[0].count).toBe(0);
+        expect((await db.query("show session_replication_role")).rows[0].session_replication_role).toBe("origin");
+      }
+    } finally { await db.end(); }
+  }, { auto: true }],
+});
 
 async function withShopFixture(page: Page, run: (db: Client, assetIds: string[]) => Promise<void>) {
   const clubId = "11111111-1111-4111-8111-111111111111";
@@ -87,8 +155,10 @@ async function withClubhouse(run: () => Promise<void>) {
   const publications = await raw("onzio.presentation_publications");
   const club = await raw("onzio.clubs", "id");
   const auditStart = (await db.query("select coalesce(max(id),0)::text as id from onzio.audit_events where club_id=$1", [clubId])).rows[0].id;
+  // Runs inside classicAlpha (no published document), so it captures and restores that classic state; the Clubhouse
+  // document is built from the seeded Academy document.
   const original = JSON.parse(state)[0];
-  const source = JSON.parse(documents).at(-1);
+  const source = (JSON.parse(documents) as Array<{ id: string; configuration: Parameters<typeof presentationDocumentForTemplate>[0] }>).find((document) => document.id === alphaAcademyDocumentId);
   if (!original || !source) { await db.end(); throw new Error("Synthetic presentation is required."); }
   const configuration = parsePresentationDocument(presentationDocumentForTemplate(source.configuration, "clubhouse"), { surface: "production" });
   const id = randomUUID();

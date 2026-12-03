@@ -669,6 +669,9 @@ test("reloading during the upload leaves Replace and Revert on, with no bar", as
   await openEditor(page);
   await chooseVideo(page);
   await expect(bar(page)).toHaveAttribute("aria-valuetext", "Uploading…");
+  // The bar reads "Uploading…" before the start request is answered; reloading earlier aborts it and then there is
+  // genuinely no upload in progress. Wait for the server side of the precondition.
+  await expect.poll(() => store.phase).toBe("uploading");
   await page.reload();
   await expect(zoneOf(page)).toBeEnabled();
   await expect(page.getByRole("button", { name: "Revert to previous" })).toBeEnabled();
@@ -682,6 +685,7 @@ test("closing the tab during the upload leaves the current video live", async ({
   await openEditor(page);
   await chooseVideo(page);
   await expect(bar(page)).toHaveAttribute("aria-valuetext", "Uploading…");
+  await expect.poll(() => store.phase).toBe("uploading");
   await page.close();
   const next = await page.context().newPage();
   await installRoutes(next);
