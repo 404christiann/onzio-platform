@@ -115,9 +115,15 @@ every local module they import, transitively) it guarantees exactly this:
   server-only client (`lib/supabase-server`, `lib/supabase-service-role`, `createServerClient`), other
   than the named, scoped exceptions in the test's `WRITE_EXCEPTIONS`. A write call is `insert`,
   `update`, `upsert`, `delete` or `rpc`, plus a storage `upload` / `remove` / `move` / `copy` /
-  `update` reached through `.storage` or `.from(...)`; bracket access (`db["update"](...)`) and
-  optional chaining (`db?.from("t")?.update(...)`) are recognized. So a write on a client passed in
-  as an argument, including a storage write, fails the test unless it is one of those exceptions.
+  `update` / `uploadToSignedUrl` reached through `.storage` or `.from(...)`; bracket access
+  (`db["update"](...)`) and optional chaining (`db?.from("t")?.update(...)`) are recognized. So a write
+  on a client passed in as an argument, including a storage write, fails the test unless it is one of
+  those exceptions.
+- A storage write through a local bucket handle (`const bucket = c.storage.from("media");
+  bucket.upload(...)`, or `.remove` / `.move` / `.copy` / `.update` / `.uploadToSignedUrl` on it,
+  including through aliases such as `const b = bucket`) is analyzed by walking the handle back through
+  its `const` / `let` / `var` initializers to `c`, and is flagged unless `c` is a client created in that
+  file from `lib/admin-client` or a server-only client.
 - A file that also imports a browser client gets no such credit for any client it creates.
 
 The scoped exceptions are of three kinds, each naming a file, a receiver and a method: receivers that
@@ -129,9 +135,11 @@ client their callers pass in (`lib/season-totals-save.ts`,
 This is text analysis by a tokenizer, not a type check and not a runtime check. It does not cover a
 client reached in ways the tokenizer cannot follow: a computed property name (`db[name](...)`),
 `eval` / `new Function`, a client pulled out of an untyped container, a method detached from its
-receiver (`const { update } = query`), or a storage bucket handle passed in on its own
-(`bucket.upload(...)`). For the two passed-in-client helpers it does not prove which client the
-callers pass. It says nothing about code outside the admin import closure.
+receiver (`const { update } = query`), or a bucket handle passed in on its own as a parameter, or
+otherwise having no initializer the tokenizer can follow (`function f(bucket) { bucket.upload(...) }`):
+such a call cannot be told apart from `el.remove()` and is not checked. For the two passed-in-client
+helpers it does not prove which client the callers pass. It says nothing about code outside the admin
+import closure.
 
 ## What the public steps prove
 

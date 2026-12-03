@@ -13,7 +13,10 @@ import { describe, expect, it } from "vitest";
 // This is static text analysis (a tokenizer, not a type checker). It does not cover a client reached in
 // ways the tokenizer cannot see: computed property names (db[name](...)), eval / new Function, a client
 // pulled out of an untyped container, a method detached from its receiver (const { update } = q), or a
-// storage bucket handle passed in on its own (bucket.upload(...)).
+// storage bucket handle with no initializer the walk can follow, e.g. one passed in on its own as a
+// parameter (function f(bucket) { bucket.upload(...) }), which cannot be told apart from el.remove().
+// A handle saved in a local (const bucket = c.storage.from("media"); bucket.upload(...)) IS covered: it
+// is walked back to `c` and judged by the same receiver rules as c.storage.from("media").upload(...).
 
 const root = resolve(import.meta.dirname, "../..");
 const ADMIN_DIRS = ["app/admin", "components/admin"];
@@ -57,6 +60,13 @@ const ALLOWLIST: Record<string, string> = {
 //              table-shaped, whatever its receiver.
 //   none       any other write-method call (Map/Set .delete, chart.update, an adapter's .insert).
 //              Storage-only method names with no storage shape (el.remove(), arr.copy()) are ignored.
+// Shape is read from the receiver's origin: a root identifier declared `const` / `let` / `var` with an
+// initializer `[await] <chain> [as T]` is replaced by that chain, recursively through aliases, when the
+// result has a `.storage` / `.from` / `.schema` / `.rpc` link (see makeOriginExpander). So
+// `const bucket = c.storage.from("m"); const b = bucket; b.remove([p])` is storage-shaped and
+// `const q = c.from("t"); q.update({})` is table-shaped, whether or not `c` is traced. A parameter
+// (`function f(bucket) { bucket.upload() }`) has no initializer and keeps no shape. Tracing and the
+// scoped exceptions still use the call-site receiver (`bucket`, `q`), not the origin.
 //
 // A call is allowed only when one of these holds:
 //   1. Traced: the receiver's root is a client created in this file, and this file imports no browser
@@ -85,7 +95,10 @@ const ALLOWLIST: Record<string, string> = {
 //      storage-shaped call. Only the files in PASSED_IN_ADMIN_CLIENT_FILES may have one.
 //   4. An "admin-client-beside-browser-client" scoped exception, in an ALLOWLIST file only: see the
 //      ScopedException type.
-// Everything else fails, including a storage write on a client passed in as an argument.
+// Everything else fails, including a storage write on a client passed in as an argument, and a storage
+// write through a local bucket handle (`const bucket = c.storage.from("m"); bucket.upload(..)`) whose
+// origin `c` is not an admin / server client created in this file (a parameter, a browser client, any
+// client in a file that imports a browser client, an `any`).
 const WRITE_METHODS = ["insert", "update", "upsert", "delete", "rpc"] as const;
 type WriteMethod = (typeof WRITE_METHODS)[number];
 const STORAGE_WRITE_METHODS = ["upload", "remove", "move", "copy", "update", "uploadToSignedUrl"];
@@ -930,6 +943,73 @@ function chainEndFrom(lx: Lexed, s: number): number {
   return e;
 }
 
+// True when the expression ending at toks[e] is the whole initializer: nothing follows it but a
+// terminator, a line break before the next statement, or a cast.
+function endsInitializer(lx: Lexed, e: number): boolean {
+  const { toks } = lx;
+  const after = toks[e + 1];
+  if (after === undefined || isP(after, ";", ",", ")", "}", "]")) return true;
+  if (isWord(after, "as", "satisfies")) {
+    // A cast keeps the value; `as T ?? other` does not.
+    for (let m = e + 2; m < toks.length && lx.line(m) === lx.line(e + 1) && !isP(toks[m], ";"); m++) {
+      if (isP(toks[m], "??", "||", "&&", "?")) return false;
+    }
+    return true;
+  }
+  return after.k === "id" && lx.line(e + 1) > lx.line(e);
+}
+
+const hasProp = (chain: Chain, names: ReadonlySet<string>): boolean =>
+  chain.links.some((l) => l.t === "prop" && names.has(l.name));
+const STORAGE_LINK: ReadonlySet<string> = new Set(["storage"]);
+
+// The origin of a receiver chain, for its shape only (never for tracing): a root identifier declared
+// `const` / `let` / `var` with an initializer `[await] <chain> [as T]` is replaced by that chain, from
+// the nearest declaring block outwards and recursively through aliases, so
+//   const storage = c.storage; const bucket = storage.from("media"); const b = bucket; b.upload(..)
+// has the origin `c.storage.from()`. Only an origin with a `.storage`, `.from`, `.schema` or `.rpc` link
+// is used (a `.storage` one first, when the name has several declarators); otherwise the chain is
+// returned unchanged. A parameter of an enclosing block stops the walk. Names that are also assigned
+// or bound fileWide are still walked: a wider origin can only add a shape, which can only flag more.
+function makeOriginExpander(lx: Lexed, bindings: Bindings): (chain: Chain) => Chain {
+  const { toks, parent } = lx;
+  const expanding = new Set<number>();
+
+  const initializerChain = (site: number): Chain | null => {
+    let eq = site + 1;
+    if (isP(toks[eq], "!")) eq++;
+    if (isP(toks[eq], ":")) eq = scanLevel(lx, eq + 1, parent[site], ["=", ",", ";"], true);
+    if (!isP(toks[eq], "=")) return null;
+    let s = eq + 1;
+    while (isWord(toks[s], "await")) s++;
+    const e = chainEndFrom(lx, s);
+    if (e < 0 || !endsInitializer(lx, e)) return null;
+    const chain = chainEndingAt(lx, e);
+    return chain.start === s ? chain : null;
+  };
+
+  const expand = (chain: Chain): Chain => {
+    if (chain.rootKind !== "ident") return chain;
+    for (const block of enclosingBlocks(lx, chain.start)) {
+      if (bindings.params.get(block)?.has(chain.rootName)) return chain;
+      const sites = bindings.declared.get(block)?.get(chain.rootName);
+      if (!sites) continue;
+      const origins: Chain[] = [];
+      for (const site of sites) {
+        if (site < 0 || expanding.has(site)) continue;
+        expanding.add(site);
+        const init = initializerChain(site);
+        if (init) origins.push(expand(init));
+        expanding.delete(site);
+      }
+      const origin = origins.find((o) => hasProp(o, STORAGE_LINK)) ?? origins.find((o) => hasProp(o, TABLE_LINKS));
+      return origin ? { ...origin, links: [...origin.links, ...chain.links], start: chain.start } : chain;
+    }
+    return chain;
+  };
+  return expand;
+}
+
 // Rule 1 of the write rule: is this chain rooted at a client created in this file?
 // A root identifier is resolved, from the block it is used in outwards, to the nearest binding:
 //   - a parameter or a fileWide name: not traced;
@@ -962,20 +1042,7 @@ function makeTracer(lx: Lexed, bindings: Bindings, factories: Set<string>): (cha
     return chain.start === s && traced(chain) ? e : -1;
   };
 
-  // True when the expression ending at toks[e] is the whole initializer: nothing follows it but a
-  // terminator, a line break before the next statement, or a cast.
-  const endsStatement = (e: number): boolean => {
-    const after = toks[e + 1];
-    if (after === undefined || isP(after, ";", ",", ")", "}", "]")) return true;
-    if (isWord(after, "as", "satisfies")) {
-      // A cast keeps the value; `as T ?? other` does not.
-      for (let m = e + 2; m < toks.length && lx.line(m) === lx.line(e + 1) && !isP(toks[m], ";"); m++) {
-        if (isP(toks[m], "??", "||", "&&", "?")) return false;
-      }
-      return true;
-    }
-    return after.k === "id" && lx.line(e + 1) > lx.line(e);
-  };
+  const endsStatement = (e: number): boolean => endsInitializer(lx, e);
 
   // `{ return [await] <traced chain>; }` with nothing else in the block at toks[open].
   const returnsTracedChain = (open: number): boolean => {
@@ -1059,6 +1126,9 @@ type WriteCall = {
   rootKind: Chain["rootKind"];
   root: string;
   shape: "table" | "storage" | null;
+  // The receiver walked back through local declarations when that gave it its shape, e.g. `bucket`
+  // from `const bucket = c.storage.from("media")` has origin `c.storage.from()`. Undefined otherwise.
+  origin?: string;
   traced: boolean;
   // Rooted at a lib/admin-client client created in this file, judged as if the file imported no
   // browser client. Only the "admin-client-beside-browser-client" exception reads this.
@@ -1088,6 +1158,7 @@ function analyzeWrites(file: string, source: string): WriteCall[] {
   const bindings = collectBindings(lx);
   const isTraced = makeTracer(lx, bindings, importedClientFactories(file, source));
   const isAdminClient = makeTracer(lx, bindings, importedClientFactories(file, source, "admin-client-only"));
+  const expandOrigin = makeOriginExpander(lx, bindings);
   const calls: WriteCall[] = [];
   toks.forEach((t, i) => {
     let method: string;
@@ -1107,7 +1178,10 @@ function analyzeWrites(file: string, source: string): WriteCall[] {
     }
     if (!DETECTED_METHODS.has(method) || !callStartsAt(lx, after)) return;
     const chain = chainEndingAt(lx, receiverEnd);
-    const props = chain.links.flatMap((l) => (l.t === "prop" ? [l.name] : []));
+    // Shape is read from the receiver's origin (a saved bucket handle or query builder walked back to
+    // its initializer); tracing and exceptions still use the call-site chain.
+    const origin = expandOrigin(chain);
+    const props = origin.links.flatMap((l) => (l.t === "prop" ? [l.name] : []));
     const isWrite = WRITE_METHOD_SET.has(method);
     let shape: WriteCall["shape"] = null;
     if (props.includes("storage") || (!isWrite && props.includes("from"))) shape = "storage";
@@ -1122,6 +1196,7 @@ function analyzeWrites(file: string, source: string): WriteCall[] {
       rootKind: chain.rootKind,
       root: chain.rootName,
       shape,
+      origin: origin === chain ? undefined : receiverText(origin),
       traced: isTraced(chain),
       adminClient: isAdminClient(chain),
     });
@@ -1151,7 +1226,7 @@ function flaggedWrites(file: string, source: string, exceptions: ExceptionTable 
 }
 
 const describeCall = (path: string, call: WriteCall) =>
-  `${path}:${call.line} receiver=${call.receiver} .${call.method}( [${call.shape ?? "no supabase shape"}] -> ${call.text}`;
+  `${path}:${call.line} receiver=${call.receiver}${call.origin ? ` (origin ${call.origin})` : ""} .${call.method}( [${call.shape ?? "no supabase shape"}] -> ${call.text}`;
 
 const flaggedIn = (path: string): string[] => flaggedWrites(path, read(path)).map((call) => describeCall(path, call));
 
@@ -1646,6 +1721,86 @@ describe("probe: storage writes on a passed-in client", () => {
       'export const bad = (c: any) => c.storage.from("b").upload("p", f);',
     ].join("\n");
     expect(flaggedText(source)).toEqual(["c.storage.from().upload"]);
+  });
+});
+
+describe("probe: storage writes through a saved bucket handle", () => {
+  const originOf = (source: string, file = "lib/example.ts") =>
+    flaggedWrites(file, source, {}).map((call) => `${call.receiver}.${call.method} <- ${call.origin} [${call.shape}]`);
+
+  it("flags upload through a handle from a passed-in client", () => {
+    const source = `${ADMIN_IMPORT}function up(c: any) { const bucket = c.storage.from("media"); return bucket.upload("p", f); }`;
+    expect(originOf(source)).toEqual(["bucket.upload <- c.storage.from() [storage]"]);
+    expect(analyzeWrites("lib/example.ts", source)).toMatchObject([
+      { method: "upload", receiver: "bucket", root: "bucket", shape: "storage", traced: false },
+    ]);
+  });
+
+  it.each([
+    [`${ADMIN_IMPORT}import { supabase } from "@/lib/supabase";\nconst bucket = createClient().storage.from("media");\nawait bucket.upload("p", f);`],
+    [`${ADMIN_IMPORT}import { createClient as b } from "@/lib/supabase-browser";\nconst bucket = createClient().storage.from("media");\nawait bucket.upload("p", f);`],
+    ['import { createBrowserClient } from "@supabase/ssr";\nconst bucket = createBrowserClient(u, k).storage.from("media");\nawait bucket.upload("p", f);'],
+  ])("flags upload through a handle in a file that imports a browser client: %s", (source) => {
+    expect(flaggedText(source)).toEqual(["bucket.upload"]);
+  });
+
+  it.each([
+    ['function rm(c: any) { const bucket = c.storage.from("media"); return bucket.remove(["p"]); }', "bucket.remove"],
+    ['function mv(c: any) { const bucket = c.storage.from("media"); return bucket.move("a", "b"); }', "bucket.move"],
+    ['function cp(c: any) { const bucket = c.storage.from("media"); return bucket.copy("a", "b"); }', "bucket.copy"],
+    ['function re(c: any) { const bucket = c.storage.from("media"); return bucket.update("p", f); }', "bucket.update"],
+    ['function su(c: any) { const bucket = c.storage.from("media"); return bucket.uploadToSignedUrl("p", t, f); }', "bucket.uploadToSignedUrl"],
+    ['function up(c: any) { const bucket = c.storage.from("media"); return bucket?.upload("p", f); }', "bucket.upload"],
+    ['function rm(c: any) { const bucket = c.storage.from("media"); return bucket["remove"](["p"]); }', "bucket.remove"],
+    ['function up(c: any) { const bucket = c.storage.from("media"); const b = bucket; return b.upload("p", f); }', "b.upload"],
+    ['function up(c: any) { const storage = c.storage; const bucket = storage.from("media"); return bucket.upload("p", f); }', "bucket.upload"],
+    ['function up(c: any) { const bucket = (c as any).storage.from("media") as Bucket; return bucket.upload("p", f); }', "bucket.upload"],
+    ['function up(c: any) { let bucket = c.storage.from("a"); bucket = c.storage.from("b"); return bucket.upload("p", f); }', "bucket.upload"],
+  ])("flags %s", (source, expected) => {
+    expect(flaggedText(`${ADMIN_IMPORT}${source}`)).toEqual([expected]);
+  });
+
+  it("allows the LeagueLogoUpload and StadiumEditor patterns (in-file lib/admin-client client)", () => {
+    const leagueLogo = [
+      ADMIN_IMPORT,
+      "export async function uploadLogo(path: string, file: File) {",
+      '  const storage = createClient().storage.from("league-logos");',
+      "  await storage.upload(path, file, { upsert: false });",
+      "}",
+    ].join("\n");
+    const stadium = [
+      ADMIN_IMPORT,
+      "export async function uploadArtwork(file: File) {",
+      '  const client = createClient(), bucket = client.storage.from("homepage-artwork");',
+      '  const result = await bucket.upload("stadium/" + crypto.randomUUID(), file);',
+      "  return result;",
+      "}",
+    ].join("\n");
+    expect(flaggedText(leagueLogo, "components/admin/Example.tsx")).toEqual([]);
+    expect(flaggedText(stadium, "components/admin/Example.tsx")).toEqual([]);
+    expect(analyzeWrites("components/admin/Example.tsx", leagueLogo)).toMatchObject([
+      { receiver: "storage", origin: "createClient().storage.from()", shape: "storage", traced: true },
+    ]);
+    expect(analyzeWrites("components/admin/Example.tsx", stadium)).toMatchObject([
+      { receiver: "bucket", origin: "client.storage.from()", shape: "storage", traced: true },
+    ]);
+  });
+
+  it("gives a saved query builder its table shape without changing which calls are flagged", () => {
+    expect(analyzeWrites("lib/example.ts", 'function f(c: any) { const q = c.from("t"); return q.update({}); }')).toMatchObject([
+      { receiver: "q", origin: "c.from()", shape: "table", traced: false },
+    ]);
+    expect(flaggedText(`${ADMIN_IMPORT}const supabase = createClient();\nconst q = supabase.from("t");\nawait q.update({});`)).toEqual([]);
+  });
+
+  it("still ignores DOM removes and a bucket handle passed in on its own (documented limitation)", () => {
+    expect(analyzeWrites("lib/example.ts", "node.remove(); link.remove();")).toEqual([]);
+    expect(analyzeWrites("lib/example.ts", "const node = document.createElement('a'); node.remove();")).toEqual([]);
+    expect(analyzeWrites("lib/example.ts", 'function f(bucket: any) { return bucket.upload("p", f); }')).toEqual([]);
+    // A parameter shadows an outer handle of the same name.
+    expect(
+      analyzeWrites("lib/example.ts", 'const bucket = c.storage.from("m");\nfunction f(bucket: any) { return bucket.remove(["p"]); }'),
+    ).toEqual([]);
   });
 });
 
