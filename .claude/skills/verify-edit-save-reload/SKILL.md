@@ -121,9 +121,11 @@ every local module they import, transitively) it guarantees exactly this:
   those exceptions.
 - A storage write through a local bucket handle (`const bucket = c.storage.from("media");
   bucket.upload(...)`, or `.remove` / `.move` / `.copy` / `.update` / `.uploadToSignedUrl` on it,
-  including through aliases such as `const b = bucket`) is analyzed by walking the handle back through
-  its `const` / `let` / `var` initializers to `c`, and is flagged unless `c` is a client created in that
-  file from `lib/admin-client` or a server-only client.
+  including through aliases such as `const b = bucket`, later plain assignments such as
+  `let bucket = null; bucket = c.storage.from("media")`, and every branch of `?:` / `??` / `||`) is
+  analyzed by walking the handle back to its originating clients, and is flagged unless every branch
+  is a client created in that file from `lib/admin-client` or a server-only client. A saved handle is
+  storage-shaped only through a `.storage` link, so `Buffer.from` / `Array.from` values are not.
 - A file that also imports a browser client gets no such credit for any client it creates.
 
 The scoped exceptions are of three kinds, each naming a file, a receiver and a method: receivers that
@@ -135,11 +137,13 @@ client their callers pass in (`lib/season-totals-save.ts`,
 This is text analysis by a tokenizer, not a type check and not a runtime check. It does not cover a
 client reached in ways the tokenizer cannot follow: a computed property name (`db[name](...)`),
 `eval` / `new Function`, a client pulled out of an untyped container, a method detached from its
-receiver (`const { update } = query`), or a bucket handle passed in on its own as a parameter, or
-otherwise having no initializer the tokenizer can follow (`function f(bucket) { bucket.upload(...) }`):
-such a call cannot be told apart from `el.remove()` and is not checked. For the two passed-in-client
-helpers it does not prove which client the callers pass. It says nothing about code outside the admin
-import closure.
+receiver (`const { update } = query`), a bucket handle passed in on its own as a parameter
+(`function f(bucket) { bucket.upload(...) }`), a class field (`this.bucket.upload(...)`), an object
+property (`deps.bucket.upload(...)`), a destructured handle (`const { bucket } = x`), a handle
+returned by a helper (`const bucket = getBucket(c)`), or one saved from a bare `.from(...)` with no
+`.storage` link (`const b = storage.from("m")` on a `storage` parameter). Such a call cannot be told
+apart from `el.remove()` and is not checked. For the two passed-in-client helpers it does not prove
+which client the callers pass. It says nothing about code outside the admin import closure.
 
 ## What the public steps prove
 

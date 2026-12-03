@@ -13,10 +13,15 @@ import { describe, expect, it } from "vitest";
 // This is static text analysis (a tokenizer, not a type checker). It does not cover a client reached in
 // ways the tokenizer cannot see: computed property names (db[name](...)), eval / new Function, a client
 // pulled out of an untyped container, a method detached from its receiver (const { update } = q), or a
-// storage bucket handle with no initializer the walk can follow, e.g. one passed in on its own as a
-// parameter (function f(bucket) { bucket.upload(...) }), which cannot be told apart from el.remove().
-// A handle saved in a local (const bucket = c.storage.from("media"); bucket.upload(...)) IS covered: it
-// is walked back to `c` and judged by the same receiver rules as c.storage.from("media").upload(...).
+// storage bucket handle the walk cannot follow back to a `.storage` link: one passed in on its own as a
+// parameter (function f(bucket) { bucket.upload(...) }), a class field (this.bucket.upload(...)), an
+// object property (deps.bucket.upload(...)), a destructured handle (const { bucket } = x), a handle
+// returned by a helper (const bucket = getBucket(c)), or one saved from a bare `.from(...)` with no
+// `.storage` link (const b = storage.from("m") on a `storage` parameter). Such a call cannot be told
+// apart from el.remove() and is ignored. A handle saved in a local IS covered, through its initializer
+// and through later plain assignments in the same scope (let bucket = null; bucket = c.storage.from("m")),
+// through aliases, and through every branch of `?:` / `??` / `||`: it is walked back to its clients and
+// flagged unless every branch is a client created in this file (see makeOriginExpander).
 
 const root = resolve(import.meta.dirname, "../..");
 const ADMIN_DIRS = ["app/admin", "components/admin"];
@@ -54,19 +59,32 @@ const ALLOWLIST: Record<string, string> = {
 //   Storage methods: upload / remove / move / copy / update / uploadToSignedUrl.
 //
 // Shape of a call:
-//   "storage"  the receiver has a `.storage` link (any write or storage method), or a storage-only
-//              method is called on a receiver with a `.from` link.
-//   "table"    a write method on a receiver with a `.from` / `.schema` / `.rpc` link; `rpc` is always
-//              table-shaped, whatever its receiver.
+//   "storage"  the receiver or one of its origin branches has a `.storage` link (any write or storage
+//              method), or a storage-only method is called directly on `x.from(..)` at the call site
+//              where x is not a capitalized name (`storage.from("b").upload()`, not
+//              `Buffer.from(d).copy()`). A saved handle is storage-shaped only through a `.storage`
+//              link: `const buf = Buffer.from(d); buf.copy(t)` and
+//              `const nodes = Array.from(x); nodes[0].remove()` have no shape.
+//   "table"    a write method on a receiver or origin branch with a `.from` / `.schema` / `.rpc` link;
+//              `rpc` is always table-shaped, whatever its receiver.
 //   none       any other write-method call (Map/Set .delete, chart.update, an adapter's .insert).
 //              Storage-only method names with no storage shape (el.remove(), arr.copy()) are ignored.
-// Shape is read from the receiver's origin: a root identifier declared `const` / `let` / `var` with an
-// initializer `[await] <chain> [as T]` is replaced by that chain, recursively through aliases, when the
-// result has a `.storage` / `.from` / `.schema` / `.rpc` link (see makeOriginExpander). So
-// `const bucket = c.storage.from("m"); const b = bucket; b.remove([p])` is storage-shaped and
-// `const q = c.from("t"); q.update({})` is table-shaped, whether or not `c` is traced. A parameter
-// (`function f(bucket) { bucket.upload() }`) has no initializer and keeps no shape. Tracing and the
-// scoped exceptions still use the call-site receiver (`bucket`, `q`), not the origin.
+// Origins (see makeOriginExpander): a root identifier whose nearest binding is a `const` / `let` /
+// `var` is replaced by every branch of its initializer and of each later plain assignment to that same
+// binding (`name = rhs`): `a ? b : c` gives b and c, `a ?? b` / `a || b` give a and b, recursively and
+// through aliases. This is used when some branch has a `.storage` / `.from` / `.schema` / `.rpc` link.
+// So `let bucket; bucket = c.storage.from("m"); bucket.remove([p])`,
+// `const h = x ? c.storage.from("a") : other; h.upload()` and
+// `const bucket = c.storage.from("m"); const b = bucket; b.remove([p])` are storage-shaped, and
+// `const q = c.from("t"); q.update({})` is table-shaped, whether or not `c` is traced. The nearest
+// binding stops the walk: a parameter (of a function or of any arrow, expression-bodied included), a
+// catch or for / for-of / for-in variable, or an inner `const` / `let` / `var`, even one with no
+// storage initializer, so `(bucket) => bucket.remove()` and `for (const bucket of nodes) bucket.remove()`
+// beside an outer `const bucket = c.storage.from("m")` have no shape. A bare parameter
+// (`function f(bucket) { bucket.upload() }`) has nothing to walk and keeps no shape.
+// When a receiver was replaced by its origins, it is traced (rule 1) only when EVERY origin branch,
+// later assignments included, is traced; otherwise tracing uses the call-site receiver. The scoped
+// exceptions always match the call-site receiver (`bucket`, `q`).
 //
 // A call is allowed only when one of these holds:
 //   1. Traced: the receiver's root is a client created in this file, and this file imports no browser
@@ -96,9 +114,11 @@ const ALLOWLIST: Record<string, string> = {
 //   4. An "admin-client-beside-browser-client" scoped exception, in an ALLOWLIST file only: see the
 //      ScopedException type.
 // Everything else fails, including a storage write on a client passed in as an argument, and a storage
-// write through a local bucket handle (`const bucket = c.storage.from("m"); bucket.upload(..)`) whose
-// origin `c` is not an admin / server client created in this file (a parameter, a browser client, any
-// client in a file that imports a browser client, an `any`).
+// write through a local bucket handle (`const bucket = c.storage.from("m"); bucket.upload(..)`, or one
+// assigned later, or `x ? a.storage.from() : b.storage.from()`, `a ?? b`, `a || b`) when ANY origin
+// branch is not an admin / server client created in this file (a parameter, a browser client, any
+// client in a file that imports a browser client, an `any`, a call result, an expression the walk
+// cannot follow).
 const WRITE_METHODS = ["insert", "update", "upsert", "delete", "rpc"] as const;
 type WriteMethod = (typeof WRITE_METHODS)[number];
 const STORAGE_WRITE_METHODS = ["upload", "remove", "move", "copy", "update", "uploadToSignedUrl"];
@@ -712,15 +732,23 @@ const receiverText = (chain: Chain): string =>
 //              namespace names. Such a name is never traced anywhere in the file.
 //   imported   import bindings.
 //   functions  `function name` declarations.
+//   scopes     token ranges that bind names without a block of their own: the parameters of an
+//              expression-bodied arrow (from its parameter list to the end of its body) and the
+//              variables of a for / for-in / for-of head (from the `(` to the end of the loop body).
+//              Only makeOriginExpander reads these; for tracing those names stay fileWide / -1 sites.
+//   patternGroups  the `{` / `[` tokens of destructuring patterns.
 // Every doubtful case is resolved towards "bound", which can only turn a traced receiver into a
 // flagged one.
 // ---------------------------------------------------------------------------------------------------
+type NameScope = { names: Set<string>; start: number; end: number };
 type Bindings = {
   declared: Map<number, Map<string, number[]>>;
   params: Map<number, Set<string>>;
   fileWide: Set<string>;
   imported: Set<string>;
   functions: Map<string, number[]>;
+  scopes: NameScope[];
+  patternGroups: Set<number>;
 };
 
 const ASSIGNMENT = ["=", "+=", "-=", "*=", "/=", "%=", "|=", "&=", "^=", "??=", "||=", "&&=", "**=", "++", "--"];
@@ -819,6 +847,52 @@ function parameterScope({ toks, match }: Lexed, open: number): number | "file" |
   return null;
 }
 
+// For a `(` that opens an arrow function's parameter list, the index of its `=>` (after an optional
+// return type), or -1.
+function arrowAfterParams({ toks, match }: Lexed, open: number): number {
+  const close = match[open];
+  if (isP(toks[close + 1], "=>")) return close + 1;
+  if (!isP(toks[close + 1], ":")) return -1;
+  let angle = 0;
+  for (let k = close + 2; k < toks.length; k++) {
+    const t = toks[k];
+    if (angle === 0 && isP(t, "=>")) return k;
+    if (isP(t, "<")) angle++;
+    else if (isP(t, ">") && angle > 0) angle--;
+    else if (isP(t, "(", "[") || (isP(t, "{") && angle > 0)) {
+      if (match[k] < 0) return -1;
+      k = match[k];
+    } else if (angle === 0 && isP(t, "{", ";", ",", ")", "]", "}", "=")) return -1;
+  }
+  return -1;
+}
+
+const endsOperand = (t: Tok | undefined): boolean =>
+  endsValue(t) || isP(t, "}") || (t !== undefined && ["str", "tpl", "dtpl", "num", "re"].includes(t.k));
+
+// The index of the last token of the expression that starts at toks[s]: it runs, at the bracket level
+// of toks[s], up to a `;` or `,`, the bracket that closes that level, a word on a new line after a
+// complete operand (the next statement, with no semicolon), or with `stopAtAssign` a bare `=`.
+function expressionEnd(lx: Lexed, s: number, stopAtAssign: boolean): number {
+  const { toks, match, parent } = lx;
+  const level = parent[s];
+  let m = s;
+  while (m < toks.length && parent[m] === level) {
+    const t = toks[m];
+    if (isP(t, ";", ",") || (stopAtAssign && isP(t, "="))) break;
+    if (m > s && t.k === "id" && lx.line(m) > lx.line(m - 1) && endsOperand(toks[m - 1]) && !isWord(t, "as", "satisfies")) {
+      break;
+    }
+    if (isP(t, "(", "[", "{")) {
+      if (match[m] < 0) break;
+      m = match[m] + 1;
+    } else {
+      m++;
+    }
+  }
+  return m - 1;
+}
+
 function collectBindings(lx: Lexed): Bindings {
   const { toks, match, parent } = lx;
   const bindings: Bindings = {
@@ -827,8 +901,10 @@ function collectBindings(lx: Lexed): Bindings {
     fileWide: new Set(),
     imported: new Set(),
     functions: new Map(),
+    scopes: [],
+    patternGroups: new Set(),
   };
-  const patternGroups = new Set<number>();
+  const patternGroups = bindings.patternGroups;
   const declaratorNames = new Set<number>();
 
   const declare = (block: number, name: string, site: number) => {
@@ -844,20 +920,22 @@ function collectBindings(lx: Lexed): Bindings {
       names.forEach((name) => set.add(name));
     }
   };
-  const endsOperand = (t: Tok | undefined): boolean =>
-    endsValue(t) || isP(t, "}") || (t !== undefined && ["str", "tpl", "dtpl", "num", "re"].includes(t.k));
-
-  // `const a = .., { b } = .., c: T = ..`: every declarator after the keyword at toks[kw].
-  const declarators = (kw: number) => {
+  // `const a = .., { b } = .., c: T = ..`: every declarator after the keyword at toks[kw]. Returns the
+  // names declared.
+  const declarators = (kw: number): string[] => {
     const level = parent[kw];
     const block = enclosingBlocks(lx, kw)[0];
+    const declaredNames: string[] = [];
     let k = kw + 1;
     for (;;) {
       const t = toks[k];
       let after: number;
       if (isP(t, "{", "[") && match[k] > k) {
         patternGroups.add(k);
-        for (const name of boundNames(lx, k, match[k], t.v === "{", patternGroups)) declare(block, name, -1);
+        for (const name of boundNames(lx, k, match[k], t.v === "{", patternGroups)) {
+          declare(block, name, -1);
+          declaredNames.push(name);
+        }
         after = match[k] + 1;
       } else if (t !== undefined && t.k === "id" && !NON_VALUE_WORDS.has(t.v)) {
         declaratorNames.add(k);
@@ -865,8 +943,9 @@ function collectBindings(lx: Lexed): Bindings {
         if (isP(toks[after], "!")) after++;
         if (isP(toks[after], ":")) after = scanLevel(lx, after + 1, level, ["=", ",", ";"], true);
         declare(block, t.v, isP(toks[after], "=") ? k : -1);
+        declaredNames.push(t.v);
       } else {
-        return;
+        return declaredNames;
       }
       // Find the `,` that starts the next declarator, if any.
       let m = after;
@@ -887,9 +966,26 @@ function collectBindings(lx: Lexed): Bindings {
           m++;
         }
       }
-      if (next < 0) return;
+      if (next < 0) return declaredNames;
       k = next;
     }
+  };
+
+  // A loop head `for ( [await] const x of ..)`: its variables are scoped to the loop.
+  const loopScope = (kw: number, names: string[]) => {
+    const open = parent[kw];
+    if (open < 0 || !isP(toks[open], "(") || match[open] < open) return;
+    if (!isWord(toks[open - 1], "for") && !(isWord(toks[open - 1], "await") && isWord(toks[open - 2], "for"))) return;
+    const close = match[open];
+    let end = toks.length - 1;
+    if (isP(toks[close + 1], "{")) end = match[close + 1] >= 0 ? match[close + 1] : end;
+    else if (close + 1 < toks.length) end = expressionEnd(lx, close + 1, false);
+    bindings.scopes.push({ names: new Set(names), start: open, end });
+  };
+  // The parameters of an expression-bodied arrow, scoped from `start` to the end of its body.
+  const arrowScope = (names: string[], start: number, arrow: number) => {
+    if (arrow + 1 >= toks.length || isP(toks[arrow + 1], "{")) return;
+    bindings.scopes.push({ names: new Set(names), start, end: expressionEnd(lx, arrow + 1, true) });
   };
 
   toks.forEach((t, i) => {
@@ -898,7 +994,7 @@ function collectBindings(lx: Lexed): Bindings {
     if (t.k === "id") {
       if (isP(prev, ".", "?.")) return;
       if (DECLARATION_WORDS.includes(t.v)) {
-        if (!isWord(prev, "as")) declarators(i);
+        if (!isWord(prev, "as")) loopScope(i, declarators(i));
       } else if (t.v === "function") {
         if (next?.k === "id") bindings.functions.set(next.v, [...(bindings.functions.get(next.v) ?? []), i]);
       } else if (t.v === "class" || t.v === "enum" || t.v === "namespace") {
@@ -910,15 +1006,24 @@ function collectBindings(lx: Lexed): Bindings {
         }
       } else if (isP(next, "=>")) {
         bindParams([t.v], isP(toks[i + 2], "{") ? i + 2 : "file");
+        arrowScope([t.v], i, i + 1);
       } else if (isP(next, ...ASSIGNMENT) && !declaratorNames.has(i) && !NON_VALUE_WORDS.has(t.v)) {
         bindings.fileWide.add(t.v);
       }
     } else if (isP(t, "(") && match[i] > i) {
       const scope = parameterScope(lx, i);
-      if (scope !== null) bindParams(boundNames(lx, i, match[i], false, patternGroups), scope);
+      if (scope !== null) {
+        const names = boundNames(lx, i, match[i], false, patternGroups);
+        bindParams(names, scope);
+        if (scope === "file") {
+          const arrow = arrowAfterParams(lx, i);
+          if (arrow >= 0) arrowScope(names, i, arrow);
+        }
+      }
     } else if (isP(t, "{", "[") && match[i] > i && !patternGroups.has(i) && isP(toks[match[i] + 1], "=") && !endsValue(prev)) {
       // A destructuring assignment: `({ a } = x)`, `[a, b] = x`.
       bindParams(boundNames(lx, i, match[i], t.v === "{", patternGroups), "file");
+      patternGroups.add(i);
     }
   });
   return bindings;
@@ -963,51 +1068,161 @@ const hasProp = (chain: Chain, names: ReadonlySet<string>): boolean =>
   chain.links.some((l) => l.t === "prop" && names.has(l.name));
 const STORAGE_LINK: ReadonlySet<string> = new Set(["storage"]);
 
-// The origin of a receiver chain, for its shape only (never for tracing): a root identifier declared
-// `const` / `let` / `var` with an initializer `[await] <chain> [as T]` is replaced by that chain, from
-// the nearest declaring block outwards and recursively through aliases, so
-//   const storage = c.storage; const bucket = storage.from("media"); const b = bucket; b.upload(..)
-// has the origin `c.storage.from()`. Only an origin with a `.storage`, `.from`, `.schema` or `.rpc` link
-// is used (a `.storage` one first, when the name has several declarators); otherwise the chain is
-// returned unchanged. A parameter of an enclosing block stops the walk. Names that are also assigned
-// or bound fileWide are still walked: a wider origin can only add a shape, which can only flag more.
-function makeOriginExpander(lx: Lexed, bindings: Bindings): (chain: Chain) => Chain {
-  const { toks, parent } = lx;
-  const expanding = new Set<number>();
+// The origins of a receiver chain. A root identifier is resolved, from where it is used outwards, to
+// its nearest binding: a parameter (of a function, a method, a block-bodied or expression-bodied
+// arrow), a catch variable, a for / for-in / for-of variable or a `const` / `let` / `var` in a nearer
+// block stops the walk there, whether or not that binding has an initializer. When the nearest binding
+// is a `const` / `let` / `var`, its origins are collected from
+//   - every declarator initializer of that name in that block, and
+//   - every assignment `name = rhs` (also `??=` / `||=` / `&&=`) whose own nearest binding is that
+//     same declaration.
+// Each right-hand side is walked into branches: `a ? b : c` gives b and c, `a ?? b` / `a || b` give a
+// and b, `(x)`, `await x` and `x as T` give x, recursively; `null` / `undefined` (and a declarator with
+// no initializer) give nothing; a branch of the form `<chain>` rooted at a local alias is expanded the
+// same way; anything else is kept as it is (a call result such as `getBucket(c)`) or as "<expr>" when
+// it is not a chain at all (an arrow, `a + b`, an object literal). So
+//   const storage = c.storage; let bucket = null; bucket = flag ? storage.from("a") : other;
+// gives `bucket` the branches `c.storage.from()` and `other`.
+// The expansion is used only when some branch has a `.storage`, `.from`, `.schema` or `.rpc` link;
+// otherwise the chain is returned unchanged (`expanded` false). Assignments before the use (by token
+// position, not control flow) give `branches`, which decide the shape; assignments after it give
+// `later`, which add no shape but must also be allowed origins for the call to be traced.
+// Not followed (the chain is left as it is, so a storage-only method on it has no shape): a class field
+// (`this.bucket`), an object property (`deps.bucket`), a destructured handle (`const { bucket } = x`),
+// a handle returned by a helper (`const bucket = getBucket(c)`), and a bare parameter.
+type Origin = { branches: Chain[]; later: Chain[]; expanded: boolean };
 
-  const initializerChain = (site: number): Chain | null => {
+function makeOriginExpander(lx: Lexed, bindings: Bindings): (chain: Chain) => Origin {
+  const { toks, match, parent } = lx;
+  const expanding = new Set<number>();
+  const unknownAt = (start: number): Chain => ({ rootKind: "unknown", rootName: "<expr>", links: [], start });
+
+  const declaredSites = new Set<number>();
+  for (const names of bindings.declared.values()) {
+    for (const sites of names.values()) for (const site of sites) if (site >= 0) declaredSites.add(site);
+  }
+  // `name = rhs` (and `??=` / `||=` / `&&=`), by name: the index of the name token. Not a declarator,
+  // a property, a destructuring pattern or a parameter default.
+  const assignments = new Map<string, number[]>();
+  toks.forEach((t, i) => {
+    if (t.k !== "id" || NON_VALUE_WORDS.has(t.v) || isP(toks[i - 1], ".", "?.") || declaredSites.has(i)) return;
+    if (!isP(toks[i + 1], "=", "??=", "||=", "&&=")) return;
+    const p = parent[i];
+    if (p >= 0 && (bindings.patternGroups.has(p) || isP(toks[p], "["))) return;
+    if (p >= 0 && isP(toks[p], "(") && match[p] > p && parameterScope(lx, p) !== null) return;
+    assignments.set(t.v, [...(assignments.get(t.v) ?? []), i]);
+  });
+
+  type Binding = { kind: "declared"; block: number; sites: number[] } | { kind: "other" };
+  const other: Binding = { kind: "other" };
+  const bindingAt = (name: string, at: number): Binding => {
+    for (const block of enclosingBlocks(lx, at)) {
+      // An arrow or loop scope inside this block that contains `at` is nearer than the block itself.
+      if (bindings.scopes.some((sc) => sc.start > block && sc.start <= at && at <= sc.end && sc.names.has(name))) {
+        return other;
+      }
+      if (bindings.params.get(block)?.has(name)) return other;
+      const sites = bindings.declared.get(block)?.get(name);
+      if (sites) return { kind: "declared", block, sites };
+    }
+    return other;
+  };
+
+  // The branches of the expression toks[start..end]; null for `null` / `undefined`.
+  const leaves = (start: number, end: number): (Chain | null)[] => {
+    let s = start;
+    while (s <= end && isWord(toks[s], "await")) s++;
+    if (s > end) return [unknownAt(start)];
+    const top: number[] = [];
+    for (let m = s; m <= end; ) {
+      top.push(m);
+      m = isP(toks[m], "(", "[", "{") && match[m] > m ? match[m] + 1 : m + 1;
+    }
+    if (top.some((m) => isP(toks[m], "=>"))) return [unknownAt(s)];
+    const q = top.find((m) => isP(toks[m], "?"));
+    if (q !== undefined) {
+      let depth = 0;
+      for (const m of top) {
+        if (m <= q) continue;
+        if (isP(toks[m], "?")) depth++;
+        else if (isP(toks[m], ":")) {
+          if (depth === 0) return [...leaves(q + 1, m - 1), ...leaves(m + 1, end)];
+          depth--;
+        }
+      }
+      return [unknownAt(s)];
+    }
+    const ors = top.filter((m) => isP(toks[m], "??", "||"));
+    if (ors.length > 0) {
+      const out: (Chain | null)[] = [];
+      let from = s;
+      for (const m of [...ors, end + 1]) {
+        out.push(...leaves(from, m - 1));
+        from = m + 1;
+      }
+      return out;
+    }
+    const cast = top.find((m) => isWord(toks[m], "as", "satisfies"));
+    const e = cast !== undefined ? cast - 1 : end;
+    if (e < s) return [unknownAt(s)];
+    if (isP(toks[s], "(") && match[s] === e) return leaves(s + 1, e - 1);
+    if (s === e && isWord(toks[s], "null", "undefined")) return [null];
+    if (chainEndFrom(lx, s) !== e) return [unknownAt(s)];
+    const chain = chainEndingAt(lx, e);
+    return [chain.start === s ? chain : unknownAt(s)];
+  };
+
+  const rhsLeaves = (s: number): (Chain | null)[] =>
+    s < 0 || s >= toks.length ? [unknownAt(Math.max(s, 0))] : leaves(s, expressionEnd(lx, s, false));
+
+  const initializerStart = (site: number): number => {
     let eq = site + 1;
     if (isP(toks[eq], "!")) eq++;
     if (isP(toks[eq], ":")) eq = scanLevel(lx, eq + 1, parent[site], ["=", ",", ";"], true);
-    if (!isP(toks[eq], "=")) return null;
-    let s = eq + 1;
-    while (isWord(toks[s], "await")) s++;
-    const e = chainEndFrom(lx, s);
-    if (e < 0 || !endsInitializer(lx, e)) return null;
-    const chain = chainEndingAt(lx, e);
-    return chain.start === s ? chain : null;
+    return isP(toks[eq], "=") ? eq + 1 : -1;
   };
 
-  const expand = (chain: Chain): Chain => {
-    if (chain.rootKind !== "ident") return chain;
-    for (const block of enclosingBlocks(lx, chain.start)) {
-      if (bindings.params.get(block)?.has(chain.rootName)) return chain;
-      const sites = bindings.declared.get(block)?.get(chain.rootName);
-      if (!sites) continue;
-      const origins: Chain[] = [];
-      for (const site of sites) {
-        if (site < 0 || expanding.has(site)) continue;
-        expanding.add(site);
-        const init = initializerChain(site);
-        if (init) origins.push(expand(init));
-        expanding.delete(site);
-      }
-      const origin = origins.find((o) => hasProp(o, STORAGE_LINK)) ?? origins.find((o) => hasProp(o, TABLE_LINKS));
-      return origin ? { ...origin, links: [...origin.links, ...chain.links], start: chain.start } : chain;
+  const expand = (chain: Chain): Origin => {
+    const same: Origin = { branches: [chain], later: [], expanded: false };
+    if (chain.rootKind !== "ident") return same;
+    const binding = bindingAt(chain.rootName, chain.start);
+    if (binding.kind !== "declared") return same;
+    const sources: { key: number; s: number; before: boolean }[] = [];
+    for (const site of binding.sites) if (site >= 0) sources.push({ key: site, s: initializerStart(site), before: true });
+    for (const a of assignments.get(chain.rootName) ?? []) {
+      const at = bindingAt(chain.rootName, a);
+      if (at.kind === "declared" && at.block === binding.block) sources.push({ key: a, s: a + 2, before: a < chain.start });
     }
-    return chain;
+    const branches: Chain[] = [];
+    const later: Chain[] = [];
+    for (const { key, s, before } of sources) {
+      if (expanding.has(key)) continue;
+      expanding.add(key);
+      for (const leaf of rhsLeaves(s)) {
+        if (leaf === null) continue;
+        const inner = expand(leaf);
+        (before ? branches : later).push(...inner.branches);
+        later.push(...inner.later);
+      }
+      expanding.delete(key);
+    }
+    if (!branches.some((o) => hasProp(o, STORAGE_LINK) || hasProp(o, TABLE_LINKS))) return same;
+    const extend = (o: Chain): Chain => ({ ...o, links: [...o.links, ...chain.links] });
+    return { branches: branches.map(extend), later: later.map(extend), expanded: true };
   };
   return expand;
+}
+
+// True when the call-site receiver ends in `x.from(..)` and x is not a capitalized name (Buffer.from,
+// Array.from, Uint8Array.from are not Supabase storage).
+function endsInBareFrom(chain: Chain): boolean {
+  const n = chain.links.length;
+  if (n < 2) return false;
+  const from = chain.links[n - 2];
+  if (chain.links[n - 1].t !== "call" || from.t !== "prop" || from.name !== "from") return false;
+  const before = n >= 3 ? chain.links[n - 3] : undefined;
+  const name = before ? (before.t === "prop" ? before.name : "") : chain.rootKind === "ident" ? chain.rootName : "";
+  return !/^[A-Z]/.test(name);
 }
 
 // Rule 1 of the write rule: is this chain rooted at a client created in this file?
@@ -1126,8 +1341,9 @@ type WriteCall = {
   rootKind: Chain["rootKind"];
   root: string;
   shape: "table" | "storage" | null;
-  // The receiver walked back through local declarations when that gave it its shape, e.g. `bucket`
-  // from `const bucket = c.storage.from("media")` has origin `c.storage.from()`. Undefined otherwise.
+  // The receiver's origin branches (makeOriginExpander), joined by " | ", when it was walked back
+  // through local declarations / assignments, e.g. `bucket` from `const bucket = c.storage.from("media")`
+  // has origin `c.storage.from()`. Undefined otherwise.
   origin?: string;
   traced: boolean;
   // Rooted at a lib/admin-client client created in this file, judged as if the file imported no
@@ -1178,15 +1394,18 @@ function analyzeWrites(file: string, source: string): WriteCall[] {
     }
     if (!DETECTED_METHODS.has(method) || !callStartsAt(lx, after)) return;
     const chain = chainEndingAt(lx, receiverEnd);
-    // Shape is read from the receiver's origin (a saved bucket handle or query builder walked back to
-    // its initializer); tracing and exceptions still use the call-site chain.
+    // Shape is read from the call-site chain and the receiver's origins (a saved bucket handle or query
+    // builder walked back to every initializer / assignment branch). When the receiver was expanded,
+    // it is traced only if every origin branch (later assignments included) is traced; exceptions
+    // still match the call-site receiver.
     const origin = expandOrigin(chain);
-    const props = origin.links.flatMap((l) => (l.t === "prop" ? [l.name] : []));
+    const shapeChains = origin.expanded ? [chain, ...origin.branches] : [chain];
     const isWrite = WRITE_METHOD_SET.has(method);
     let shape: WriteCall["shape"] = null;
-    if (props.includes("storage") || (!isWrite && props.includes("from"))) shape = "storage";
-    else if (isWrite && (method === "rpc" || props.some((p) => TABLE_LINKS.has(p)))) shape = "table";
+    if (shapeChains.some((c) => hasProp(c, STORAGE_LINK)) || (!isWrite && endsInBareFrom(chain))) shape = "storage";
+    else if (isWrite && (method === "rpc" || shapeChains.some((c) => hasProp(c, TABLE_LINKS)))) shape = "table";
     if (!isWrite && shape === null) return;
+    const all = [...origin.branches, ...origin.later];
     const line = lx.line(i);
     calls.push({
       method,
@@ -1196,9 +1415,9 @@ function analyzeWrites(file: string, source: string): WriteCall[] {
       rootKind: chain.rootKind,
       root: chain.rootName,
       shape,
-      origin: origin === chain ? undefined : receiverText(origin),
-      traced: isTraced(chain),
-      adminClient: isAdminClient(chain),
+      origin: origin.expanded ? origin.branches.map(receiverText).join(" | ") : undefined,
+      traced: origin.expanded ? all.every(isTraced) : isTraced(chain),
+      adminClient: origin.expanded ? all.every(isAdminClient) : isAdminClient(chain),
     });
   });
   return calls;
@@ -1801,6 +2020,82 @@ describe("probe: storage writes through a saved bucket handle", () => {
     expect(
       analyzeWrites("lib/example.ts", 'const bucket = c.storage.from("m");\nfunction f(bucket: any) { return bucket.remove(["p"]); }'),
     ).toEqual([]);
+  });
+
+  it.each([
+    ['let bucket: any = null; bucket = c.storage.from("media"); return bucket.upload("p", f);', "bucket.upload"],
+    ['let bucket; bucket = c.storage.from("media"); return bucket.remove(["p"]);', "bucket.remove"],
+    ['const h = x ? c.storage.from("a") : c.storage.from("b"); return h.upload("p", f);', "h.upload"],
+    ['const h = c.storage.from("a") ?? other.storage.from("b"); return h.upload("p", f);', "h.upload"],
+    ['const h = other.storage.from("a") || c.storage.from("b"); return h.upload("p", f);', "h.upload"],
+    ['const h = x ? createClient().storage.from("a") : c.storage.from("b"); return h.upload("p", f);', "h.upload"],
+  ])("flags a later-assigned or branched handle from a passed-in client: %s", (body, expected) => {
+    const source = `${ADMIN_IMPORT}function up(c: any, x: boolean, other: any, f: File) { ${body} }`;
+    expect(flaggedText(source)).toEqual([expected]);
+    expect(analyzeWrites("lib/example.ts", source).map((call) => call.shape)).toEqual(["storage"]);
+  });
+
+  it("allows a later-assigned handle when every assignment is an in-file admin client", () => {
+    const source = [
+      ADMIN_IMPORT,
+      "export async function upload(path: string, file: File) {",
+      "  let bucket = null;",
+      '  bucket = createClient().storage.from("media");',
+      "  await bucket.upload(path, file);",
+      "}",
+    ].join("\n");
+    expect(flaggedText(source, "components/admin/Example.tsx")).toEqual([]);
+    expect(analyzeWrites("components/admin/Example.tsx", source)).toMatchObject([
+      { receiver: "bucket", shape: "storage", traced: true },
+    ]);
+  });
+
+  it("allows a ternary or ?? handle when every branch is an in-file admin client", () => {
+    const ternary = [
+      ADMIN_IMPORT,
+      "export async function upload(path: string, file: File, x: boolean) {",
+      '  const h = x ? createClient().storage.from("a") : createClient().storage.from("b");',
+      "  await h.upload(path, file);",
+      "}",
+    ].join("\n");
+    const coalesce = [
+      ADMIN_IMPORT,
+      "export async function upload(path: string, file: File) {",
+      '  const h = createClient().storage.from("a") ?? createClient().storage.from("b");',
+      "  await h.upload(path, file);",
+      "}",
+    ].join("\n");
+    expect(flaggedText(ternary, "components/admin/Example.tsx")).toEqual([]);
+    expect(flaggedText(coalesce, "components/admin/Example.tsx")).toEqual([]);
+    expect(analyzeWrites("components/admin/Example.tsx", ternary)).toMatchObject([
+      { receiver: "h", shape: "storage", traced: true },
+    ]);
+  });
+
+  it.each([
+    ["const buf = Buffer.from(d); buf.copy(t);"],
+    ["const nodes = Array.from(x); nodes[0].remove();"],
+    ["Array.from(list.children)[0].remove();"],
+    ['const bucket = c.storage.from("media");\nconst gone = (bucket) => bucket.remove();\ngone(nodes);'],
+    ['const bucket = c.storage.from("media");\nfor (const bucket of nodes) bucket.remove();'],
+    ['const bucket = c.storage.from("media");\nfunction inner(bucket: Element) { bucket.remove(); }'],
+    ['const bucket = c.storage.from("media");\n{ const bucket = document.createElement("a"); bucket.remove(); }'],
+  ])("does not give a storage shape to Buffer/Array.from or a shadowed handle: %s", (source) => {
+    expect(analyzeWrites("lib/example.ts", `${ADMIN_IMPORT}${source}`).filter((call) => call.shape === "storage")).toEqual([]);
+    expect(flaggedText(`${ADMIN_IMPORT}${source}`)).toEqual([]);
+  });
+
+  it("pins remaining handle limits: class field, object property, helper return, destructured name", () => {
+    const sources = [
+      "class E { bucket = c.storage.from('m'); up(f: File) { return this.bucket.upload('p', f); } }",
+      "function up(deps: any, f: File) { return deps.bucket.upload('p', f); }",
+      "function getBucket(c: any) { return c.storage.from('m'); }\nfunction up(c: any, f: File) { const bucket = getBucket(c); return bucket.upload('p', f); }",
+      "function up(x: any, f: File) { const { bucket } = x; return bucket.upload('p', f); }",
+    ];
+    for (const source of sources) {
+      expect(analyzeWrites("lib/example.ts", `${ADMIN_IMPORT}${source}`)).toEqual([]);
+      expect(flaggedText(`${ADMIN_IMPORT}${source}`)).toEqual([]);
+    }
   });
 });
 
