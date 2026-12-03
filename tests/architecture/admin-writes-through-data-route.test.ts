@@ -16,12 +16,15 @@ import { describe, expect, it } from "vitest";
 // storage bucket handle the walk cannot follow back to a `.storage` link: one passed in on its own as a
 // parameter (function f(bucket) { bucket.upload(...) }), a class field (this.bucket.upload(...)), an
 // object property (deps.bucket.upload(...)), a destructured handle (const { bucket } = x), a handle
-// returned by a helper (const bucket = getBucket(c)), or one saved from a bare `.from(...)` with no
-// `.storage` link (const b = storage.from("m") on a `storage` parameter). Such a call cannot be told
+// returned by a helper (const bucket = getBucket(c)). Such a call cannot be told
 // apart from el.remove() and is ignored. A handle saved in a local IS covered, through its initializer
 // and through later plain assignments in the same scope (let bucket = null; bucket = c.storage.from("m")),
-// through aliases, and through every branch of `?:` / `??` / `||`: it is walked back to its clients and
-// flagged unless every branch is a client created in this file (see makeOriginExpander).
+// through aliases, and through every branch of `?:` / `??` / `||` / `&&` (for `a && b` only b): it is
+// walked back to its clients and flagged unless every branch is a client created in this file (see
+// makeOriginExpander). A destructuring reassignment (`({ q } = other)`, `[bucket] = [...]`) is an
+// assignment that is not an allowed origin, so it is flagged. A handle saved from a lowercase-rooted
+// `x.from(...)` (`const { storage } = c; storage.from("m")`, a `storage` parameter) is storage-shaped
+// and flagged.
 
 const root = resolve(import.meta.dirname, "../..");
 const ADMIN_DIRS = ["app/admin", "components/admin"];
@@ -1112,6 +1115,20 @@ function makeOriginExpander(lx: Lexed, bindings: Bindings): (chain: Chain) => Or
     if (p >= 0 && isP(toks[p], "(") && match[p] > p && parameterScope(lx, p) !== null) return;
     assignments.set(t.v, [...(assignments.get(t.v) ?? []), i]);
   });
+  // Names (re)bound by a destructuring ASSIGNMENT, `({ q } = other)` or `[bucket] = [other]`: the value
+  // is not followed, so each is an unknown origin and fails every-branch tracing closed. Declarations
+  // (`const { a } = x`), index expressions (`x[i] = v`) and parameter lists are not assignments.
+  const destructured = new Map<string, number[]>();
+  toks.forEach((t, i) => {
+    if (t.k !== "id" || NON_VALUE_WORDS.has(t.v) || isP(toks[i - 1], ".", "?.") || declaredSites.has(i)) return;
+    let outer = -1;
+    for (let p = parent[i]; p >= 0 && isP(toks[p], "{", "[") && match[p] > p; p = parent[p]) {
+      if (isP(toks[p], "[") && endsValue(toks[p - 1])) break;
+      if (isP(toks[match[p] + 1], "=")) outer = p;
+    }
+    if (outer < 0 || isWord(toks[outer - 1], "const", "let", "var")) return;
+    destructured.set(t.v, [...(destructured.get(t.v) ?? []), i]);
+  });
 
   type Binding = { kind: "declared"; block: number; sites: number[] } | { kind: "other" };
   const other: Binding = { kind: "other" };
@@ -1152,12 +1169,13 @@ function makeOriginExpander(lx: Lexed, bindings: Bindings): (chain: Chain) => Or
       }
       return [unknownAt(s)];
     }
-    const ors = top.filter((m) => isP(toks[m], "??", "||"));
+    // `a ?? b`, `a || b` give both; in `a && b` only b can be the value used (a is the falsy case).
+    const ors = top.filter((m) => isP(toks[m], "??", "||", "&&"));
     if (ors.length > 0) {
       const out: (Chain | null)[] = [];
       let from = s;
       for (const m of [...ors, end + 1]) {
-        out.push(...leaves(from, m - 1));
+        if (!(m <= end && isP(toks[m], "&&"))) out.push(...leaves(from, m - 1));
         from = m + 1;
       }
       return out;
@@ -1195,6 +1213,10 @@ function makeOriginExpander(lx: Lexed, bindings: Bindings): (chain: Chain) => Or
     }
     const branches: Chain[] = [];
     const later: Chain[] = [];
+    for (const a of destructured.get(chain.rootName) ?? []) {
+      const at = bindingAt(chain.rootName, a);
+      if (at.kind === "declared" && at.block === binding.block) later.push(unknownAt(a));
+    }
     for (const { key, s, before } of sources) {
       if (expanding.has(key)) continue;
       expanding.add(key);
@@ -1206,7 +1228,7 @@ function makeOriginExpander(lx: Lexed, bindings: Bindings): (chain: Chain) => Or
       }
       expanding.delete(key);
     }
-    if (!branches.some((o) => hasProp(o, STORAGE_LINK) || hasProp(o, TABLE_LINKS))) return same;
+    if (!branches.some((o) => hasProp(o, STORAGE_LINK) || hasProp(o, TABLE_LINKS) || endsInBareFrom(o))) return same;
     const extend = (o: Chain): Chain => ({ ...o, links: [...o.links, ...chain.links] });
     return { branches: branches.map(extend), later: later.map(extend), expanded: true };
   };
@@ -1402,8 +1424,9 @@ function analyzeWrites(file: string, source: string): WriteCall[] {
     const shapeChains = origin.expanded ? [chain, ...origin.branches] : [chain];
     const isWrite = WRITE_METHOD_SET.has(method);
     let shape: WriteCall["shape"] = null;
-    if (shapeChains.some((c) => hasProp(c, STORAGE_LINK)) || (!isWrite && endsInBareFrom(chain))) shape = "storage";
-    else if (isWrite && (method === "rpc" || shapeChains.some((c) => hasProp(c, TABLE_LINKS)))) shape = "table";
+    if (shapeChains.some((c) => hasProp(c, STORAGE_LINK)) || (!isWrite && (endsInBareFrom(chain) || (origin.expanded && origin.branches.some(endsInBareFrom))))) {
+      shape = "storage";
+    } else if (isWrite && (method === "rpc" || shapeChains.some((c) => hasProp(c, TABLE_LINKS)))) shape = "table";
     if (!isWrite && shape === null) return;
     const all = [...origin.branches, ...origin.later];
     const line = lx.line(i);
@@ -2033,6 +2056,33 @@ describe("probe: storage writes through a saved bucket handle", () => {
     const source = `${ADMIN_IMPORT}function up(c: any, x: boolean, other: any, f: File) { ${body} }`;
     expect(flaggedText(source)).toEqual([expected]);
     expect(analyzeWrites("lib/example.ts", source).map((call) => call.shape)).toEqual(["storage"]);
+  });
+
+  it.each([
+    ['let q = createClient().from("teams");\n({ q } = other);\nawait q.update({ name: "x" });', "q.update", "table"],
+    ['let bucket = createClient().storage.from("league-logos");\n[bucket] = [other.storage.from("league-logos")];\nawait bucket.upload(p, f);', "bucket.upload", "storage"],
+    ['const { storage } = c;\nconst b = storage.from("m");\nawait b.upload(p, f);', "b.upload", "storage"],
+    ['const h = x && c.storage.from("b");\nawait h.upload(p, f);', "h.upload", "storage"],
+  ])("flags destructuring reassignment, destructured storage and && handles: %s", (body, expected, shape) => {
+    const source = `${ADMIN_IMPORT}async function up(c: any, x: boolean, other: any, p: string, f: File) {\n${body}\n}`;
+    expect(flaggedText(source)).toEqual([expected]);
+    expect(analyzeWrites("lib/example.ts", source).map((call) => call.shape)).toEqual([shape]);
+  });
+
+  it("flags a storage parameter's saved handle", () => {
+    const source = `${ADMIN_IMPORT}async function up(storage: any, p: string, f: File) { const b = storage.from("m"); await b.upload(p, f); }`;
+    expect(flaggedText(source)).toEqual(["b.upload"]);
+  });
+
+  it("keeps a handle traced when an && guard sits in front of an in-file admin client", () => {
+    const source = [
+      ADMIN_IMPORT,
+      "export async function upload(path: string, file: File, x: boolean) {",
+      '  const h = x && createClient().storage.from("a");',
+      "  if (h) await h.upload(path, file);",
+      "}",
+    ].join("\n");
+    expect(flaggedText(source, "components/admin/Example.tsx")).toEqual([]);
   });
 
   it("allows a later-assigned handle when every assignment is an in-file admin client", () => {
