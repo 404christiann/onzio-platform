@@ -232,17 +232,18 @@ StripeRefund(r, amt) ==
     /\ UNCHANGED <<status, recovery, dbSession, dbPI, dbRefund, timeUp, pc, csOpen,
                    url, charges, ledger, nSubmits>>
 
-(* Late flag of a duplicate completion is left free (BOOLEAN). The         *)
-(* duplicate is a NEW Stripe event with its own `created` timestamp, so    *)
-(* whether it is late is independent of the original: an on-time original  *)
-(* (already applied, row paid/refunded) can be followed by a late          *)
-(* duplicate. This matters because the late branch (M3:84-100) is checked  *)
-(* BEFORE the paid/refunded branch (M3:102-115), so a new-id late          *)
-(* completion flags a paid or refunded row. Copying e.late (the earlier    *)
-(* model) made that unreachable. When AllowLate is TRUE the flag is left   *)
-(* free (BOOLEAN), which also allows an on-time duplicate of a late        *)
-(* original (an over-approximation). When AllowLate is FALSE, a duplicate  *)
-(* cannot be late either, so late events are fully switched off.           *)
+(* Late flag of a duplicate completion respects AllowLate:                 *)
+(*   DupLateChoices == IF AllowLate THEN BOOLEAN ELSE {FALSE}              *)
+(* The duplicate is a NEW Stripe event with its own `created` timestamp,   *)
+(* so when AllowLate is TRUE it may be late independently of the original: *)
+(* an on-time original (already applied, row paid/refunded) can be         *)
+(* followed by a late duplicate. This matters because the late branch      *)
+(* (M3:84-100) is checked BEFORE the paid/refunded branch (M3:102-115),    *)
+(* so a new-id late completion flags a paid or refunded row. Copying       *)
+(* e.late (the earlier model) made that unreachable. BOOLEAN also allows   *)
+(* an on-time duplicate of a late original (an over-approximation). When   *)
+(* AllowLate is FALSE, a duplicate cannot be late either, so late events   *)
+(* are fully switched off.                                                 *)
 DupLateChoices ==
     IF AllowLate THEN BOOLEAN ELSE {FALSE}
 
