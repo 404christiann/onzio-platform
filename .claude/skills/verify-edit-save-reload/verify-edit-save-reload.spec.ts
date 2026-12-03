@@ -263,10 +263,14 @@ test.describe("lane 1: About", () => {
       if (needsSeed) {
         const operationId = crypto.randomUUID();
         operationIds.push(operationId);
-        const content = aboutPageEditableContent({
-          page: "about",
-          content: { ...EMPTY_ABOUT_PAGE_CONTENT, ...originalBaseline.content, hero_title: seedMarker } as DBAboutPageContent,
-        });
+        const content = {
+          ...aboutPageEditableContent({
+            page: "about",
+            content: { ...EMPTY_ABOUT_PAGE_CONTENT, ...originalBaseline.content, hero_title: seedMarker } as DBAboutPageContent,
+          }),
+          // The route refuses an empty closing_cta_href (INVALID_ABOUT_DESTINATION); mirror the ISR spec's valid destination.
+          closing_cta_href: "/schedule",
+        };
         const seeded = await page.request.post(ABOUT_API, {
           data: { page: "about", content, operationId, expectedRevision: originalBaseline.revision, designRevision: originalBaseline.designRevision },
         });
