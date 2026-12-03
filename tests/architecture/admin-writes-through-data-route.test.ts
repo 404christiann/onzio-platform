@@ -65,8 +65,9 @@ const ALLOWLIST: Record<string, string> = {
 //   "storage"  the receiver or one of its origin branches has a `.storage` link (any write or storage
 //              method), or a storage-only method is called directly on `x.from(..)` at the call site
 //              where x is not a capitalized name (`storage.from("b").upload()`, not
-//              `Buffer.from(d).copy()`). A saved handle is storage-shaped only through a `.storage`
-//              link: `const buf = Buffer.from(d); buf.copy(t)` and
+//              `Buffer.from(d).copy()`). A saved handle is storage-shaped through a `.storage` link or a
+//              lowercase-rooted `x.from(...)` (`const { storage } = c; storage.from("m")`, a `storage`
+//              parameter); `const buf = Buffer.from(d); buf.copy(t)` and
 //              `const nodes = Array.from(x); nodes[0].remove()` have no shape.
 //   "table"    a write method on a receiver or origin branch with a `.from` / `.schema` / `.rpc` link;
 //              `rpc` is always table-shaped, whatever its receiver.
@@ -74,8 +75,8 @@ const ALLOWLIST: Record<string, string> = {
 //              Storage-only method names with no storage shape (el.remove(), arr.copy()) are ignored.
 // Origins (see makeOriginExpander): a root identifier whose nearest binding is a `const` / `let` /
 // `var` is replaced by every branch of its initializer and of each later plain assignment to that same
-// binding (`name = rhs`): `a ? b : c` gives b and c, `a ?? b` / `a || b` give a and b, recursively and
-// through aliases. This is used when some branch has a `.storage` / `.from` / `.schema` / `.rpc` link.
+// binding (`name = rhs`): `a ? b : c` gives b and c, `a ?? b` / `a || b` give a and b, `a && b` gives only b,
+// recursively and through aliases. This is used when some branch has a `.storage` / `.from` / `.schema` / `.rpc` link.
 // So `let bucket; bucket = c.storage.from("m"); bucket.remove([p])`,
 // `const h = x ? c.storage.from("a") : other; h.upload()` and
 // `const bucket = c.storage.from("m"); const b = bucket; b.remove([p])` are storage-shaped, and
@@ -118,7 +119,7 @@ const ALLOWLIST: Record<string, string> = {
 //      ScopedException type.
 // Everything else fails, including a storage write on a client passed in as an argument, and a storage
 // write through a local bucket handle (`const bucket = c.storage.from("m"); bucket.upload(..)`, or one
-// assigned later, or `x ? a.storage.from() : b.storage.from()`, `a ?? b`, `a || b`) when ANY origin
+// assigned later, or `x ? a.storage.from() : b.storage.from()`, `a ?? b`, `a || b`, `a && b`) when ANY origin
 // branch is not an admin / server client created in this file (a parameter, a browser client, any
 // client in a file that imports a browser client, an `any`, a call result, an expression the walk
 // cannot follow).
@@ -1080,19 +1081,21 @@ const STORAGE_LINK: ReadonlySet<string> = new Set(["storage"]);
 //   - every assignment `name = rhs` (also `??=` / `||=` / `&&=`) whose own nearest binding is that
 //     same declaration.
 // Each right-hand side is walked into branches: `a ? b : c` gives b and c, `a ?? b` / `a || b` give a
-// and b, `(x)`, `await x` and `x as T` give x, recursively; `null` / `undefined` (and a declarator with
+// and b, `a && b` gives only b, `(x)`, `await x` and `x as T` give x, recursively; `null` / `undefined` (and a declarator with
 // no initializer) give nothing; a branch of the form `<chain>` rooted at a local alias is expanded the
 // same way; anything else is kept as it is (a call result such as `getBucket(c)`) or as "<expr>" when
 // it is not a chain at all (an arrow, `a + b`, an object literal). So
 //   const storage = c.storage; let bucket = null; bucket = flag ? storage.from("a") : other;
 // gives `bucket` the branches `c.storage.from()` and `other`.
-// The expansion is used only when some branch has a `.storage`, `.from`, `.schema` or `.rpc` link;
+// The expansion is used only when some branch has a `.storage`, `.from`, `.schema` or `.rpc` link (a
+// bare lowercase-rooted `x.from(...)` counts, so a `storage` parameter's saved handle is expanded and flagged);
 // otherwise the chain is returned unchanged (`expanded` false). Assignments before the use (by token
 // position, not control flow) give `branches`, which decide the shape; assignments after it give
 // `later`, which add no shape but must also be allowed origins for the call to be traced.
 // Not followed (the chain is left as it is, so a storage-only method on it has no shape): a class field
-// (`this.bucket`), an object property (`deps.bucket`), a destructured handle (`const { bucket } = x`),
-// a handle returned by a helper (`const bucket = getBucket(c)`), and a bare parameter.
+// (`this.bucket`), an object property (`deps.bucket`), a destructured handle declaration (`const { bucket } = x`; a
+// destructuring reassignment is flagged instead), a handle returned by a helper
+// (`const bucket = getBucket(c)`), and a bare parameter on its own.
 type Origin = { branches: Chain[]; later: Chain[]; expanded: boolean };
 
 function makeOriginExpander(lx: Lexed, bindings: Bindings): (chain: Chain) => Origin {
