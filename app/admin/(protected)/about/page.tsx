@@ -259,12 +259,11 @@ function AboutEditor({ classic = false }: { classic?: boolean }) {
     setSaved(false);
   }
 
-  useEffect(() => {
-    const valid = invalidSection === "hero" ? aboutDraft.hero_title.trim() && aboutDraft.hero_title.length <= 140
-      : invalidSection === "values" ? aboutDraft.values.every(value => value.title.trim())
-      : invalidSection === "closing" ? destinationsLoaded && destinationAvailable : false;
-    if (valid) { setInvalidSection(null); setError(null); }
-  }, [aboutDraft, invalidSection, destinationsLoaded, destinationAvailable]);
+  // Clear the field error during render once the draft satisfies the rule (invalidSection becomes null, so no loop).
+  const invalidSectionNowValid = invalidSection === "hero" ? aboutDraft.hero_title.trim() && aboutDraft.hero_title.length <= 140
+    : invalidSection === "values" ? aboutDraft.values.every(value => value.title.trim())
+    : invalidSection === "closing" ? destinationsLoaded && destinationAvailable : false;
+  if (invalidSection !== null && invalidSectionNowValid) { setInvalidSection(null); setError(null); }
 
   function queueReplacedUrl(url: string, page: "about" | "logo") {
     if (!aboutStoragePathFromPublicUrl(url)) return;

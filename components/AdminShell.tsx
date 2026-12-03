@@ -115,11 +115,14 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
   const slotTrail = shellTopTrail(breadcrumb, false); // what the slot holds; hidden, not removed, on a framed page
   const activeGroup = getAdminGroupForPathname(pathname, accessContext);
   const [openGroupKey, setOpenGroupKey] = useState(activeGroup);
+  const [routeSeen, setRouteSeen] = useState({ activeGroup, pathname });
 
-  useEffect(() => {
+  // On navigation, open the active route's group and close the mobile drawer (during render).
+  if (routeSeen.activeGroup !== activeGroup || routeSeen.pathname !== pathname) {
+    setRouteSeen({ activeGroup, pathname });
     setOpenGroupKey(activeGroup);
     setSidebarOpen(false);
-  }, [activeGroup, pathname]);
+  }
 
   useEffect(() => {
     const supabase = createClient();

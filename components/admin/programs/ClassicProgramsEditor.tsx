@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { AdminPage, AdminPageHeader } from "@/components/admin/AdminPage";
 import ProgramCanvasFrame from "@/components/admin/ProgramCanvasFrame";
 import { AdminDialog, AdminDialogFooter } from "@/components/admin/ui/AdminDialog";
@@ -104,10 +104,19 @@ export function ClassicProgramsEditor({ editor, previews }: { editor: ProgramsEd
   const labels = Object.fromEntries(staged.map(program => [program.slug, program.navLabel || program.displayTitle]));
   const editable = editor.policy.hidesPageCopyEditor ? [] : ["Page heading", "Closing band"];
 
-  useEffect(() => { if (dirty) setDiscarded(false); }, [dirty]);
-  useEffect(() => {
-    if (target === "program" && editor.state.error) setSection(editor.program.activeTab);
-  }, [editor.state.error, editor.program.activeTab, target]);
+  // Both adjustments run during render, only when their inputs change (as the effects they replace did).
+  const [prevDirty, setPrevDirty] = useState(dirty);
+  if (dirty !== prevDirty) {
+    setPrevDirty(dirty);
+    if (dirty) setDiscarded(false);
+  }
+  const stateError = editor.state.error;
+  const activeTab = editor.program.activeTab;
+  const [sectionInputs, setSectionInputs] = useState({ stateError, activeTab, target });
+  if (sectionInputs.stateError !== stateError || sectionInputs.activeTab !== activeTab || sectionInputs.target !== target) {
+    setSectionInputs({ stateError, activeTab, target });
+    if (target === "program" && stateError) setSection(activeTab);
+  }
   useLayoutEffect(() => {
     const nav = sectionNav.current;
     const selected = nav?.querySelector<HTMLElement>('[aria-current="true"]');

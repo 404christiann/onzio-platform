@@ -1,6 +1,6 @@
 "use client";
 
-import { ClipboardEvent, FormEvent, useEffect, useRef, useState } from "react";
+import { ClipboardEvent, FormEvent, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { createClient } from "@/lib/supabase-browser";
 import Image from "@/components/ResilientImage";
@@ -47,7 +47,10 @@ export default function LoginPage() {
   const boxCount = Math.max(DEFAULT_BOX_COUNT, code.length);
   const activeBoxIndex = Math.min(code.length, boxCount - 1);
 
-  useEffect(() => {
+  // Copy the query-string reason into the error message whenever the search params change (during render).
+  const [seenSearchParams, setSeenSearchParams] = useState<typeof searchParams | null>(null);
+  if (searchParams !== seenSearchParams) {
+    setSeenSearchParams(searchParams);
     const reason = searchParams.get("error");
     if (reason === "session_expired") {
       setError("Your Onzio session expired. Request a new code to continue.");
@@ -56,7 +59,7 @@ export default function LoginPage() {
     } else if (reason === "invalid_auth_link") {
       setError("That sign-in link is invalid or expired. Request a new code.");
     }
-  }, [searchParams]);
+  }
 
   async function sendCode(isResend = false) {
     if (isResend) setResending(true);

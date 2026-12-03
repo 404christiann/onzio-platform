@@ -33,6 +33,17 @@ export default function KitImageGrid({
   );
   const displayMode = kitPhotoDisplayMode(visiblePhotos.length);
   const photoSignature = photos.map((photo) => photo.url).join("|");
+  const [prevPhotoSignature, setPrevPhotoSignature] = useState(photoSignature);
+
+  // A new photo list restarts the slideshow and forgets failed images (during render).
+  if (photoSignature !== prevPhotoSignature) {
+    setPrevPhotoSignature(photoSignature);
+    setActiveSlide(0);
+    setFailedUrls(new Set());
+  }
+
+  // Clamp the slide index when the visible list shrinks (during render).
+  if (activeSlide >= visiblePhotos.length && activeSlide !== 0) setActiveSlide(0);
 
   useEffect(() => {
     const mediaQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -43,11 +54,6 @@ export default function KitImageGrid({
   }, []);
 
   useEffect(() => {
-    setActiveSlide(0);
-    setFailedUrls(new Set());
-  }, [photoSignature]);
-
-  useEffect(() => {
     if (displayMode === "static" || prefersReducedMotion) return;
 
     const interval = window.setInterval(() => {
@@ -56,11 +62,6 @@ export default function KitImageGrid({
 
     return () => window.clearInterval(interval);
   }, [displayMode, photoSignature, prefersReducedMotion, visiblePhotos.length]);
-
-  useEffect(() => {
-    if (activeSlide < visiblePhotos.length) return;
-    setActiveSlide(0);
-  }, [activeSlide, visiblePhotos.length]);
 
   if (visiblePhotos.length === 0) {
     return (

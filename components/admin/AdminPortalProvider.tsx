@@ -37,11 +37,14 @@ export function AdminPortalProvider({
   isOwner: boolean;
 }) {
   const [current, setCurrent] = useState(settings);
+  const [prevSettings, setPrevSettings] = useState(settings);
   const sent = useRef(false);
 
-  useEffect(() => {
+  // Take fresh settings from the server during render whenever the prop changes.
+  if (settings !== prevSettings) {
+    setPrevSettings(settings);
     setCurrent(settings);
-  }, [settings]);
+  }
 
   // Decision 1: nobody types a time zone. The first owner visit sends the
   // browser's, and the server keeps it only while none is confirmed yet.

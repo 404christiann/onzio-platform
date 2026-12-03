@@ -68,8 +68,17 @@ export default function HeroVideoControl({ controller, disabled }: { controller:
   const busy = phase === "loading" || phase === "uploading" || phase === "preparing" || phase === "reverting";
   const locked = disabled || busy;
   const enabled = !locked && !!status;
-  useEffect(() => { if (locked) setConfirmRevert(false); }, [locked]);
-  useEffect(() => { if (!enabled) setDragging(false); }, [enabled]);
+  // Locking closes the revert confirmation; disabling the drop zone clears drag-over. Both during render, on change.
+  const [prevLocked, setPrevLocked] = useState(locked);
+  if (locked !== prevLocked) {
+    setPrevLocked(locked);
+    if (locked) setConfirmRevert(false);
+  }
+  const [prevEnabled, setPrevEnabled] = useState(enabled);
+  if (enabled !== prevEnabled) {
+    setPrevEnabled(enabled);
+    if (!enabled) setDragging(false);
+  }
   const left = status ? Math.max(0, status.replacesPerDay - status.replacesUsedToday) : null;
   const hint = heroVideoHint(phase);
   const openPicker = () => { if (enabled) input.current?.click(); };

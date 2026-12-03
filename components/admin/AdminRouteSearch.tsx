@@ -35,9 +35,12 @@ export function AdminRouteSearch({ routes }: { routes: readonly AdminSearchRoute
     setActiveIndex(0);
   }, []);
 
-  useEffect(() => {
+  // Navigation closes and clears the search (during render).
+  const [prevPathname, setPrevPathname] = useState(pathname);
+  if (pathname !== prevPathname) {
+    setPrevPathname(pathname);
     close();
-  }, [pathname, close]);
+  }
 
   useEffect(() => {
     function handleShortcut(event: KeyboardEvent) {
@@ -60,9 +63,12 @@ export function AdminRouteSearch({ routes }: { routes: readonly AdminSearchRoute
     );
   }, [query, routes]);
 
-  useEffect(() => {
+  // A new query highlights the first row again (during render).
+  const [prevQuery, setPrevQuery] = useState(query);
+  if (query !== prevQuery) {
+    setPrevQuery(query);
     setActiveIndex(0);
-  }, [query]);
+  }
 
   function handleKeyDown(event: React.KeyboardEvent<HTMLInputElement>) {
     if (event.key === "Escape") {

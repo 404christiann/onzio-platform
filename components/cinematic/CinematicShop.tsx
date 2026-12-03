@@ -37,7 +37,9 @@ function LeadPhotos({ kit, photos, settings, editing }: { kit: ShopKitContent; p
   const [active, setActive] = useState(0);
   const { playing } = useCinematicMotion();
   const signature = photos.map(photo => photo.url).join("|");
-  useEffect(() => { setActive(0); }, [signature]);
+  const [prevSignature, setPrevSignature] = useState(signature);
+  // A new photo list restarts the loop at the first photo (during render).
+  if (signature !== prevSignature) { setPrevSignature(signature); setActive(0); }
   useEffect(() => {
     if (editing || !playing || photos.length < 2) return;
     const timer = window.setInterval(() => setActive(index => (index + 1) % photos.length), 4500);

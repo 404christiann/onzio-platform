@@ -1,7 +1,7 @@
 "use client";
 
 import Image from "@/components/ResilientImage";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { imageDeliveryProps } from "@/lib/image-delivery";
 
 interface OpponentCrestProps {
@@ -22,10 +22,13 @@ function fallbackLabel(name: string): string {
 /** Circular opponent crest. Falls back to an initial monogram if no logo is set or the image fails to load. */
 export default function OpponentCrest({ name, logoUrl, size = 96, variant = "light", className = "" }: OpponentCrestProps) {
   const [failed, setFailed] = useState(false);
+  const [prevLogoUrl, setPrevLogoUrl] = useState(logoUrl);
 
-  useEffect(() => {
+  // A new logo gets a fresh chance to load (during render).
+  if (logoUrl !== prevLogoUrl) {
+    setPrevLogoUrl(logoUrl);
     setFailed(false);
-  }, [logoUrl]);
+  }
 
   const showImage = !!logoUrl && !failed;
   const isDark = variant === "dark";

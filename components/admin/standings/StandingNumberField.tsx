@@ -1,13 +1,18 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import styles from "./standings.module.css";
 
 export function StandingNumberField({ label, value, onChange, allowNegative = false, readOnly = false }: {
   label: string; value: number; onChange: (value: number) => void; allowNegative?: boolean; readOnly?: boolean;
 }) {
   const [unfinished, setUnfinished] = useState<"" | "-" | null>(null);
-  useEffect(() => setUnfinished(null), [value]);
+  const [prevValue, setPrevValue] = useState(value);
+  // A new value from the parent drops in-progress text (during render; Object.is matches effect-dependency semantics).
+  if (!Object.is(value, prevValue)) {
+    setPrevValue(value);
+    setUnfinished(null);
+  }
   return (
     <label className={styles.field}>
       <span>{label}</span>

@@ -121,13 +121,26 @@ function ClassicSchedulePage() {
 
   useEffect(() => { load(); }, []);
 
-  useEffect(() => {
-    if (addOpen || editingId) return;
-    setAddForm({
-      ...emptyForm(selectedSeasonId),
-      ...carrySponsor(matches, selectedSeasonId),
-    });
-  }, [carrySponsor, matches, selectedSeasonId, addOpen, editingId]);
+  // While no editor is open, keep the add-game form reset to the selected season. Runs during render whenever an input
+  // changes; starts as null so the first render resets it too, as the mount effect did.
+  const addFormInputs = { carrySponsor, matches, selectedSeasonId, addOpen, editingId };
+  const [prevAddFormInputs, setPrevAddFormInputs] = useState<typeof addFormInputs | null>(null);
+  if (
+    !prevAddFormInputs
+    || prevAddFormInputs.carrySponsor !== carrySponsor
+    || prevAddFormInputs.matches !== matches
+    || prevAddFormInputs.selectedSeasonId !== selectedSeasonId
+    || prevAddFormInputs.addOpen !== addOpen
+    || prevAddFormInputs.editingId !== editingId
+  ) {
+    setPrevAddFormInputs(addFormInputs);
+    if (!addOpen && !editingId) {
+      setAddForm({
+        ...emptyForm(selectedSeasonId),
+        ...carrySponsor(matches, selectedSeasonId),
+      });
+    }
+  }
 
   function flash(id?: string) {
     setSaved(true);
