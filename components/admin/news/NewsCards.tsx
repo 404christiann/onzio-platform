@@ -18,6 +18,7 @@ import type { NewsPublicArticle } from "@/lib/cinematic-news-query";
 import { draftFingerprint, previewArticle, type NewsCardItem } from "./news-page";
 import styles from "./NewsCards.module.css";
 import { useFitPreviewScale } from "@/components/admin/ui/editor-kit/fitPreviewScale";
+import { useNearViewport } from "@/hooks/useNearViewport";
 
 const PREVIEW_WIDTH = 860;
 const PREVIEW_SCALE = 0.4;
@@ -25,28 +26,11 @@ const PREVIEW_SCALE = 0.4;
 export const newsShortDate = (publishedAt: string, timeZone: string) =>
   new Date(publishedAt).toLocaleDateString("en-US", { timeZone, month: "short", day: "numeric", year: "numeric" });
 
-/** Mounts children once the box has been near the viewport; always, where IntersectionObserver is missing. */
-function useNearViewport(enabled: boolean) {
-  const ref = useRef<HTMLDivElement>(null);
-  const [near, setNear] = useState(!enabled);
-  useEffect(() => {
-    if (near || !enabled) return;
-    const node = ref.current;
-    if (!node || typeof IntersectionObserver === "undefined") { setNear(true); return; }
-    const observer = new IntersectionObserver(entries => {
-      if (entries.some(entry => entry.isIntersecting)) { setNear(true); observer.disconnect(); }
-    }, { rootMargin: "240px" });
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, [enabled, near]);
-  return { ref, near };
-}
-
 type ThumbProps = { card: NewsCardItem; shared: CinematicHomepageContent | null; lazy: boolean; stamps?: readonly EditTargetStamp[] };
 
 /** The real public News card (CinematicNewsList with one article), fed the draft. Re-renders only when its own draft changes. */
 const Thumb = memo(function Thumb({ card, shared, lazy, stamps }: ThumbProps) {
-  const { ref, near } = useNearViewport(lazy);
+  const { ref, near } = useNearViewport({ enabled: lazy });
   const scale = useFitPreviewScale(ref, PREVIEW_WIDTH, PREVIEW_SCALE);
   const scope = `nv${useId().replace(/[^a-zA-Z0-9]/g, "")}-`;
   useEffect(() => {
