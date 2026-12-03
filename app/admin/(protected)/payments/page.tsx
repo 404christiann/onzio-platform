@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { PaymentStatusCard, PaymentStatusSkeleton } from "@/components/admin/payments/PaymentStatusCard";
 import { AdminPage, AdminPageHeader } from "@/components/admin/AdminPage";
-import { getClubContext } from "@/lib/club-context";
+import { getClubContext, readClubAccess } from "@/lib/club-context";
 import { getConfiguredStripePriceLabel } from "@/lib/stripe-price";
 import { createClient } from "@/lib/supabase-server";
 import {
@@ -62,7 +62,13 @@ async function PaymentsPageContent() {
         grace_ends_at: subscription.grace_ends_at,
       }
     : null;
-  const uiState = resolvePaymentsUiState(mirrorRow);
+  // Whether the database decider says the public site is open now (it counts
+  // operator grace extensions, which the subscription row does not show).
+  // Copy only; on any failure siteOpen is undefined and the card uses the
+  // subscription facts alone.
+  const access = await readClubAccess(supabase.schema("onzio"), club.id);
+  const siteOpen = access === undefined ? undefined : access.publicSite === "open";
+  const uiState = resolvePaymentsUiState(mirrorRow, new Date(), { siteOpen });
   const priceLabel = await getConfiguredStripePriceLabel(club.stripePriceId);
 
   return (

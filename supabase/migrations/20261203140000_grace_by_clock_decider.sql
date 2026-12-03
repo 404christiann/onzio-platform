@@ -1,14 +1,40 @@
 -- G1.5: the database closes a customer club's public site when its grace ends.
 -- Design: plans/grace-by-clock-2026-12-03.md (sections 3, 4, 5, 6, 10).
 -- Stacked on 20261201020000_club_access_decider.sql (#283). Forward-only and
--- additive: one new private table, new private functions, three function
+-- additive: two new private tables, new private functions, three function
 -- bodies replaced, one trigger. No column is added to or changed on any
--- existing table, and no existing row is rewritten.
+-- existing table, and no existing row is rewritten. The only data written is
+-- the one-club operator hold backfill at the end (section 8), which does
+-- nothing on a database without that club.
+--
+-- The decider (club_access_at) is the only authority. A stored
+-- clubs.public_access = 'suspended' no longer closes a customer club whose
+-- subscription is lapsed while the clock (paid_through, Stripe grace or a valid
+-- operator extension) still says open, so neither the Stripe webhook nor the
+-- lifecycle cron can undo an extension. An operator who wants a club down on
+-- purpose uses the explicit hold (onzio_private.set_club_operator_hold), which
+-- beats the clock and every extension.
 --
 -- Objects:
 -- * onzio_private.club_grace_extensions            new table: append-only operator grace
 --                                                   extensions. RLS on, no policies;
 --                                                   select and insert for service_role only.
+-- * onzio_private.club_operator_holds              new table: at most one explicit operator
+--                                                   hold per club (kind 'operator_suspend').
+--                                                   RLS on, no policies; select for
+--                                                   service_role only; written only by
+--                                                   set_club_operator_hold. A row is the hold;
+--                                                   clearing deletes it and onzio.audit_events
+--                                                   keeps the history. Private on purpose:
+--                                                   anon and authenticated have table-level
+--                                                   select on onzio.clubs (clubs_public_read),
+--                                                   so a column there would expose the reason
+--                                                   and actor through PostgREST.
+-- * onzio_private.set_club_operator_hold(uuid, text, text, text)
+--                                                   new: sets ('operator_suspend') or clears
+--                                                   (null) the hold, audited
+--                                                   (club_operator_hold_set / _cleared).
+--                                                   service_role only, no onzio wrapper.
 -- * onzio_private.club_grace_extensions_append_only new trigger function, and the triggers
 --                                                   club_grace_extensions_append_only (before
 --                                                   update or delete, per row) and
@@ -34,6 +60,7 @@
 -- * onzio_private.extend_club_grace(uuid, timestamptz, text, text)
 --                                                   new: the one audited way to extend grace.
 --                                                   service_role only, no onzio wrapper.
+--                                                   Refuses a held club (CLUB_OPERATOR_HELD).
 -- * onzio_private.audit_subscription_fact_change()  new trigger function, and the trigger
 --                                                   club_subscriptions_fact_audit (after update
 --                                                   of grace_ends_at, paid_through, status):
@@ -43,8 +70,15 @@
 -- Unchanged on purpose: onzio_private.club_public_access, onzio_private.club_access,
 -- their onzio wrappers, is_publicly_accessible and can_mutate_content keep #283's
 -- text; they read club_access_decision, so they get the clock through it.
--- apply_stripe_projection is not changed: it cannot touch an extension because
--- extensions live in their own table.
+-- apply_stripe_projection is not changed: it cannot touch an extension or a hold
+-- because both live in their own tables. run_billing_lifecycle is not changed
+-- either: its latch write ('suspended' past grace_ends_at) is now only a
+-- cosmetic cache for a lapsed club, because the clock decides.
+--
+-- Data: section 8 sets the operator hold on Diverse City
+-- (d7a41762-5158-496e-b415-c83c01ab5c70) to record the Dec 2 manual takedown
+-- (audit_events id 1626) as an explicit hold. Idempotent; a no-op where that
+-- club row does not exist (local and CI databases).
 --
 -- Deferred (not in this migration): run_billing_lifecycle convergence (writing the
 -- latch to 'suspended' for clubs the clock closed) and its per-run audit row,
@@ -55,7 +89,8 @@
 --
 -- Rollback: forward-only. The prepared revert is
 -- supabase/reverts/20261203140000_grace_by_clock_decider.revert.sql (not a migration).
--- A revert reopens a club the clock closed only if its latch is still 'grace'.
+-- A revert reopens a club the clock closed only if its latch is still 'grace'
+-- or 'live', and it drops the hold table (hold data is lost; the audit rows stay).
 
 -- 1. Grace extensions -------------------------------------------------------
 
@@ -112,24 +147,59 @@ create trigger club_grace_extensions_no_truncate
   before truncate on onzio_private.club_grace_extensions
   for each statement execute function onzio_private.club_grace_extensions_append_only();
 
+-- 1b. Operator holds ----------------------------------------------------------
+
+-- An explicit "keep this club down" decided by an operator. Billing facts, the
+-- Stripe webhook, the lifecycle cron and grace extensions never write or clear
+-- it; only onzio_private.set_club_operator_hold does.
+create table onzio_private.club_operator_holds (
+  club_id uuid primary key references onzio.clubs(id) on delete cascade,
+  kind text not null check (kind in ('operator_suspend')),
+  reason text not null check (btrim(reason) <> ''),
+  held_at timestamptz not null default now(),
+  held_by text not null check (btrim(held_by) <> '')
+);
+
+alter table onzio_private.club_operator_holds enable row level security;
+
+revoke all on table onzio_private.club_operator_holds from public, anon, authenticated, service_role;
+grant select on table onzio_private.club_operator_holds to service_role;
+
+comment on table onzio_private.club_operator_holds is
+  'Explicit operator holds (one per club). A row closes an active customer club whatever the billing facts say. Written only by onzio_private.set_club_operator_hold; history is in onzio.audit_events (club_operator_hold_set / club_operator_hold_cleared).';
+
 -- 2. The decider ------------------------------------------------------------
 
--- Rules, in order (design 3.3 / table 3.5):
---   archived                      closed / none / archived
---   onboarding                    prelaunch / edit / onboarding
---   active demo or test           #283 unchanged; the clock never applies
---   active customer, preview      prelaunch / view / preview (a hold)
---   active customer, suspended    closed / billing_only / suspended (a latch)
---   active customer, live/grace:
---     status not lapsed           open / edit / stored value        basis stored
---     lapsed, no deadline at all  closed / billing_only / suspended basis unresolved
---     lapsed, p_at <= closes_at   open / edit / stored value        basis stored
---     lapsed, p_at >  closes_at   closed / billing_only / suspended basis clock
---   any other lifecycle           closed / none / unknown
+-- Rules, in order (design 3.3 / table 3.5, round 1):
+--   archived                      closed / none / archived                 basis stored
+--   onboarding                    prelaunch / edit / onboarding            basis stored
+--   any other lifecycle           closed / none / unknown                  basis stored
+--   active demo or test           #283 unchanged; no hold, no clock        basis stored
+--   active customer:
+--     operator hold               closed / billing_only / operator_hold    basis hold
+--                                 (beats preview, the clock and a valid extension)
+--     stored preview              prelaunch / view / preview               basis stored
+--     stored live/grace/suspended, status lapsed (the clock decides; the
+--     stored value only picks the open reason):
+--       no deadline at all        closed / billing_only / suspended        basis unresolved
+--       p_at >  closes_at         closed / billing_only / suspended        basis clock
+--       p_at <= closes_at, stored live or grace
+--                                 open / edit / stored value               basis stored
+--       p_at <= closes_at, stored suspended
+--                                 open / edit / grace                      basis clock_open
+--     stored live/grace, status not lapsed
+--                                 open / edit / stored value               basis stored
+--     stored suspended, status not lapsed (active, null, no row,
+--     incomplete, paused, trialing): no billing facts for the clock to
+--     override, so #283's latch still closes
+--                                 closed / billing_only / suspended        basis stored
 -- lapsed = status in (past_due, canceled, unpaid, incomplete_expired).
 -- closes_at = greatest(paid_through, grace_ends_at, latest valid extension), nulls
--- ignored. The clock can only turn open into closed; every non-lapsed output
--- equals #283's club_access_decision.
+-- ignored. basis is one of: stored, hold, clock, clock_open, unresolved.
+-- clock_open means a stored 'suspended' (written by the webhook, the cron or a
+-- person) was overridden because the clock still says open (in grace or a
+-- valid extension). Every non-lapsed, unheld output equals #283's
+-- club_access_decision.
 create or replace function onzio_private.club_access_at(p_club_id uuid, p_at timestamptz)
 returns table (public_site text, admin text, reason text, basis text)
 language sql
@@ -142,15 +212,16 @@ as $$
       club.lifecycle,
       club.kind,
       club.public_access,
+      coalesce(club.lifecycle = 'active' and club.kind = 'customer', false) as billable,
+      hold.club_id is not null as held,
       coalesce(
-        club.lifecycle = 'active'
-          and club.kind = 'customer'
-          and club.public_access in ('live', 'grace')
-          and subscription.status in ('past_due', 'canceled', 'unpaid', 'incomplete_expired'),
+        subscription.status in ('past_due', 'canceled', 'unpaid', 'incomplete_expired'),
         false
       ) as lapsed,
       greatest(subscription.paid_through, subscription.grace_ends_at, extension.granted_until) as closes_at
     from onzio.clubs club
+    left join onzio_private.club_operator_holds hold
+      on hold.club_id = club.id
     left join onzio.club_subscriptions subscription
       on subscription.club_id = club.id
     left join lateral (
@@ -166,16 +237,21 @@ as $$
     select
       facts.*,
       case
-        when not facts.lapsed then null
+        when not facts.billable then 'stored'
+        when facts.held then 'hold'
+        when facts.public_access not in ('live', 'grace', 'suspended') then 'stored'
+        when not facts.lapsed then 'stored'
         when facts.closes_at is null then 'unresolved'
         when p_at is null or p_at > facts.closes_at then 'clock'
-        else null
-      end as clock_closed
+        when facts.public_access = 'suspended' then 'clock_open'
+        else 'stored'
+      end as rule_basis
     from facts
   )
   select
     case
-      when club.clock_closed is not null then 'closed'
+      when club.rule_basis in ('hold', 'clock', 'unresolved') then 'closed'
+      when club.rule_basis = 'clock_open' then 'open'
       when club.lifecycle = 'archived' then 'closed'
       when club.lifecycle = 'onboarding' then 'prelaunch'
       when club.lifecycle = 'active' and club.public_access in ('live', 'grace') then 'open'
@@ -183,7 +259,8 @@ as $$
       else 'closed'
     end,
     case
-      when club.clock_closed is not null then 'billing_only'
+      when club.rule_basis in ('hold', 'clock', 'unresolved') then 'billing_only'
+      when club.rule_basis = 'clock_open' then 'edit'
       when club.lifecycle = 'archived' then 'none'
       when club.lifecycle = 'onboarding' then 'edit'
       when club.lifecycle = 'active' and club.public_access in ('live', 'grace') then 'edit'
@@ -194,7 +271,9 @@ as $$
       else 'none'
     end,
     case
-      when club.clock_closed is not null then 'suspended'
+      when club.rule_basis = 'hold' then 'operator_hold'
+      when club.rule_basis in ('clock', 'unresolved') then 'suspended'
+      when club.rule_basis = 'clock_open' then 'grace'
       when club.lifecycle = 'archived' then 'archived'
       when club.lifecycle = 'onboarding' then 'onboarding'
       when club.lifecycle = 'active' and club.public_access = 'live' then 'live'
@@ -205,7 +284,7 @@ as $$
       when club.lifecycle = 'active' and club.public_access = 'suspended' then 'suspended'
       else 'unknown'
     end,
-    coalesce(club.clock_closed, 'stored')
+    club.rule_basis
   from decided club;
 $$;
 
@@ -214,7 +293,7 @@ revoke all on function onzio_private.club_access_at(uuid, timestamptz) from anon
 grant execute on function onzio_private.club_access_at(uuid, timestamptz) to service_role;
 
 comment on function onzio_private.club_access_at(uuid, timestamptz) is
-  'The club access rules at instant p_at. basis: stored, clock or unresolved. service_role and onzio_private definers only.';
+  'The club access rules at instant p_at. basis: stored, hold, clock, clock_open or unresolved. service_role and onzio_private definers only.';
 
 create or replace function onzio_private.club_access_decision(p_club_id uuid)
 returns table (public_site text, admin text, reason text)
@@ -236,7 +315,8 @@ grant execute on function onzio_private.club_access_decision(uuid) to service_ro
 -- 3. Legacy runtime seam ----------------------------------------------------
 
 -- Behind onzio.get_club_runtime_access (unchanged). Closed is 'suspended' (archived,
--- latched or past grace), prelaunch is 'preview', open is 'live' or 'grace'.
+-- operator hold, latched or past grace), prelaunch is 'preview', open is 'live'
+-- or 'grace' (a latched club the clock reopened reads 'grace').
 -- p_now is now honored. No club row returns null, as before.
 create or replace function onzio_private.subscription_public_access(
   p_club_id uuid,
@@ -795,6 +875,11 @@ begin
     raise exception 'CLUB_NOT_BILLABLE'
       using errcode = '55000', detail = 'grace extensions apply only to active customer clubs';
   end if;
+  -- An operator hold beats every extension; clear it first (set_club_operator_hold).
+  if exists (select 1 from onzio_private.club_operator_holds hold where hold.club_id = p_club_id) then
+    raise exception 'CLUB_OPERATOR_HELD'
+      using errcode = '55000', detail = 'the club has an operator hold; clear it before extending grace';
+  end if;
 
   select * into v_subscription
   from onzio.club_subscriptions
@@ -828,8 +913,9 @@ begin
   )
   returning id into v_extension_id;
 
-  -- A latched club cannot be reopened by the clock; the extension clears the
-  -- latch back to grace so the decider can open it.
+  -- The decider already opens a lapsed club latched 'suspended' while the
+  -- extension is valid (basis clock_open). Resetting the latch to 'grace' only
+  -- keeps the stored value (a cache for humans and legacy readers) in step.
   if v_club.public_access = 'suspended' then
     update onzio.clubs
     set public_access = 'grace', updated_at = now()
@@ -869,6 +955,133 @@ $$;
 revoke all on function onzio_private.extend_club_grace(uuid, timestamptz, text, text)
   from public, anon, authenticated;
 grant execute on function onzio_private.extend_club_grace(uuid, timestamptz, text, text)
+  to service_role;
+
+-- 5b. Operator hold --------------------------------------------------------
+
+-- Operator-only (service_role), called with SQL like extend_club_grace (see the
+-- onzio-ops runbook). p_hold 'operator_suspend' sets the hold on an active or
+-- onboarding customer club (it takes effect while the club is active); null
+-- clears it on any club. Setting an existing hold of the same kind, or clearing
+-- when there is none, changes nothing and writes no audit row. Every change
+-- writes one onzio.audit_events row with the old and new hold, the reason and
+-- the actor. The Stripe projection, the lifecycle cron and extend_club_grace
+-- never touch the hold.
+create or replace function onzio_private.set_club_operator_hold(
+  p_club_id uuid,
+  p_hold text,
+  p_reason text,
+  p_actor text
+)
+returns jsonb
+language plpgsql
+volatile
+security definer
+set search_path = ''
+as $$
+declare
+  v_club record;
+  v_old onzio_private.club_operator_holds%rowtype;
+  v_had boolean;
+  v_old_hold jsonb;
+  v_new_hold jsonb;
+  v_operation text;
+  v_audit_id bigint;
+begin
+  if coalesce(auth.role(), '') <> 'service_role' then
+    raise exception 'service role required' using errcode = '42501';
+  end if;
+  if p_club_id is null then
+    raise exception 'CLUB_NOT_FOUND' using errcode = 'P0002';
+  end if;
+  if p_hold is not null and p_hold <> 'operator_suspend' then
+    raise exception 'OPERATOR_HOLD_INVALID'
+      using errcode = '22023', detail = 'p_hold must be operator_suspend, or null to clear';
+  end if;
+  if p_reason is null or btrim(p_reason) = '' then
+    raise exception 'OPERATOR_HOLD_REASON_REQUIRED' using errcode = '22023';
+  end if;
+  if p_actor is null or btrim(p_actor) = '' then
+    raise exception 'OPERATOR_HOLD_ACTOR_REQUIRED' using errcode = '22023';
+  end if;
+
+  -- Same lock order as extend_club_grace and apply_stripe_projection: club first.
+  select club.id, club.kind, club.lifecycle
+  into v_club
+  from onzio.clubs club
+  where club.id = p_club_id
+  for update;
+  if not found then
+    raise exception 'CLUB_NOT_FOUND' using errcode = 'P0002';
+  end if;
+
+  select * into v_old
+  from onzio_private.club_operator_holds hold
+  where hold.club_id = p_club_id
+  for update;
+  v_had := found;
+  if v_had then
+    v_old_hold := jsonb_build_object(
+      'kind', v_old.kind,
+      'reason', v_old.reason,
+      'held_at', v_old.held_at,
+      'held_by', v_old.held_by
+    );
+  end if;
+
+  if p_hold is null then
+    if not v_had then
+      return jsonb_build_object('action', 'unchanged', 'club_id', p_club_id, 'hold', null);
+    end if;
+    delete from onzio_private.club_operator_holds hold where hold.club_id = p_club_id;
+    v_operation := 'club_operator_hold_cleared';
+  else
+    if v_club.kind <> 'customer' or v_club.lifecycle not in ('active', 'onboarding') then
+      raise exception 'CLUB_NOT_HOLDABLE'
+        using errcode = '55000', detail = 'operator holds apply only to active or onboarding customer clubs';
+    end if;
+    if v_had and v_old.kind = p_hold then
+      return jsonb_build_object('action', 'unchanged', 'club_id', p_club_id, 'hold', v_old_hold);
+    end if;
+    insert into onzio_private.club_operator_holds as hold (club_id, kind, reason, held_at, held_by)
+    values (p_club_id, p_hold, btrim(p_reason), now(), btrim(p_actor))
+    on conflict (club_id) do update
+      set kind = excluded.kind, reason = excluded.reason, held_at = excluded.held_at, held_by = excluded.held_by;
+    v_new_hold := jsonb_build_object(
+      'kind', p_hold,
+      'reason', btrim(p_reason),
+      'held_at', now(),
+      'held_by', btrim(p_actor)
+    );
+    v_operation := 'club_operator_hold_set';
+  end if;
+
+  insert into onzio.audit_events (
+    club_id, actor_type, operation, resource_type, resource_id, payload
+  ) values (
+    p_club_id, 'operator', v_operation, 'club_operator_hold', p_club_id::text,
+    jsonb_build_object(
+      'old', v_old_hold,
+      'new', v_new_hold,
+      'reason', btrim(p_reason),
+      'actor', btrim(p_actor)
+    )
+  )
+  returning id into v_audit_id;
+
+  return jsonb_build_object(
+    'action', case when p_hold is null then 'cleared' else 'set' end,
+    'club_id', p_club_id,
+    'old', v_old_hold,
+    'new', v_new_hold,
+    'audit_event_id', v_audit_id
+  );
+end;
+$$;
+
+revoke all on function onzio_private.set_club_operator_hold(uuid, text, text, text)
+  from public, anon, authenticated;
+grant execute on function onzio_private.set_club_operator_hold(uuid, text, text, text)
   to service_role;
 
 -- 6. Audit backstop for bare subscription edits -------------------------------
@@ -928,5 +1141,53 @@ revoke all on function onzio_private.audit_subscription_fact_change() from publi
 create trigger club_subscriptions_fact_audit
   after update of grace_ends_at, paid_through, status on onzio.club_subscriptions
   for each row execute function onzio_private.audit_subscription_fact_change();
+
+-- 8. Backfill: Diverse City's Dec 2 manual takedown becomes an explicit hold ---
+
+-- The takedown (audit_events id 1626) set the stored latch to 'suspended'. Under
+-- the clock rule a stored 'suspended' no longer outranks a valid extension, so
+-- the operator's intent is recorded as a hold. Touches only this club, only if
+-- its row exists, and only if it has no hold yet (idempotent; a no-op on local
+-- and CI databases). tests/database/grace-by-clock.test.ts runs the text between
+-- the two marker lines against a fixture club with this id.
+-- >>> diverse-city-hold-backfill
+do $backfill$
+declare
+  c_club constant uuid := 'd7a41762-5158-496e-b415-c83c01ab5c70';
+  c_reason constant text := 'manual takedown after extended grace (dec 2 11:59pm pt); see audit_events id 1626';
+  c_actor constant text := 'migration:20261203140000';
+  v_held_at timestamptz := now();
+begin
+  perform 1 from onzio.clubs club where club.id = c_club for update;
+  if not found then
+    return;
+  end if;
+  if exists (select 1 from onzio_private.club_operator_holds hold where hold.club_id = c_club) then
+    return;
+  end if;
+
+  insert into onzio_private.club_operator_holds (club_id, kind, reason, held_at, held_by)
+  values (c_club, 'operator_suspend', c_reason, v_held_at, c_actor);
+
+  insert into onzio.audit_events (
+    club_id, actor_type, operation, resource_type, resource_id, payload
+  ) values (
+    c_club, 'migration', 'club_operator_hold_set', 'club_operator_hold', c_club::text,
+    jsonb_build_object(
+      'old', null,
+      'new', jsonb_build_object(
+        'kind', 'operator_suspend',
+        'reason', c_reason,
+        'held_at', v_held_at,
+        'held_by', c_actor
+      ),
+      'reason', c_reason,
+      'actor', c_actor,
+      'note', 'backfill of audit_events 1626'
+    )
+  );
+end
+$backfill$;
+-- <<< diverse-city-hold-backfill
 
 notify pgrst, 'reload schema';

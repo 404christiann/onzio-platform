@@ -226,6 +226,8 @@ begin
   insert into onzio.sponsor_daily_rollups (club_id, local_date, sponsor_id, logo_views) values (c, current_date, gen_random_uuid(), 1);
   -- G1.5 grace extensions: append-only, but the club delete's cascade removes them.
   insert into onzio_private.club_grace_extensions (club_id, granted_until, reason, granted_by) values (c, now() + interval '1 day', 'fixture', 'fixture');
+  -- G1.5 round 1 operator hold: the club delete's cascade removes it.
+  insert into onzio_private.club_operator_holds (club_id, kind, reason, held_by) values (c, 'operator_suspend', 'fixture', 'fixture');
 end
 $fixture$;
 `;

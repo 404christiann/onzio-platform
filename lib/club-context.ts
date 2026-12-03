@@ -1,4 +1,5 @@
 import { cache } from "react";
+import { parseAdminAccess, type AdminAccess } from "@/lib/club-access";
 import { failContract } from "@/lib/contract-error";
 import { cachedPublicClubRead } from "@/lib/public-club-cache";
 import { normalizeHostname } from "@/lib/tenant";
@@ -25,6 +26,10 @@ export type ClubContext = {
   presentationTemplateKey: ActiveTemplateKey | null;
   // Operator-only public-store toggle (onzio.clubs.store_enabled).
   storeEnabled: boolean;
+  // The decider's admin capability (onzio.club_access) for a signed-in member.
+  // Absent on public resolution or when the read fails; the admin then falls
+  // back to the stored publicAccess (lib/club-access.ts canMutateContentFor).
+  adminAccess?: AdminAccess;
 };
 
 // A query failure is not a miss: UNKNOWN_TENANT becomes a 404 that route-level ISR would cache for
@@ -118,7 +123,7 @@ const resolveDatabaseContext = cache(
       store_enabled: boolean;
     };
 
-    const [{ data: primary }, membership, presentationTemplateKey] =
+    const [{ data: primary }, membership, presentationTemplateKey, adminAccess] =
       await Promise.all([
         onzio
           .from("club_domains")
@@ -140,6 +145,7 @@ const resolveDatabaseContext = cache(
               .then(({ data }) => data)
           : Promise.resolve(null),
         resolvePublishedPresentationTemplateKey(onzio, club.id),
+        userId ? resolveAdminAccess(onzio, club.id) : Promise.resolve(undefined),
       ]);
 
     let role: ClubContext["role"] = null;
@@ -162,9 +168,39 @@ const resolveDatabaseContext = cache(
       secondaryColor: club.secondary_color,
       presentationTemplateKey,
       storeEnabled: club.store_enabled,
+      ...(adminAccess ? { adminAccess } : {}),
     };
   },
 );
+
+type OnzioSchemaClient = ReturnType<
+  Awaited<ReturnType<typeof import("@/lib/supabase-server").createClient>>["schema"]
+>;
+
+/**
+ * The SQL decider's row for the signed-in caller (onzio.club_access, gated by
+ * can_read_club). Never throws: an error or a missing row returns undefined so
+ * callers fall back to what they did before. Copy and UI only, never a gate.
+ */
+export async function readClubAccess(
+  onzio: OnzioSchemaClient,
+  clubId: string,
+): Promise<{ publicSite: unknown; admin: unknown } | undefined> {
+  try {
+    const { data, error } = await onzio.rpc("club_access", { p_club_id: clubId });
+    if (error || !Array.isArray(data) || data.length === 0) return undefined;
+    const row = data[0] as { public_site?: unknown; admin?: unknown };
+    return { publicSite: row.public_site, admin: row.admin };
+  } catch {
+    return undefined;
+  }
+}
+
+// An unexpected value leaves adminAccess undefined, and the admin falls back
+// to the stored publicAccess exactly as before.
+async function resolveAdminAccess(onzio: OnzioSchemaClient, clubId: string): Promise<AdminAccess | undefined> {
+  return parseAdminAccess((await readClubAccess(onzio, clubId))?.admin);
+}
 
 async function resolvePublishedPresentationTemplateKey(
   onzio: ReturnType<Awaited<ReturnType<typeof import("@/lib/supabase-server").createClient>>["schema"]>,
@@ -227,7 +263,7 @@ async function loadClubContextBySlug(slug: string, userId: string | null): Promi
     if (error) failQuery();
     if (!club) failContract("UNKNOWN_TENANT");
 
-    const [{ data: primary, error: primaryError }, membership, presentationTemplateKey] =
+    const [{ data: primary, error: primaryError }, membership, presentationTemplateKey, adminAccess] =
       await Promise.all([
         onzio
           .from("club_domains")
@@ -249,6 +285,7 @@ async function loadClubContextBySlug(slug: string, userId: string | null): Promi
               .then(({ data }) => data)
           : Promise.resolve(null),
         resolvePublishedPresentationTemplateKey(onzio, club.id),
+        userId ? resolveAdminAccess(onzio, club.id) : Promise.resolve(undefined),
       ]);
     if (primaryError) failQuery();
     if (!primary) failContract("PRIMARY_DOMAIN_REQUIRED");
@@ -273,6 +310,7 @@ async function loadClubContextBySlug(slug: string, userId: string | null): Promi
       secondaryColor: club.secondary_color,
       presentationTemplateKey,
       storeEnabled: club.store_enabled,
+      ...(adminAccess ? { adminAccess } : {}),
     };
 }
 

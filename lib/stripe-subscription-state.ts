@@ -29,9 +29,29 @@ function time(value: string | null | undefined): number | null {
   return Number.isFinite(parsed) ? parsed : null;
 }
 
+/**
+ * siteOpen: whether the database decider (onzio.club_access public_site) says
+ * the club's public site is open right now. The decider also counts operator
+ * grace extensions, which this module cannot see, so when the subscription
+ * facts alone would read "terminal" but the site is open, the card shows
+ * "payment_failed" (an outstanding payment, no invented deadline) instead of
+ * "Ended". Omitted or false: unchanged.
+ */
 export function resolvePaymentsUiState(
   row: SubscriptionMirrorRow,
   now: Date = new Date(),
+  options: { siteOpen?: boolean } = {},
+): PaymentsUiState {
+  const state = resolveFromSubscriptionFacts(row, now);
+  if (state.state === "terminal" && options.siteOpen === true) {
+    return { state: "payment_failed" };
+  }
+  return state;
+}
+
+function resolveFromSubscriptionFacts(
+  row: SubscriptionMirrorRow,
+  now: Date,
 ): PaymentsUiState {
   if (!row || !row.status) return { state: "no_subscription" };
   if (row.status === "trialing") return { state: "terminal" };

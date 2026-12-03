@@ -662,7 +662,9 @@ Every package inherits these rules:
 - **Dependencies:** a documented stop condition from `DCFC-903`/`DCFC-1001`;
   fresh explicit rollback approval unless the pre-approved emergency matrix
   explicitly authorizes the exact trigger/action.
-- **Permitted actions:** set tenant preview/suspended state; restore prior
+- **Permitted actions:** take the tenant down with the audited operator hold
+  (`onzio_private.set_club_operator_hold(..., 'operator_suspend', ...)`, not a
+  hand-written `public_access = 'suspended'`) and clear it the same way; restore prior
   deployment/domain/DNS/presentation/content pointers; compensate ledger-named
   new objects; canonical billing response approved for the incident.
 - **Prohibited actions:** hard purge, deleting audit/Stripe ledgers, broad

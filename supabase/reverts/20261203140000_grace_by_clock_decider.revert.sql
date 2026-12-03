@@ -4,9 +4,25 @@
 -- separately approved forward migration (copy it into supabase/migrations under a new
 -- timestamp) or by hand, and only with an explicit "go".
 --
--- WARNING: a revert reopens a club the clock closed only if its latch
--- (clubs.public_access) is still 'grace' (or 'live'). A club whose latch is already
--- 'suspended' (by the lifecycle cron, an operator, or a Stripe projection) stays closed.
+-- WARNING: after the revert, #283's club_access_decision decides from the stored latch
+-- (clubs.public_access) alone, with no clock, no extensions and no operator hold:
+--   active + live/grace         open / edit
+--   active + preview            prelaunch (customer view, demo/test edit)
+--   active + suspended          closed (customer billing_only, demo/test edit), whatever
+--                               the subscription says
+--   archived / onboarding / other lifecycle as before.
+-- So, at the moment of the revert:
+-- * a club the clock closed reopens if its latch is still 'grace' or 'live';
+-- * a club closed only by an operator hold reopens if its latch is 'grace' or 'live'
+--   (the hold table is dropped; set the latch to 'suspended' first if it must stay down);
+-- * a lapsed club the clock held open over a stored 'suspended' (basis clock_open, e.g.
+--   a valid extension after the webhook or the cron latched it) CLOSES;
+-- * a club whose latch is 'suspended' stays closed. Diverse City
+--   (d7a41762-5158-496e-b415-c83c01ab5c70) stays closed because its stored latch is
+--   already 'suspended' (the Dec 2 takedown, audit_events 1626), even though its hold
+--   row is lost.
+-- Hold data is lost on revert (the table is dropped); its history stays in
+-- onzio.audit_events (club_operator_hold_set / club_operator_hold_cleared).
 --
 -- What it does:
 -- * onzio_private.club_access_decision(uuid)       restored to #283's exact body
@@ -19,12 +35,22 @@
 --                                                   (20261121230000_page_telemetry_rollups.sql)
 -- * trigger club_subscriptions_fact_audit and onzio_private.audit_subscription_fact_change()
 --                                                   dropped
+-- * onzio_private.extend_club_grace(uuid, timestamptz, text, text)
+--                                                   dropped: under #283 its latch reset
+--                                                   would reopen a club with nothing to
+--                                                   close it again
+-- * onzio_private.set_club_operator_hold(uuid, text, text, text)
+--                                                   dropped
+-- * onzio_private.club_access_at(uuid, timestamptz)
+--                                                   dropped: it reads the hold table, and
+--                                                   nothing calls it once the bodies above
+--                                                   are restored
+-- * onzio_private.club_operator_holds              dropped (hold data lost, see above)
 -- Left in place, inert: onzio_private.club_grace_extensions (its rows stay as the
--- record of what was granted), its append-only triggers, onzio_private.club_access_at
--- and onzio_private.extend_club_grace. Nothing reads the extensions after the revert.
--- Note that extend_club_grace still resets a 'suspended' latch to 'grace', which under
--- #283's decider reopens the club; do not call it after a revert.
--- No data is changed by the forward migration, so nothing is un-backfilled.
+-- record of what was granted) and its append-only triggers. Nothing reads or writes
+-- the extensions after the revert.
+-- The forward migration's only data write is the Diverse City hold row (and its
+-- audit row); dropping the table removes the row, the audit row stays as history.
 
 drop trigger if exists club_subscriptions_fact_audit on onzio.club_subscriptions;
 drop function if exists onzio_private.audit_subscription_fact_change();
@@ -562,5 +588,11 @@ $$;
 revoke all on function onzio_private.record_page_event(uuid, text, text) from public;
 grant execute on function onzio_private.record_page_event(uuid, text, text)
   to anon, authenticated;
+
+-- Last, once nothing above reads them.
+drop function if exists onzio_private.extend_club_grace(uuid, timestamptz, text, text);
+drop function if exists onzio_private.set_club_operator_hold(uuid, text, text, text);
+drop function if exists onzio_private.club_access_at(uuid, timestamptz);
+drop table if exists onzio_private.club_operator_holds;
 
 notify pgrst, 'reload schema';

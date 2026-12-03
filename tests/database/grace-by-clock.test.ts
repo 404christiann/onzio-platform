@@ -1,6 +1,8 @@
 import { createHash, randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { Client } from "pg";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { resolveSubscriptionAccess, STRIPE_GRACE_PERIOD_MS } from "../../lib/subscription-state";
 import { signPayload } from "../../lib/telemetry/ingest";
 import { USER_IDS } from "../fixtures/entities";
 import { assertSafeTestEnvironment } from "../helpers/environment";
@@ -8,7 +10,9 @@ import { localPostgresConfig } from "../helpers/local-postgres";
 
 // G1.5 (plans/grace-by-clock-2026-12-03.md): onzio_private.club_access_at, the
 // clock-aware club_access_decision, subscription_public_access, record_page_event,
-// extend_club_grace, the extension table and the subscription audit trigger.
+// extend_club_grace, the extension table, the subscription audit trigger, and
+// (round 1) the operator hold: onzio_private.club_operator_holds,
+// set_club_operator_hold and the Diverse City backfill.
 // Every test runs in a transaction that is rolled back. Inside it now() is the
 // transaction start, so boundary checks use club_access_at with an explicit p_at.
 
@@ -32,6 +36,7 @@ const STATUSES: Status[] = [
 ];
 const LAPSED = new Set<Status>(["past_due", "canceled", "unpaid", "incomplete_expired"]);
 const TIMINGS: Timing[] = ["past", "within", "unresolved", "paid_through_only"];
+const CELLS = STATUSES.flatMap(status => TIMINGS.map(timing => [status, timing] as const));
 const DAY = 86_400_000;
 // The reference instant for every explicit p_at in the matrix.
 const P = Date.parse("2026-12-03T12:00:00.000Z");
@@ -68,13 +73,27 @@ function facts(timing: Timing): { paidThrough: string | null; graceEndsAt: strin
   }
 }
 
-// Truth table 3.5 rows 1-14 at p_at = P.
+const CLOSED_BY_HOLD: Decision = { public_site: "closed", admin: "billing_only", reason: "operator_hold" };
+const OPEN_OVER_LATCH: At = { public_site: "open", admin: "edit", reason: "grace", basis: "clock_open" };
+
+// Truth table rows 1-14 at p_at = P, without an operator hold (round 1: for a
+// lapsed customer club the clock decides from closes_at whatever the stored
+// live/grace/suspended says; a stored 'suspended' with no lapsed status still
+// closes, as in #283).
 function expectedAt(lifecycle: Lifecycle, kind: Kind, access: PublicAccess, status: Status, timing: Timing): At {
   const base = expected283(lifecycle, kind, access);
-  const subject = lifecycle === "active" && kind === "customer" && (access === "live" || access === "grace") && LAPSED.has(status);
+  const subject = lifecycle === "active" && kind === "customer" && access !== "preview" && LAPSED.has(status);
   if (subject && timing === "unresolved") return { ...CLOSED_BY_BILLING, basis: "unresolved" }; // row 14
   if (subject && timing === "past") return { ...CLOSED_BY_BILLING, basis: "clock" }; // rows 11, 13
-  return { ...base, basis: "stored" }; // rows 1-10, 12
+  if (subject && access === "suspended") return OPEN_OVER_LATCH; // row 7b: latch overridden, still in grace
+  return { ...base, basis: "stored" }; // rows 1-7, 8-10, 12
+}
+
+// The same cell with an operator hold row. The hold only applies to an active
+// customer club; it beats preview, every subscription status and the clock.
+function expectedHeld(lifecycle: Lifecycle, kind: Kind, access: PublicAccess, status: Status, timing: Timing): At {
+  if (lifecycle === "active" && kind === "customer") return { ...CLOSED_BY_HOLD, basis: "hold" };
+  return expectedAt(lifecycle, kind, access, status, timing);
 }
 
 function legacy(decision: Decision): string {
@@ -133,6 +152,7 @@ async function asMember(user: string, timestamp?: number) {
 }
 
 async function createClub(input: {
+  id?: string;
   lifecycle?: Lifecycle;
   kind?: Kind;
   access?: PublicAccess;
@@ -140,7 +160,7 @@ async function createClub(input: {
   domain?: boolean;
 } = {}) {
   await asOwner();
-  const id = randomUUID();
+  const id = input.id ?? randomUUID();
   const lifecycle = input.lifecycle ?? "onboarding";
   const kind = input.kind ?? "customer";
   await db.query(
@@ -358,14 +378,23 @@ async function publishDocument(clubId: string) {
   return doc;
 }
 
-describe("club_access_at: truth table rows 1-14 for every status", () => {
+describe("club_access_at: truth table rows 1-14 for every status, with and without an operator hold", () => {
   it.each(matrix)("decides %s / %s / %s for every subscription status and deadline", async (lifecycle, kind, access) => {
     const id = await createClub({ lifecycle, kind, access });
-    for (const status of STATUSES) {
-      for (const timing of TIMINGS) {
+    for (const held of [false, true]) {
+      if (held) {
+        // Written directly as the table owner so the cells the hold function
+        // refuses (demo, test, archived) still prove the decider ignores them.
+        await asOwner();
+        await db.query(
+          "insert into onzio_private.club_operator_holds (club_id, kind, reason, held_by) values ($1, 'operator_suspend', 'matrix', 'matrix')",
+          [id],
+        );
+      }
+      for (const [status, timing] of CELLS) {
         const { paidThrough, graceEndsAt } = facts(timing);
         await setSubscription(id, status, paidThrough, graceEndsAt);
-        const label = `${lifecycle}/${kind}/${access}/${status}/${timing}`;
+        const label = `${held ? "held/" : ""}${lifecycle}/${kind}/${access}/${status}/${timing}`;
         const row = (await db.query(
           `select a.public_site, a.admin, a.reason, a.basis,
                   onzio_private.subscription_public_access($1, $2::timestamptz) as legacy,
@@ -379,7 +408,7 @@ describe("club_access_at: truth table rows 1-14 for every status", () => {
           [id, iso(P)],
         )).rows;
         expect(row, label).toHaveLength(1);
-        const want = expectedAt(lifecycle, kind, access, status, timing);
+        const want = (held ? expectedHeld : expectedAt)(lifecycle, kind, access, status, timing);
         const { legacy: legacyAtP, decision: decided, decided_now: decidedNow, legacy_now: legacyNow, runtime, ...at } = row[0];
         expect(at, label).toEqual(want);
         expect(legacyAtP, label).toBe(legacy(want));
@@ -388,13 +417,13 @@ describe("club_access_at: truth table rows 1-14 for every status", () => {
         expect(decided, label).toEqual(decidedNow);
         expect(legacyNow, label).toBe(legacy(decidedNow));
         expect(runtime, label).toBe(legacyNow);
-        if (!(lifecycle === "active" && kind === "customer" && LAPSED.has(status))) {
-          // Not lapsed (or not a billable customer): exactly #283, whatever the clock says.
+        if (!held && !(lifecycle === "active" && kind === "customer" && LAPSED.has(status))) {
+          // Not lapsed (or not a billable customer) and not held: exactly #283, whatever the clock says.
           expect(decided, label).toEqual(expected283(lifecycle, kind, access));
         }
       }
     }
-  }, 60_000);
+  }, 120_000);
 
   it("closes a lapsed club with no deadline at all even before any date (row 14)", async () => {
     const id = await createClub({ lifecycle: "active", kind: "customer", access: "grace" });
@@ -500,6 +529,26 @@ describe("club_access_at: the boundary second", () => {
     )).rows[0].r;
     await asOwner();
     expect(after).toEqual({ ...CLOSED_BY_BILLING, basis: "clock" });
+  });
+
+  it("ignores a stored 'suspended' on a lapsed club: open through closes_at, closed 1 microsecond later", async () => {
+    const id = await createClub({ lifecycle: "active", kind: "customer", access: "suspended" });
+    const deadline = "2026-12-03 07:59:59.000000+00";
+    await setSubscription(id, "canceled", "2026-11-11 23:16:28+00", deadline);
+    await asService();
+    const { rows } = await db.query(
+      `select
+         (select row_to_json(a) from onzio_private.club_access_at($1, $2::timestamptz) a) as at_deadline,
+         (select row_to_json(a) from onzio_private.club_access_at($1, $2::timestamptz + interval '1 microsecond') a) as after`,
+      [id, deadline],
+    );
+    await asOwner();
+    expect(rows[0]).toEqual({ at_deadline: OPEN_OVER_LATCH, after: { ...CLOSED_BY_BILLING, basis: "clock" } });
+    // Not lapsed: the stored latch still closes (#283 parity), whatever the dates say.
+    for (const status of ["active", "trialing", "incomplete", "paused", "null", "none"] as Status[]) {
+      await setSubscription(id, status, "2026-11-11 23:16:28+00", deadline);
+      expect(await accessAt(id, "2026-12-01 00:00:00+00"), status).toEqual([{ ...CLOSED_BY_BILLING, basis: "stored" }]);
+    }
   });
 });
 
@@ -616,7 +665,8 @@ describe("Stripe projection composed with the clock", () => {
     await lifecycleRun(new Date(), true);
     expect(await stored(id)).toBe("suspended");
     expect(await decision(id)).toEqual([CLOSED_BY_BILLING]);
-    expect(await basisNow(id)).toBe("stored");
+    // Lapsed: the clock decides, the latch is only a cache.
+    expect(await basisNow(id)).toBe("clock");
     await project(id, { ...who, status: "active", paidThrough: new Date(Date.now() + 30 * DAY), graceEndsAt: null, access: "live" });
     expect(await stored(id)).toBe("live");
     expect(await decision(id)).toEqual([{ public_site: "open", admin: "edit", reason: "live" }]);
@@ -722,14 +772,16 @@ describe("extend_club_grace", () => {
     expect((await db.query("select count(*)::int as n from onzio_private.club_grace_extensions where club_id = $1", [id])).rows[0].n).toBe(1);
   });
 
-  it("survives a later webhook that rewrites grace_ends_at shorter", async () => {
+  it("survives a later webhook that rewrites grace_ends_at shorter and latches suspended", async () => {
     const { id, who, paidThrough } = await clockClosedClub();
     await extend(id, new Date(Date.now() + 5 * DAY));
     const shorter = new Date(Date.now() - 10 * DAY);
-    await project(id, { ...who, status: "canceled", paidThrough, graceEndsAt: shorter, access: "grace" });
+    // Past grace the real route always sends 'suspended' (see the M1 repro below).
+    await project(id, { ...who, status: "canceled", paidThrough, graceEndsAt: shorter, access: "suspended" });
     expect((await subscription(id)).grace_ends_at).toEqual(shorter);
+    expect(await stored(id)).toBe("suspended");
     expect(await decision(id)).toEqual([{ public_site: "open", admin: "edit", reason: "grace" }]);
-    expect(await basisNow(id)).toBe("stored");
+    expect(await basisNow(id)).toBe("clock_open");
   });
 
   it("refuses non-lapsed, missing-subscription, demo, test, onboarding, archived and unknown clubs", async () => {
@@ -795,6 +847,361 @@ describe("extend_club_grace", () => {
       await call();
     }, /service role required/, "42501");
     expect(await decision(id)).toEqual([CLOSED_BY_BILLING]);
+  });
+});
+
+// p_public_access exactly as app/api/stripe/webhook/route.ts computes it:
+// resolveSubscriptionAccess over the projection's facts at delivery time, with
+// grace_ends_at = paid_through + 20 days as lib/stripe-event-routing.ts writes it.
+function routeGraceEndsAt(paidThrough: Date): Date {
+  return new Date(paidThrough.getTime() + STRIPE_GRACE_PERIOD_MS);
+}
+function routeAccess(status: string, paidThrough: Date): PublicAccess {
+  return resolveSubscriptionAccess(
+    { status, paidThrough: paidThrough.toISOString(), graceEndsAt: routeGraceEndsAt(paidThrough).toISOString() },
+    new Date(),
+  ).publicAccess as PublicAccess;
+}
+
+async function setHold(
+  clubId: string,
+  hold: string | null,
+  reason = "Owner asked us to take the site down",
+  actor = "ops@onzio.test",
+) {
+  await asService();
+  const result = await db.query("select onzio_private.set_club_operator_hold($1::uuid, $2::text, $3::text, $4::text) as data", [
+    clubId, hold, reason, actor,
+  ]);
+  await asOwner();
+  return result.rows[0].data;
+}
+
+async function holdRows(clubId: string) {
+  await asOwner();
+  return (await db.query(
+    "select kind, reason, held_at, held_by from onzio_private.club_operator_holds where club_id = $1",
+    [clubId],
+  )).rows;
+}
+
+async function accessAtPlusMicro(id: string, at: string | Date): Promise<At> {
+  await asService();
+  const row = (await db.query(
+    "select row_to_json(a) as r from onzio_private.club_access_at($1, $2::timestamptz + interval '1 microsecond') a",
+    [id, at],
+  )).rows[0].r;
+  await asOwner();
+  return row;
+}
+
+// Canceled 30 days ago, Stripe grace (paid_through + 20 days) ended 10 days ago,
+// every projection carrying the access value the real route computes; then an
+// operator extension 5 days out.
+async function extendedCanceledClub() {
+  const id = await createClub({ lifecycle: "active", kind: "customer", access: "live", member: true, domain: true });
+  const who = stripeIds();
+  const paidThrough = new Date(Date.now() - 30 * DAY);
+  const graceEndsAt = routeGraceEndsAt(paidThrough);
+  const access = routeAccess("canceled", paidThrough);
+  expect(access).toBe("suspended");
+  await project(id, { ...who, status: "canceled", paidThrough, graceEndsAt, access });
+  expect(await decision(id)).toEqual([CLOSED_BY_BILLING]);
+  const until = new Date(Date.now() + 5 * DAY);
+  await extend(id, until);
+  expect(await stored(id)).toBe("grace");
+  expect(await decision(id)).toEqual([{ public_site: "open", admin: "edit", reason: "grace" }]);
+  return { id, who, paidThrough, graceEndsAt, until };
+}
+
+async function expectOpenOverLatch(id: string) {
+  expect(await stored(id)).toBe("suspended");
+  expect(await decision(id)).toEqual([{ public_site: "open", admin: "edit", reason: "grace" }]);
+  expect(await basisNow(id)).toBe("clock_open");
+  await asAnon();
+  expect((await db.query("select * from onzio.club_public_access($1)", [id])).rows).toEqual([
+    { public_site: "open", indexable: false, billing_locked: false },
+  ]);
+  expect((await db.query("select onzio.get_club_runtime_access($1) as v", [id])).rows[0].v).toBe("grace");
+  expect((await db.query("select id from onzio.clubs where id = $1", [id])).rowCount).toBe(1);
+  await asMember(USER_IDS.ownerAal2);
+  expect((await db.query("select onzio_private.can_mutate_content($1) as v", [id])).rows[0].v).toBe(true);
+  await asOwner();
+}
+
+describe("M1: a grace extension survives the real webhook and the cron", () => {
+  it("stays open after a not-stale webhook that sends what the route computes past grace ('suspended')", async () => {
+    const { id, who, paidThrough, graceEndsAt } = await extendedCanceledClub();
+    // Stripe dunning keeps sending events for the same subscription after day 20.
+    const access = routeAccess("canceled", paidThrough);
+    expect(access).toBe("suspended");
+    const applied = await projectRaw(id, { ...who, status: "canceled", paidThrough, graceEndsAt, access });
+    expect(applied.action).toBe("applied");
+    await expectOpenOverLatch(id);
+    // And unpaid, the other dunning end state.
+    await project(id, { ...who, status: "unpaid", paidThrough, graceEndsAt, access: routeAccess("unpaid", paidThrough) });
+    await expectOpenOverLatch(id);
+  });
+
+  it("stays open after run_billing_lifecycle(now(), true, false) latches it, and closes 1 microsecond after granted_until", async () => {
+    const { id, until } = await extendedCanceledClub();
+    await asService();
+    await db.query("select onzio.run_billing_lifecycle(now(), true, false)");
+    await asOwner();
+    // The cron still writes its latch (its own business); the decider overrides it.
+    expect((await auditRows(id, "billing_suspended")).length).toBe(1);
+    await expectOpenOverLatch(id);
+    expect(await accessAt(id, until.toISOString())).toEqual([OPEN_OVER_LATCH]);
+    expect(await accessAtPlusMicro(id, until)).toEqual({ ...CLOSED_BY_BILLING, basis: "clock" });
+  });
+});
+
+describe("operator hold", () => {
+  it("closes a held club over a valid extension and makes extend_club_grace refuse", async () => {
+    const { id } = await extendedCanceledClub();
+    const result = await setHold(id, "operator_suspend");
+    expect(result).toMatchObject({ action: "set", club_id: id, old: null, new: { kind: "operator_suspend", held_by: "ops@onzio.test" } });
+
+    expect(await decision(id)).toEqual([CLOSED_BY_HOLD]);
+    expect(await basisNow(id)).toBe("hold");
+    expect(await accessAt(id, iso(Date.now() + DAY))).toEqual([{ ...CLOSED_BY_HOLD, basis: "hold" }]);
+    await asAnon();
+    expect((await db.query("select * from onzio.club_public_access($1)", [id])).rows).toEqual([
+      { public_site: "closed", indexable: false, billing_locked: true },
+    ]);
+    expect((await db.query("select onzio.get_club_runtime_access($1) as v", [id])).rows[0].v).toBe("suspended");
+    expect((await db.query("select id from onzio.clubs where id = $1", [id])).rowCount).toBe(0);
+    await asOwner();
+    expect((await db.query("select onzio_private.is_publicly_accessible($1) as v", [id])).rows[0].v).toBe(false);
+    expect(await recordView(id)).toBe("not_public");
+    await asMember(USER_IDS.ownerAal2);
+    expect((await db.query("select onzio_private.can_mutate_content($1) as v", [id])).rows[0].v).toBe(false);
+    // The owner still reaches billing.
+    expect((await db.query("select * from onzio.club_access($1)", [id])).rows).toEqual([CLOSED_BY_HOLD]);
+    await asOwner();
+
+    await expectFailure(() => extend(id, new Date(Date.now() + 10 * DAY)), /CLUB_OPERATOR_HELD/, "55000");
+    expect((await db.query("select count(*)::int as n from onzio_private.club_grace_extensions where club_id = $1", [id])).rows[0].n).toBe(1);
+    expect(await auditRows(id, "billing_grace_extended")).toHaveLength(1);
+  });
+
+  it("hands a lapsed club back to the clock when cleared: closed past grace, open in grace", async () => {
+    const { id: past } = await clockClosedClub();
+    await setHold(past, "operator_suspend");
+    expect(await decision(past)).toEqual([CLOSED_BY_HOLD]);
+    expect(await setHold(past, null, "Hold lifted")).toMatchObject({ action: "cleared", new: null });
+    expect(await holdRows(past)).toEqual([]);
+    expect(await decision(past)).toEqual([CLOSED_BY_BILLING]);
+    expect(await basisNow(past)).toBe("clock");
+
+    const inGrace = await createClub({ lifecycle: "active", kind: "customer", access: "live" });
+    await project(inGrace, {
+      ...stripeIds(), status: "canceled", paidThrough: new Date(Date.now() - 5 * DAY), graceEndsAt: new Date(Date.now() + 15 * DAY), access: "grace",
+    });
+    await setHold(inGrace, "operator_suspend");
+    expect(await decision(inGrace)).toEqual([CLOSED_BY_HOLD]);
+    await setHold(inGrace, null, "Hold lifted");
+    expect(await decision(inGrace)).toEqual([{ public_site: "open", admin: "edit", reason: "grace" }]);
+    expect(await basisNow(inGrace)).toBe("stored");
+
+    // A paying club (not lapsed) is closed by a hold too, and reopens when cleared.
+    const paying = await createClub({ lifecycle: "active", kind: "customer", access: "live" });
+    await project(paying, { ...stripeIds(), status: "active", paidThrough: new Date(Date.now() + 30 * DAY), graceEndsAt: null, access: "live" });
+    await setHold(paying, "operator_suspend");
+    expect(await decision(paying)).toEqual([CLOSED_BY_HOLD]);
+    await setHold(paying, null, "Hold lifted");
+    expect(await decision(paying)).toEqual([{ public_site: "open", admin: "edit", reason: "live" }]);
+  });
+
+  it("is never changed by the Stripe projection, the cron or an extension attempt", async () => {
+    const { id, who, paidThrough } = await clockClosedClub();
+    await setHold(id, "operator_suspend");
+    const before = await holdRows(id);
+    expect(before).toHaveLength(1);
+
+    await project(id, { ...who, status: "canceled", paidThrough, graceEndsAt: routeGraceEndsAt(paidThrough), access: routeAccess("canceled", paidThrough) });
+    await lifecycleRun(new Date(), true);
+    expect(await stored(id)).toBe("suspended");
+    await expectFailure(() => extend(id, new Date(Date.now() + DAY)), /CLUB_OPERATOR_HELD/, "55000");
+    // Even a real payment: the latch goes live, the hold still closes.
+    await project(id, { ...who, status: "active", paidThrough: new Date(Date.now() + 30 * DAY), graceEndsAt: null, access: "live" });
+    expect(await stored(id)).toBe("live");
+
+    expect(await holdRows(id)).toEqual(before);
+    expect(await decision(id)).toEqual([CLOSED_BY_HOLD]);
+    expect(await auditRows(id, "club_operator_hold_set")).toHaveLength(1);
+    expect(await auditRows(id, "club_operator_hold_cleared")).toHaveLength(0);
+  });
+});
+
+describe("set_club_operator_hold", () => {
+  it("audits old and new on set and clear, and is a no-op when nothing changes", async () => {
+    const id = await createClub({ lifecycle: "active", kind: "customer", access: "live" });
+    const set = await setHold(id, "operator_suspend", "  Chargeback dispute  ", "  ops@onzio.test ");
+    const rows = await holdRows(id);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ kind: "operator_suspend", reason: "Chargeback dispute", held_by: "ops@onzio.test" });
+    expect(set).toMatchObject({ action: "set", old: null, new: { kind: "operator_suspend", reason: "Chargeback dispute", held_by: "ops@onzio.test" } });
+    expect(Math.abs(Date.parse(set.new.held_at) - rows[0].held_at.getTime())).toBeLessThan(1);
+
+    let audit = await auditRows(id, "club_operator_hold_set");
+    expect(audit).toHaveLength(1);
+    expect(audit[0]).toMatchObject({ actor_type: "operator", resource_type: "club_operator_hold", resource_id: id });
+    expect(audit[0].payload).toEqual({ old: null, new: set.new, reason: "Chargeback dispute", actor: "ops@onzio.test" });
+    expect(typeof set.audit_event_id).toBe("number");
+
+    // Same hold again: unchanged, no audit row, held_at kept.
+    expect(await setHold(id, "operator_suspend", "again", "someone-else")).toMatchObject({ action: "unchanged", hold: { kind: "operator_suspend", reason: "Chargeback dispute" } });
+    expect(await holdRows(id)).toEqual(rows);
+    expect(await auditRows(id, "club_operator_hold_set")).toHaveLength(1);
+
+    const cleared = await setHold(id, null, "Dispute won", "lead@onzio.test");
+    expect(cleared).toMatchObject({ action: "cleared", old: set.new, new: null });
+    expect(await holdRows(id)).toEqual([]);
+    audit = await auditRows(id, "club_operator_hold_cleared");
+    expect(audit).toHaveLength(1);
+    expect(audit[0]).toMatchObject({ actor_type: "operator", resource_type: "club_operator_hold", resource_id: id });
+    expect(audit[0].payload).toEqual({ old: set.new, new: null, reason: "Dispute won", actor: "lead@onzio.test" });
+
+    // Clearing again: unchanged, no audit row.
+    expect(await setHold(id, null, "again")).toMatchObject({ action: "unchanged", hold: null });
+    expect(await auditRows(id, "club_operator_hold_cleared")).toHaveLength(1);
+  });
+
+  it("rejects invalid values, unknown clubs and clubs a hold cannot apply to", async () => {
+    const id = await createClub({ lifecycle: "active", kind: "customer", access: "live" });
+    for (const bad of ["suspended", "", "OPERATOR_SUSPEND", "preview"]) {
+      await expectFailure(() => setHold(id, bad), /OPERATOR_HOLD_INVALID/, "22023");
+    }
+    await expectFailure(() => setHold(id, "operator_suspend", "  "), /OPERATOR_HOLD_REASON_REQUIRED/, "22023");
+    await expectFailure(() => setHold(id, null, ""), /OPERATOR_HOLD_REASON_REQUIRED/, "22023");
+    await expectFailure(() => setHold(id, "operator_suspend", "reason", ""), /OPERATOR_HOLD_ACTOR_REQUIRED/, "22023");
+    await expectFailure(() => setHold(randomUUID(), "operator_suspend"), /CLUB_NOT_FOUND/, "P0002");
+    await expectFailure(async () => {
+      await asService();
+      await db.query("select onzio_private.set_club_operator_hold(null, 'operator_suspend', 'r', 'a')");
+    }, /CLUB_NOT_FOUND/, "P0002");
+    for (const kind of ["demo", "test"] as Kind[]) {
+      const other = await createClub({ lifecycle: "active", kind, access: "live" });
+      await expectFailure(() => setHold(other, "operator_suspend"), /CLUB_NOT_HOLDABLE/, "55000");
+    }
+    const archived = await createClub({ lifecycle: "archived", kind: "customer", access: "suspended" });
+    await expectFailure(() => setHold(archived, "operator_suspend"), /CLUB_NOT_HOLDABLE/, "55000");
+    expect(await holdRows(id)).toEqual([]);
+    expect(await auditRows(id, "club_operator_hold_set")).toEqual([]);
+
+    // The table itself rejects an unknown kind or a blank reason or actor.
+    await expectFailure(() => db.query("insert into onzio_private.club_operator_holds (club_id, kind, reason, held_by) values ($1, 'other', 'r', 'a')", [id]), /check constraint/, "23514");
+    await expectFailure(() => db.query("insert into onzio_private.club_operator_holds (club_id, kind, reason, held_by) values ($1, 'operator_suspend', ' ', 'a')", [id]), /check constraint/, "23514");
+    await expectFailure(() => db.query("insert into onzio_private.club_operator_holds (club_id, kind, reason, held_by) values ($1, 'operator_suspend', 'r', '')", [id]), /check constraint/, "23514");
+  });
+
+  it("is service_role only, and its table is invisible to anon and authenticated", async () => {
+    const id = await createClub({ lifecycle: "active", kind: "customer", access: "live", member: true });
+    const call = () => db.query("select onzio_private.set_club_operator_hold($1, 'operator_suspend', 'r', 'g')", [id]);
+    await expectFailure(async () => { await asAnon(); await call(); }, /permission denied/, "42501");
+    await expectFailure(async () => { await asMember(USER_IDS.ownerAal2); await call(); }, /permission denied/, "42501");
+    await expectFailure(async () => {
+      await asOwner();
+      await db.query("select set_config('request.jwt.claims', $1, true)", [JSON.stringify({ role: "authenticated", sub: USER_IDS.ownerAal2 })]);
+      await call();
+    }, /service role required/, "42501");
+    await expectFailure(async () => {
+      await asOwner();
+      await db.query("select set_config('request.jwt.claims', '', true)");
+      await call();
+    }, /service role required/, "42501");
+    expect(await holdRows(id)).toEqual([]);
+
+    await setHold(id, "operator_suspend");
+    await expectFailure(async () => { await asAnon(); await db.query("select * from onzio_private.club_operator_holds"); }, /permission denied/, "42501");
+    await expectFailure(async () => { await asMember(USER_IDS.ownerAal2); await db.query("select * from onzio_private.club_operator_holds"); }, /permission denied/, "42501");
+    await expectFailure(async () => { await asService(); await db.query("delete from onzio_private.club_operator_holds where club_id = $1", [id]); }, /permission denied/, "42501");
+    await expectFailure(async () => { await asService(); await db.query("update onzio_private.club_operator_holds set reason = 'x' where club_id = $1", [id]); }, /permission denied/, "42501");
+    await asService();
+    expect((await db.query("select count(*)::int as n from onzio_private.club_operator_holds where club_id = $1", [id])).rows[0].n).toBe(1);
+    await asOwner();
+    expect((await db.query("select relrowsecurity from pg_class where oid = 'onzio_private.club_operator_holds'::regclass")).rows).toEqual([{ relrowsecurity: true }]);
+    expect((await db.query("select count(*)::int as n from pg_policies where schemaname = 'onzio_private' and tablename = 'club_operator_holds'")).rows[0].n).toBe(0);
+    for (const role of ["anon", "authenticated"]) {
+      for (const privilege of ["SELECT", "INSERT", "UPDATE", "DELETE", "TRUNCATE", "REFERENCES", "TRIGGER"]) {
+        expect((await db.query("select has_table_privilege($1, 'onzio_private.club_operator_holds', $2) as ok", [role, privilege])).rows[0].ok, `${role} ${privilege}`).toBe(false);
+      }
+    }
+    for (const [privilege, ok] of [["SELECT", true], ["INSERT", false], ["UPDATE", false], ["DELETE", false], ["TRUNCATE", false]] as const) {
+      expect((await db.query("select has_table_privilege('service_role', 'onzio_private.club_operator_holds', $1) as ok", [privilege])).rows[0].ok, `service_role ${privilege}`).toBe(ok);
+    }
+  });
+
+  it("lets the club delete cascade the hold (the archived-club hard purge path)", async () => {
+    const id = await createClub({ lifecycle: "active", kind: "customer", access: "live" });
+    await setHold(id, "operator_suspend");
+    await asOwner();
+    await db.query("delete from onzio.clubs where id = $1", [id]);
+    expect(await holdRows(id)).toEqual([]);
+  });
+});
+
+describe("Diverse City backfill (migration section 8)", () => {
+  const DIVERSE_CITY = "d7a41762-5158-496e-b415-c83c01ab5c70";
+  const REASON = "manual takedown after extended grace (dec 2 11:59pm pt); see audit_events id 1626";
+  const MIGRATION = "supabase/migrations/20261203140000_grace_by_clock_decider.sql";
+
+  // The exact DO block the migration ran, read from the migration file.
+  function backfillSql(): string {
+    const text = readFileSync(MIGRATION, "utf8");
+    const start = text.indexOf("-- >>> diverse-city-hold-backfill");
+    const end = text.indexOf("-- <<< diverse-city-hold-backfill");
+    expect(start, "backfill start marker").toBeGreaterThan(-1);
+    expect(end, "backfill end marker").toBeGreaterThan(start);
+    const sql = text.slice(start, end);
+    expect(sql).toContain(DIVERSE_CITY);
+    expect(sql).toMatch(/do \$backfill\$/);
+    return sql;
+  }
+
+  it("does nothing without the club, then holds it once, audited, and is idempotent", async () => {
+    const sql = backfillSql();
+    await asOwner();
+    expect((await db.query("select count(*)::int as n from onzio.clubs where id = $1", [DIVERSE_CITY])).rows[0].n, "the test database must not hold the production club").toBe(0);
+    const auditBefore = (await db.query("select count(*)::int as n from onzio.audit_events where operation = 'club_operator_hold_set'")).rows[0].n;
+    await db.query(sql);
+    expect((await db.query("select count(*)::int as n from onzio_private.club_operator_holds where club_id = $1", [DIVERSE_CITY])).rows[0].n).toBe(0);
+    expect((await db.query("select count(*)::int as n from onzio.audit_events where operation = 'club_operator_hold_set'")).rows[0].n).toBe(auditBefore);
+
+    // Prod's shape on Dec 3: customer, active, latch suspended by the takedown, canceled.
+    await createClub({ id: DIVERSE_CITY, lifecycle: "active", kind: "customer", access: "suspended", member: true });
+    await setSubscription(DIVERSE_CITY, "canceled", "2026-11-11 23:16:28+00", "2026-12-03 07:59:59+00");
+    await asOwner();
+    await db.query(sql);
+
+    const rows = await holdRows(DIVERSE_CITY);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ kind: "operator_suspend", reason: REASON, held_by: "migration:20261203140000" });
+    const audit = await auditRows(DIVERSE_CITY, "club_operator_hold_set");
+    expect(audit).toHaveLength(1);
+    expect(audit[0]).toMatchObject({ actor_type: "migration", resource_type: "club_operator_hold", resource_id: DIVERSE_CITY });
+    expect(audit[0].payload).toMatchObject({
+      old: null,
+      new: { kind: "operator_suspend", reason: REASON, held_by: "migration:20261203140000" },
+      reason: REASON,
+      actor: "migration:20261203140000",
+      note: "backfill of audit_events 1626",
+    });
+    expect(Math.abs(Date.parse(audit[0].payload.new.held_at) - rows[0].held_at.getTime())).toBeLessThan(1);
+
+    expect(await decision(DIVERSE_CITY)).toEqual([CLOSED_BY_HOLD]);
+    expect(await basisNow(DIVERSE_CITY)).toBe("hold");
+    await asAnon();
+    expect((await db.query("select public_site from onzio.club_public_access($1)", [DIVERSE_CITY])).rows).toEqual([{ public_site: "closed" }]);
+    await asOwner();
+    await expectFailure(() => extend(DIVERSE_CITY, new Date(Date.now() + 5 * DAY)), /CLUB_OPERATOR_HELD/, "55000");
+
+    // Re-run: nothing changes.
+    await asOwner();
+    await db.query(sql);
+    expect(await holdRows(DIVERSE_CITY)).toEqual(rows);
+    expect(await auditRows(DIVERSE_CITY, "club_operator_hold_set")).toHaveLength(1);
   });
 });
 
@@ -908,6 +1315,7 @@ describe("grants and definer settings", () => {
       "onzio_private.club_access_at(uuid,timestamptz)",
       "onzio_private.club_access_decision(uuid)",
       "onzio_private.extend_club_grace(uuid,timestamptz,text,text)",
+      "onzio_private.set_club_operator_hold(uuid,text,text,text)",
     ]) {
       expect(await privilege("anon", fn), `anon ${fn}`).toBe(false);
       expect(await privilege("authenticated", fn), `authenticated ${fn}`).toBe(false);
@@ -932,12 +1340,13 @@ describe("grants and definer settings", () => {
        from pg_proc p join pg_namespace n on n.oid = p.pronamespace
        where n.nspname = 'onzio_private'
          and p.proname in ('club_access_at', 'club_access_decision', 'subscription_public_access', 'record_page_event',
-                           'extend_club_grace', 'audit_subscription_fact_change', 'club_grace_extensions_append_only')
+                           'extend_club_grace', 'audit_subscription_fact_change', 'club_grace_extensions_append_only',
+                           'set_club_operator_hold')
        order by p.proname`,
     );
     expect(rows.map(row => row.proname)).toEqual([
       "audit_subscription_fact_change", "club_access_at", "club_access_decision", "club_grace_extensions_append_only",
-      "extend_club_grace", "record_page_event", "subscription_public_access",
+      "extend_club_grace", "record_page_event", "set_club_operator_hold", "subscription_public_access",
     ]);
     for (const row of rows) {
       expect(row.proconfig, row.proname).toContain('search_path=""');
@@ -945,10 +1354,11 @@ describe("grants and definer settings", () => {
     }
     expect(Object.fromEntries(rows.map(row => [row.proname, row.provolatile]))).toMatchObject({
       club_access_at: "s", club_access_decision: "s", subscription_public_access: "s", extend_club_grace: "v",
+      set_club_operator_hold: "v",
     });
     // No new function in the exposed schema.
     expect((await db.query(
-      "select count(*)::int as n from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'onzio' and p.proname in ('club_access_at', 'extend_club_grace')",
+      "select count(*)::int as n from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'onzio' and p.proname in ('club_access_at', 'extend_club_grace', 'set_club_operator_hold')",
     )).rows[0].n).toBe(0);
   });
 });
@@ -988,5 +1398,33 @@ describe("database guard: who reads public_access", () => {
 
     // The word match does not catch the decider's consumers by name.
     expect((await db.query("select 'subscription_public_access club_public_access' ~ '\\mpublic_access\\M' as hit")).rows[0].hit).toBe(false);
+  });
+
+  // The operator hold has exactly one reader that decides (the decider), one
+  // writer (set_club_operator_hold) and one reader that refuses (extend_club_grace).
+  // The Stripe projection and the lifecycle cron must never appear here.
+  const HOLD_ALLOWLIST = [
+    "onzio_private.club_access_at", // the decider: a hold closes the club
+    "onzio_private.extend_club_grace", // refuses a held club (CLUB_OPERATOR_HELD)
+    "onzio_private.set_club_operator_hold", // the only writer, audited
+  ];
+
+  it("finds club_operator_holds only in allowlisted functions and in no policy", async () => {
+    await asOwner();
+    const functions = (await db.query(
+      `select distinct n.nspname || '.' || p.proname as name
+       from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+       where n.nspname in ('onzio', 'onzio_private')
+         and p.prokind in ('f', 'p')
+         and p.prosrc ~ '\\mclub_operator_holds\\M'
+       order by 1`,
+    )).rows.map(row => row.name);
+    expect(functions).toEqual(HOLD_ALLOWLIST);
+    const policies = (await db.query(
+      `select schemaname || '.' || tablename || '.' || policyname as name
+       from pg_policies
+       where coalesce(qual, '') ~ '\\mclub_operator_holds\\M' or coalesce(with_check, '') ~ '\\mclub_operator_holds\\M'`,
+    )).rows;
+    expect(policies).toEqual([]);
   });
 });
