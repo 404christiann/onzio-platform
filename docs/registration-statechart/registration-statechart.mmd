@@ -12,7 +12,8 @@ stateDiagram-v2
     state pending {
         [*] --> noSession
         noSession --> sessionAttached : Stripe session created + attach ok<br/>R:187-200, M1:723-755
-        noSession --> noSession : attach fails, commit lost<br/>(session id stored, URL never returned)<br/>R:194-210
+        noSession --> sessionAttached : attach RPC committed but error surfaced<br/>(session id stored, URL never returned)<br/>R:194-210, M1:752-755
+        noSession --> noSession : attach fails, RPC did not commit<br/>(session id NOT stored, URL never returned)<br/>R:194-210
     }
 
     pending --> expired : route catch → expire_registration<br/>(best-effort .catch)<br/>R:216-219, M1:805-809
@@ -21,13 +22,13 @@ stateDiagram-v2
     expired --> paid : completed on time, delivered after cron<br/>(M3:71 admits 'expired') M3:117-123
     paid --> refunded : charge.refunded, ANY amount ≥ 1 (partial too)<br/>M3:198-204
     refunded --> refunded : larger cumulative refund<br/>M3:184-204
-    paid --> paid : duplicate completion<br/>same event id → DUPLICATE_EVENT W:111-113, M3:50-60<br/>new id same PI → ignored, other PI → rejected M3:102-114
+    paid --> paid : duplicate completion<br/>same event id → DUPLICATE_EVENT W:111-113, M3:50-60<br/>new id same PI → ignored, other PI → rejected M3:102-115
 
     state "flag = TRUE (payment_recovery_required)" as flagged
-    pending --> flagged : completed > expires_at + 15m<br/>M3:84-99 (status/PI unchanged)
-    expired --> flagged : completed late<br/>M3:84-99
-    paid --> flagged : late completion under a new event id<br/>(late check precedes paid check) M3:84-102
-    refunded --> flagged : late completion under a new event id<br/>M3:84-102
+    pending --> flagged : completed > expires_at + 15m<br/>M3:84-100 (status/PI unchanged)
+    expired --> flagged : completed late<br/>M3:84-100
+    paid --> flagged : late completion under a new event id<br/>(late check M3:84-100 precedes paid check M3:102-115)
+    refunded --> flagged : late completion under a new event id<br/>(M3:84-100 before M3:102-115)
     flagged --> flagged : no writer ever clears the flag<br/>(only writer M3:85-91; UPDATE revoked M1:494)
 
     note right of flagged

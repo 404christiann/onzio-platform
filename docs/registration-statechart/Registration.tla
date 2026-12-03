@@ -232,20 +232,35 @@ StripeRefund(r, amt) ==
     /\ UNCHANGED <<status, recovery, dbSession, dbPI, dbRefund, timeUp, pc, csOpen,
                    url, charges, ledger, nSubmits>>
 
+(* Late flag of a duplicate completion is left free (BOOLEAN). The         *)
+(* duplicate is a NEW Stripe event with its own `created` timestamp, so    *)
+(* whether it is late is independent of the original: an on-time original  *)
+(* (already applied, row paid/refunded) can be followed by a late          *)
+(* duplicate. This matters because the late branch (M3:84-100) is checked  *)
+(* BEFORE the paid/refunded branch (M3:102-115), so a new-id late          *)
+(* completion flags a paid or refunded row. Copying e.late (the earlier    *)
+(* model) made that unreachable. Leaving the flag fully free also allows   *)
+(* an on-time duplicate of a late original (an over-approximation).        *)
+DupLateChoices(e) ==
+    BOOLEAN   \* left free: a new event has its own `created` timestamp.
+              \* A late duplicate of an on-time original is the case the
+              \* code can hit (M3:84-100 before M3:102-115).
+
 (* Duplicate completion under a NEW event id, same PI (environment         *)
 (* over-approximation; same-id redelivery is just Deliver again).          *)
 DupSamePI(e) ==
     /\ AllowDupSamePI
     /\ nextId <= MaxEvents
     /\ e \in events /\ e.kind = "complete" /\ e.dupOf = 0 /\ e.pi = e.r
-    /\ events' = events \cup {NewEvent("complete", e.r, e.pi, e.late, 0, e.id)}
+    /\ \E late \in DupLateChoices(e) :
+         /\ events' = events \cup {NewEvent("complete", e.r, e.pi, late, 0, e.id)}
     /\ nextId' = nextId + 1
     /\ lastAct' = Act("dupSamePI", e.r)
     /\ UNCHANGED <<status, recovery, dbSession, dbPI, dbRefund, timeUp, pc, csOpen,
                    url, charges, stRefund, ledger, nSubmits>>
 
 (* Completion for the same session carrying a DIFFERENT PI (a PI implies a *)
-(* real charge, so this adds one).                                         *)
+(* real charge, so this adds one). Late flag chosen as in DupSamePI.       *)
 DupDiffPI(e) ==
     /\ AllowDupDiffPI
     /\ nextId <= MaxEvents
@@ -253,7 +268,8 @@ DupDiffPI(e) ==
     /\ LET p == e.r + MaxAttempts IN
          /\ <<e.r, p>> \notin charges
          /\ charges' = charges \cup {<<e.r, p>>}
-         /\ events'  = events \cup {NewEvent("complete", e.r, p, e.late, 0, e.id)}
+         /\ \E late \in DupLateChoices(e) :
+              /\ events' = events \cup {NewEvent("complete", e.r, p, late, 0, e.id)}
     /\ nextId' = nextId + 1
     /\ lastAct' = Act("dupDiffPI", e.r)
     /\ UNCHANGED <<status, recovery, dbSession, dbPI, dbRefund, timeUp, pc, csOpen,
@@ -299,13 +315,13 @@ Deliver(e) ==
                  \* ContractError -> record_stripe_rejection (route.ts:235-255)
                  UNCHANGED regVars
             ELSE IF e.late
-            THEN \* M3:84-99: late branch is checked BEFORE the paid/refunded
+            THEN \* M3:84-100: late branch is checked BEFORE the paid/refunded
                  \* branch and regardless of status; sets the flag, leaves status
                  \* and stripe_payment_intent_id untouched.
                  /\ recovery' = [recovery EXCEPT ![e.r] = TRUE]
                  /\ UNCHANGED <<status, dbSession, dbPI, dbRefund>>
             ELSE IF status[e.r] \in {"paid", "refunded"}
-            THEN \* M3:102-114: same PI -> ignored ALREADY_PAID; other PI ->
+            THEN \* M3:102-115: same PI -> ignored ALREADY_PAID; other PI ->
                  \* rejected PAYMENT_INTENT_MISMATCH.
                  UNCHANGED regVars
             ELSE \* status in {pending, expired} (M3:71 admits 'expired'):
@@ -328,14 +344,29 @@ Deliver(e) ==
   /\ UNCHANGED <<timeUp, pc, csOpen, url, charges, stRefund, events, nSubmits, nextId>>
 
 -----------------------------------------------------------------------------
+(* One top-level disjunct per action so TLC labels each trace step with    *)
+(* the action name (Deliver, DupSamePI, ...) instead of "Next".            *)
+(* TLC names `\E x \in S : Op(x)` as Op only when S is a constant set.
+   `events` is a variable, so the Deliver/Dup* disjuncts need named
+   wrappers or TLC labels those steps "Next". *)
+DeliverAny   == \E e \in events : Deliver(e)
+DupSamePIAny == \E e \in events : DupSamePI(e)
+DupDiffPIAny == \E e \in events : DupDiffPI(e)
+
 Next ==
     \/ Submit
-    \/ \E r \in Regs :
-         \/ CreateSession(r) \/ CreateSessionFail(r)
-         \/ AttachOk(r) \/ AttachFail(r)
-         \/ Tick(r) \/ Pay(r) \/ PayLate(r) \/ Cron(r)
-         \/ \E amt \in {1, 2} : StripeRefund(r, amt)
-    \/ \E e \in events : Deliver(e) \/ DupSamePI(e) \/ DupDiffPI(e)
+    \/ \E r \in Regs : CreateSession(r)
+    \/ \E r \in Regs : CreateSessionFail(r)
+    \/ \E r \in Regs : AttachOk(r)
+    \/ \E r \in Regs : AttachFail(r)
+    \/ \E r \in Regs : Tick(r)
+    \/ \E r \in Regs : Pay(r)
+    \/ \E r \in Regs : PayLate(r)
+    \/ \E r \in Regs : Cron(r)
+    \/ \E r \in Regs, amt \in {1, 2} : StripeRefund(r, amt)
+    \/ DeliverAny
+    \/ DupSamePIAny
+    \/ DupDiffPIAny
 
 DeliverId(i) == \E e \in events : e.id = i /\ e.id \notin ledger /\ Deliver(e)
 
