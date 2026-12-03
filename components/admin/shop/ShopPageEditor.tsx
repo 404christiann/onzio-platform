@@ -139,9 +139,12 @@ export default function ShopPageEditor() {
     return () => window.removeEventListener("beforeunload", guard);
   }, [anyDirty]);
 
-  useEffect(() => {
+  // A different club starts from empty drafts, during render so the fetch effect below already sees them empty.
+  const [prevClubId, setPrevClubId] = useState(club.id);
+  if (club.id !== prevClubId) {
+    setPrevClubId(club.id);
     setSnapshots({}); setDrafts({}); setPendingSaves({}); setConflicts({}); setTarget(null); setLoadError(null); setSaveError(null);
-  }, [club.id]);
+  }
 
   useEffect(() => {
     if (snapshots[surface]) return;

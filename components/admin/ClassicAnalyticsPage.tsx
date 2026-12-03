@@ -228,11 +228,11 @@ export default function ClassicAnalyticsPage() {
     return allPlayers.filter((p) => p.position === posFilter);
   }, [allPlayers, posFilter]);
 
-  useEffect(() => {
-    if (!filtered.some((candidate) => candidate.id === selectedId)) {
-      setSelectedId(filtered[0]?.id ?? null);
-    }
-  }, [filtered, selectedId]);
+  // When the filter drops the selected player, select the first remaining one (during render).
+  const fallbackSelectedId = filtered[0]?.id ?? null;
+  if (!filtered.some((candidate) => candidate.id === selectedId) && fallbackSelectedId !== selectedId) {
+    setSelectedId(fallbackSelectedId);
+  }
 
   const player = filtered.find((p) => p.id === selectedId) ?? filtered[0] ?? null;
 

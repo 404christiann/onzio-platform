@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useState, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 import NativeImage from "@/components/ResilientNativeImage";
 import ResilientImage from "@/components/ResilientImage";
 import FileUpload from "@/components/admin/FileUpload";
@@ -94,10 +94,12 @@ export function ShopPhotoList({ photos, label, uploading, min, onUpload, onRemov
 function SizeColumnsField({ columns, onChange }: { columns: string[]; onChange: (columns: string[]) => void }) {
   const id = useId();
   const [text, setText] = useState(columns.join(", "));
-  useEffect(() => {
-    // Follow external changes (discard, reload) but not our own typing.
-    setText(current => JSON.stringify(sizeColumnsFromText(current)) === JSON.stringify(columns) ? current : columns.join(", "));
-  }, [columns]);
+  const [prevColumns, setPrevColumns] = useState(columns);
+  if (columns !== prevColumns) {
+    // Follow external changes (discard, reload) but not our own typing. Runs during render when the columns prop changes.
+    setPrevColumns(columns);
+    if (JSON.stringify(sizeColumnsFromText(text)) !== JSON.stringify(columns)) setText(columns.join(", "));
+  }
   return <div className={kit.field} {...editTargetProps(SHOP_TARGETS.sizes)}>
     <label htmlFor={id}>Sizes, separated by commas</label>
     <input id={id} type="text" value={text} onChange={event => { setText(event.target.value); onChange(sizeColumnsFromText(event.target.value)); }} />

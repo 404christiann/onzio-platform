@@ -319,7 +319,12 @@ export default function HomepageOverviewPreview({ draft, videoSource, parts, act
     const timer = window.setTimeout(() => setReady(true), 350);
     return () => window.clearTimeout(timer);
   }, [first]);
-  useEffect(() => { if (first) setSplit(current => chooseSplit(first, current)); }, [first]);
+  // Re-pick the split once per new first-frame measurement (during render; chooseSplit keeps hysteresis on `split`).
+  const [splitMeasurement, setSplitMeasurement] = useState<Measurement | null>(null);
+  if (first !== splitMeasurement) {
+    setSplitMeasurement(first);
+    if (first) setSplit(chooseSplit(first, split));
+  }
 
   const numbers = useMemo(() => numberParts(first?.rects ?? {}), [first]);
   useEffect(() => { if (first) onNumbers?.(numbers); }, [numbers, first, onNumbers]);

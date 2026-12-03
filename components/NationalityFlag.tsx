@@ -1,7 +1,7 @@
 "use client";
 
 import Image from "next/image";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useClubContext } from "@/components/ClubContextProvider";
 import { getFlagCountryCode, getFlagUrl } from "@/lib/flags";
 
@@ -25,10 +25,13 @@ export default function NationalityFlag({
     ? null
     : getFlagCountryCode(nationality);
   const [failed, setFailed] = useState(false);
+  const [prevSrc, setPrevSrc] = useState(src);
 
-  useEffect(() => {
+  // A new flag image gets a fresh chance to load (during render).
+  if (src !== prevSrc) {
+    setPrevSrc(src);
     setFailed(false);
-  }, [src]);
+  }
 
   if (countryCode) {
     return (

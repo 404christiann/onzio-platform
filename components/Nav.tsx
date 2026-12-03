@@ -130,10 +130,13 @@ function TemplateNav() {
     return () => viewport.removeEventListener("scroll", onScroll);
   }, []);
 
-  useEffect(() => {
+  // Navigation closes the mobile menu (during render).
+  const [prevPathname, setPrevPathname] = useState(pathname);
+  if (pathname !== prevPathname) {
+    setPrevPathname(pathname);
     setMenuOpen(false);
     setExpandedMobileLink(null);
-  }, [pathname]);
+  }
 
   // Transparent nav only on desktop for shop (mobile shop hero is compact, not full-bleed)
   const [isMobile, setIsMobile] = useState(false);
