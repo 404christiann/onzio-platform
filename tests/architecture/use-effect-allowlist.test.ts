@@ -70,13 +70,21 @@ function isReactRequire(node: ts.Expression): boolean {
     && isReactModule(expr.arguments[0]);
 }
 
+type EffectBindings = {
+  sourceFile: ts.SourceFile;
+  /** Local names bound to a React effect hook. */
+  effects: Set<string>;
+  /** True when the expression evaluates to a React effect hook (identifier, member, conditional, ...). */
+  isEffect: (node: ts.Expression) => boolean;
+};
+
 /**
- * Counts direct calls to React's useEffect, useLayoutEffect and useInsertionEffect in one source file. Bindings are
+ * Collects every binding of React's useEffect, useLayoutEffect and useInsertionEffect in one source file. Bindings are
  * found from imports (named, aliased, default, namespace) and `require("react")`, then followed through same-file
  * aliases such as `const e = useEffect`, `const { useEffect: e } = React` and
  * `const iso = typeof window === "undefined" ? useEffect : useLayoutEffect`. Name-based: no scope analysis.
  */
-function countRawEffects(source: string, fileName = "sample.tsx"): number {
+function collectEffectBindings(source: string, fileName: string): EffectBindings {
   const kind = SCRIPT_KINDS[extname(fileName)] ?? ts.ScriptKind.TSX;
   const sourceFile = ts.createSourceFile(fileName, source, ts.ScriptTarget.Latest, true, kind);
   const effects = new Set<string>();
@@ -163,6 +171,12 @@ function countRawEffects(source: string, fileName = "sample.tsx"): number {
     for (const { target, value } of links) if (bind(target, value)) changed = true;
   }
 
+  return { sourceFile, effects, isEffect };
+}
+
+/** Counts direct calls to a React effect hook (see collectEffectBindings for how bindings are found). */
+function countRawEffects(source: string, fileName = "sample.tsx"): number {
+  const { sourceFile, isEffect } = collectEffectBindings(source, fileName);
   let count = 0;
   const visit = (node: ts.Node) => {
     if (ts.isCallExpression(node) && isEffect(node.expression)) count += 1;
@@ -170,6 +184,79 @@ function countRawEffects(source: string, fileName = "sample.tsx"): number {
   };
   visit(sourceFile);
   return count;
+}
+
+function hasModifier(node: ts.Node, kind: ts.SyntaxKind): boolean {
+  return ts.canHaveModifiers(node) && (ts.getModifiers(node)?.some((modifier) => modifier.kind === kind) ?? false);
+}
+
+function bindingNames(name: ts.BindingName, out: string[] = []): string[] {
+  if (ts.isIdentifier(name)) out.push(name.text);
+  else for (const element of name.elements) if (!ts.isOmittedExpression(element)) bindingNames(element.name, out);
+  return out;
+}
+
+/** `module.exports`, `module.exports.x`, `exports.x` (CommonJS export targets). */
+function isCommonJsExport(node: ts.Expression): boolean {
+  const expr = unwrap(node);
+  if (ts.isIdentifier(expr)) return expr.text === "exports";
+  if (ts.isPropertyAccessExpression(expr) || ts.isElementAccessExpression(expr)) {
+    const object = unwrap(expr.expression);
+    if (ts.isIdentifier(object) && object.text === "module") {
+      return ts.isPropertyAccessExpression(expr) && expr.name.text === "exports";
+    }
+    return isCommonJsExport(object);
+  }
+  return false;
+}
+
+/**
+ * Names under which a file exports a React effect hook itself (not a custom hook that calls one): exported aliases
+ * (`export const iso = cond ? useEffect : useLayoutEffect`), `export { local as name }`, re-exports from "react"
+ * (named, `export *`, `export * as NS`), default exports and CommonJS `module.exports`/`exports.x` assignments.
+ * Type-only exports are ignored.
+ */
+function exportedEffectAliases(source: string, fileName = "sample.tsx"): string[] {
+  const { sourceFile, effects, isEffect } = collectEffectBindings(source, fileName);
+  const exported: string[] = [];
+
+  for (const statement of sourceFile.statements) {
+    if (ts.isVariableStatement(statement)) {
+      if (!hasModifier(statement, ts.SyntaxKind.ExportKeyword) || hasModifier(statement, ts.SyntaxKind.DeclareKeyword)) continue;
+      for (const declaration of statement.declarationList.declarations) {
+        for (const name of bindingNames(declaration.name)) if (effects.has(name)) exported.push(name);
+      }
+    } else if (ts.isExportDeclaration(statement)) {
+      if (statement.isTypeOnly) continue;
+      const fromReact = isReactModule(statement.moduleSpecifier);
+      if (statement.moduleSpecifier && !fromReact) continue;
+      const clause = statement.exportClause;
+      const specifier = fromReact ? (statement.moduleSpecifier as ts.StringLiteral).text : "";
+      if (!clause) {
+        exported.push(`export * from "${specifier}"`);
+      } else if (ts.isNamespaceExport(clause)) {
+        exported.push(`export * as ${clause.name.text} from "${specifier}"`);
+      } else {
+        for (const element of clause.elements) {
+          if (element.isTypeOnly) continue;
+          const local = (element.propertyName ?? element.name).text;
+          if (fromReact ? EFFECT_HOOKS.has(local) : effects.has(local)) exported.push(element.name.text);
+        }
+      }
+    } else if (ts.isExportAssignment(statement)) {
+      if (isEffect(statement.expression)) exported.push(statement.isExportEquals ? "export =" : "default");
+    }
+  }
+
+  const visit = (node: ts.Node) => {
+    if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken
+      && isCommonJsExport(node.left) && isEffect(node.right)) {
+      exported.push(node.left.getText(sourceFile));
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sourceFile);
+  return exported;
 }
 
 function scanRawEffects(): EffectTable {
@@ -249,6 +336,97 @@ describe("useEffect ratchet", () => {
       "layout(() => {});",
     ].join("\n");
     expect(countRawEffects(sample, "sample.cjs")).toBe(4);
+  });
+
+  it("detects exported effect aliases, including conditionals and destructuring", () => {
+    const sample = [
+      'import React, { useEffect, useLayoutEffect } from "react";',
+      'export const useIso = typeof window === "undefined" ? useEffect : useLayoutEffect;',
+      "export let onMount = useEffect;",
+      "export const { useInsertionEffect: insert } = React;",
+      "export const state = React.useState;",
+    ].join("\n");
+    expect(exportedEffectAliases(sample)).toEqual(["useIso", "onMount", "insert"]);
+    expect(countRawEffects(sample)).toBe(0);
+  });
+
+  it("detects export { local } and export { local as name } of an effect binding", () => {
+    const sample = [
+      'import * as R from "react";',
+      "const iso = R.useLayoutEffect;",
+      "const other = 1;",
+      "export { iso, iso as useIso, other };",
+      "export type { iso as typeOnly };",
+      "export { type iso as alsoTypeOnly };",
+    ].join("\n");
+    expect(exportedEffectAliases(sample)).toEqual(["iso", "useIso"]);
+  });
+
+  it("detects re-exports of effects from react, including export * and export * as", () => {
+    const sample = [
+      'export { useEffect } from "react";',
+      'export { useEffect as useMount } from "react";',
+      'export { useLayoutEffect, useInsertionEffect, useState } from "react/index";',
+      'export type { useEffect as T } from "react";',
+      'export { type useLayoutEffect as U } from "react";',
+      'export * from "react";',
+      'export * as ReactNs from "react";',
+      'export * from "./elsewhere";',
+      'export { useEffect as notReact } from "preact/hooks";',
+    ].join("\n");
+    expect(exportedEffectAliases(sample)).toEqual([
+      "useEffect",
+      "useMount",
+      "useLayoutEffect",
+      "useInsertionEffect",
+      'export * from "react"',
+      'export * as ReactNs from "react"',
+    ]);
+  });
+
+  it("detects default exports of an effect", () => {
+    expect(exportedEffectAliases('import { useEffect } from "react";\nexport default useEffect;')).toEqual(["default"]);
+    expect(exportedEffectAliases(
+      'import { useEffect, useLayoutEffect } from "react";\nconst iso = cond ? useEffect : useLayoutEffect;\nexport default iso;',
+    )).toEqual(["default"]);
+    expect(exportedEffectAliases('export { useEffect as default } from "react";')).toEqual(["default"]);
+    expect(exportedEffectAliases('import React from "react";\nexport default React.useInsertionEffect;')).toEqual(["default"]);
+  });
+
+  it("detects CommonJS exports of an effect", () => {
+    const sample = [
+      'const React = require("react");',
+      'const { useLayoutEffect } = require("react");',
+      "module.exports.onMount = React.useEffect;",
+      "exports.layout = useLayoutEffect;",
+      "exports.state = React.useState;",
+    ].join("\n");
+    expect(exportedEffectAliases(sample, "sample.cjs")).toEqual(["module.exports.onMount", "exports.layout"]);
+  });
+
+  it("allows custom hooks that call an effect and exports of unrelated names", () => {
+    const sample = [
+      'import { useEffect, useLayoutEffect, useState } from "react";',
+      'const useIsoLayoutEffect = typeof window === "undefined" ? useEffect : useLayoutEffect;',
+      "export function useFitPreviewScale() { useIsoLayoutEffect(() => {}); }",
+      "export const useMounted = () => { useEffect(() => {}, []); };",
+      "export default function useThing() { useEffect(() => {}); }",
+      "export { useState };",
+      'export { useState as useLocalState, useRef } from "react";',
+    ].join("\n");
+    expect(exportedEffectAliases(sample)).toEqual([]);
+    expect(countRawEffects(sample)).toBe(3);
+  });
+
+  it("exports no React effect from any file outside hooks/", () => {
+    const problems: string[] = [];
+    for (const path of listSourceFiles(ROOT).sort()) {
+      const names = exportedEffectAliases(readFileSync(join(ROOT, path), "utf8"), path);
+      if (names.length > 0) {
+        problems.push(`${path}: exports effect alias ${names.join(", ")}; keep React effects inside ${HOOKS_DIR}/, do not re-export them`);
+      }
+    }
+    expect(problems, `${problems.join("\n")}\n\n${RATCHET_RULE}`).toEqual([]);
   });
 
   it("keeps the allowlist sorted, canonical and made of positive integer counts", () => {
