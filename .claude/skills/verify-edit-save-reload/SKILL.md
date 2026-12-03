@@ -102,8 +102,36 @@ database (127.0.0.1:54322) to confirm the restore.
 Classic roster (and branding) writes go through `createClient()` from `lib/admin-client.ts`, which POSTs
 to `/api/admin/data`. That route calls `revalidateClub(club.id)` on every non-select operation
 (`app/api/admin/data/route.ts`), so test 5 is expected to pass. Do not add waits to make it pass.
-`tests/architecture/admin-writes-through-data-route.test.ts` keeps admin UI code from importing a
-direct browser Supabase client, so table writes cannot bypass this route.
+
+`tests/architecture/admin-writes-through-data-route.test.ts` guards this statically. Over the admin
+import closure (every file under `app/admin` and `components/admin`, `components/AdminShell.tsx`, and
+every local module they import, transitively) it guarantees exactly this:
+
+- No file under `app/admin` or `components/admin` imports a browser Supabase client
+  (`lib/supabase-browser`, `lib/supabase`, `@supabase/supabase-js`, `createBrowserClient`), except the
+  files named in the test's `ALLOWLIST`.
+- No file in the closure (other than `lib/admin-client.ts`, checked on its own) makes a Supabase write
+  call on a receiver that is not a client created in that same file from `lib/admin-client` or a
+  server-only client (`lib/supabase-server`, `lib/supabase-service-role`, `createServerClient`), other
+  than the named, scoped exceptions in the test's `WRITE_EXCEPTIONS`. A write call is `insert`,
+  `update`, `upsert`, `delete` or `rpc`, plus a storage `upload` / `remove` / `move` / `copy` /
+  `update` reached through `.storage` or `.from(...)`; bracket access (`db["update"](...)`) and
+  optional chaining (`db?.from("t")?.update(...)`) are recognized. So a write on a client passed in
+  as an argument, including a storage write, fails the test unless it is one of those exceptions.
+- A file that also imports a browser client gets no such credit for any client it creates.
+
+The scoped exceptions are of three kinds, each naming a file, a receiver and a method: receivers that
+are not Supabase clients (Map/Set, a chart, an adapter object); two helpers that write on an admin
+client their callers pass in (`lib/season-totals-save.ts`,
+`components/admin/roster/rose-city/rose-city-roster-save.ts`); and one storage upload through
+`lib/admin-client` in an allowlisted file that also imports the browser read client.
+
+This is text analysis by a tokenizer, not a type check and not a runtime check. It does not cover a
+client reached in ways the tokenizer cannot follow: a computed property name (`db[name](...)`),
+`eval` / `new Function`, a client pulled out of an untyped container, a method detached from its
+receiver (`const { update } = query`), or a storage bucket handle passed in on its own
+(`bucket.upload(...)`). For the two passed-in-client helpers it does not prove which client the
+callers pass. It says nothing about code outside the admin import closure.
 
 ## What the public steps prove
 
