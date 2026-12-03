@@ -19,9 +19,12 @@ is reachable). When `AllowLate=FALSE`, late events — including late
 duplicates — are switched off.
 
 Safety counterexample lengths are from single-worker BFS (`-workers 1`).
-Inv 1 liveness traces and their lengths vary between runs; §3a gives one
-example per config from a later `-workers 1` batch. Other §3a sequences
-are safety traces, which were stable under `-workers 1`.
+Inv 1 and Inv 1b are liveness properties, so their traces are not unique
+across `-workers 1` runs: Inv 1 lengths vary (8–9 states when
+`AllowLate=TRUE`; 12 when `FALSE`), and Inv 1b is always 9 states but
+the step order varies. §3a gives one example of each from a later
+`-workers 1` batch. The other §3a sequences are safety traces, which
+were stable under `-workers 1`.
 
 `Next` is one named disjunct per action. Because `events` is a variable,
 TLC would label `\E e \in events : Deliver(e)` as `Next`, so the spec
@@ -180,7 +183,7 @@ stuttering state.
 | Inv 2′ `AtMostOneChargePerSubmission` | `Submit, CreateSession, AttachOk, Pay, DupDiffPIAny` (6 states): `Pay` adds charge (row 1, PI 1); `DupDiffPIAny` emits a different-PI completion for the same row and adds charge (row 1, PI 3). No delivery is involved. Depends on `AllowDupDiffPI`, an over-approximation of Stripe. |
 | Inv 1c `NoFlaggedCharge` | `Submit, CreateSession, AttachOk, PayLate, DeliverAny` (6 states): charge on a row that is flagged `payment_recovery_required` and stays `pending`. |
 | Inv 1 `EveryChargeResolves` | Liveness traces and their lengths vary between `-workers 1` runs. With `AllowLate=TRUE`, five runs gave 8 or 9 states in different orders (late payment stranded: §4.1). One example, 8 states: `Submit, CreateSession, AttachOk, PayLate, DeliverAny, Cron, stutter`. With `AllowLate=FALSE` the length stayed 12 states; the cause is §4.3 refund-before-completion or §4.4 a second charge on one row, and not every run includes `DupDiffPIAny`. One example (no `DupDiffPIAny`, §4.3): `Submit, CreateSession, AttachOk, Pay, Tick, StripeRefund, DeliverAny, DupSamePIAny, DeliverAny, DeliverAny, stutter`. |
-| Inv 1b `RecoveryHasExit` | `Submit, CreateSession, AttachOk, PayLate, DupDiffPIAny, DeliverAny, DeliverAny, stutter` (9 states): flag set, then never cleared. Copied from this run's TLC output (`AllowLate=TRUE`). Liveness; not unique. The `DupDiffPIAny` step is TLC's choice in this lasso, not required to exhibit the hole. Holds with `AllowLate=FALSE` (flag never set). |
+| Inv 1b `RecoveryHasExit` | Liveness; always 9 states under `-workers 1` when `AllowLate=TRUE`, but the step order varies. Four runs produced three orders. One example: `Submit, CreateSession, AttachOk, PayLate, DeliverAny, DupSamePIAny, DeliverAny, stutter`. The extra `DupSamePIAny`/`DupDiffPIAny` step is TLC's choice in the lasso, not required to exhibit the hole (flag set, then never cleared). Holds with `AllowLate=FALSE` (flag never set). |
 | Probe `NoExpiredToPaid` | `Submit, CreateSession, AttachOk, Pay, Tick, Cron, DeliverAny` (8 states): on-time payment delivered after the expiry cron turns an expired row paid. |
 | Probe `RefundedMeansFull` | `Submit, CreateSession, AttachOk, Pay, StripeRefund, DeliverAny, DeliverAny` (8 states): a partial refund sets `refunded`. |
 | Inv 3′ `RefundedFrozen` | `Submit, CreateSession, AttachOk, Pay, StripeRefund, DeliverAny, DeliverAny, DupSamePIAny, DeliverAny` (10 states): on-time pay then refund are applied; a late same-PI duplicate (`DupSamePIAny`) delivered afterwards sets `payment_recovery_required` on the refunded row. |
@@ -199,9 +202,10 @@ took the M3:102-115 branch (ignored or rejected). The hand trace was
 right: in the code the late check (M3:84-100) runs before the
 paid/refunded check (M3:102-115), and a duplicate is a new Stripe event
 with its own `created` timestamp, so a late new-id completion flags a paid
-or refunded row. With `AllowLate=TRUE`, so a duplicate may be late independently of the original, TLC confirms both
-violations (10 and 8 states above). "A late duplicate flags a
-paid/refunded row" is finding F3, confirmed.
+or refunded row. With `AllowLate=TRUE` (so a duplicate may be late
+independently of the original), TLC confirms both violations (10 and 8
+states above). "A late duplicate flags a paid/refunded row" is finding
+F3, confirmed.
 
 ## 4. Counterexample sketches (hand-traced; TLC confirmation in §3a)
 
