@@ -50,8 +50,8 @@ grant execute on function onzio_private.club_access_decision(uuid) to service_ro
 
 -- Full row for the admin path.
 -- authenticated callers get a row only when onzio_private.can_read_club is
--- true: aal2 + active membership + club not archived, or the club is already
--- publicly open. It does not check session freshness.
+-- true: fresh session (amr within 30 days) + active membership + club not
+-- archived, or the club is publicly open; no aal2 check.
 -- service_role always gets a row. anon has no execute grant.
 -- admin = 'edit' here is the club's edit state, not proof the current session
 -- can edit; onzio_private.can_mutate_content is the real edit gate.
