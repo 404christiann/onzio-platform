@@ -7,10 +7,12 @@ import { describe, expect, it } from "vitest";
 // that route checks the session and club role and calls revalidateClub (see
 // tests/architecture/editor-routes-revalidate.test.ts). A direct browser client would bypass both.
 // Storage uploads through the admin-client's .storage are fine: they do not import a banned module.
-// Admin code may still load browser-client code indirectly: every local module (lib/, components/,
-// hooks/, app/, ...) reachable from admin files through the import graph that imports a browser client
-// (found dynamically, so a new helper or shared component is covered at once), and every allowlisted
-// admin file, must make no insert/update/upsert/delete/rpc call.
+// Admin code may still reach a direct write indirectly, e.g. components/Nav.tsx passing a browser client
+// into a lib helper that calls .update on it without importing any client itself. So every local module
+// (lib/, components/, hooks/, app/, ...) reachable from admin files through the import graph is
+// write-checked (no insert/update/upsert/delete/rpc call) unless it is exempt by the rule at
+// isWriteExempt below: it imports lib/admin-client or a server-only Supabase client, and no browser
+// client. Allowlisted admin files and EXTRA_ROOTS are always write-checked.
 
 const root = resolve(import.meta.dirname, "../..");
 const ADMIN_DIRS = ["app/admin", "components/admin"];
@@ -49,12 +51,56 @@ const WRITE_CALL_RE = new RegExp(`\\.\\s*(${WRITE_METHODS.join("|")})\\s*\\(`, "
 
 // The one sanctioned admin writer: lib/admin-client.ts writes only by fetch to /api/admin/data
 // (and the storage/media routes). It imports lib/supabase-browser for the auth session, so it is
-// excluded from the read-only helper set and checked on its own below.
+// excluded from the write-checked set and checked on its own below.
 const SANCTIONED_WRITER = "lib/admin-client.ts";
+const ADMIN_CLIENT_MODULE = "lib/admin-client";
+// Server-only Supabase clients (plus createServerClient from @supabase/ssr). A file using one cannot
+// run as a browser helper, so its writes do not bypass /api/admin/data from the admin's browser.
+const SERVER_CLIENT_LOCAL = new Set(["lib/supabase-server", "lib/supabase-service-role"]);
 
 // Per file, per method: a write-looking call that is not a Supabase write. One-line reason each; the
-// rot check fails if the file is no longer checked or the method no longer matches in it.
-const WRITE_CALL_EXCEPTIONS: Record<string, Partial<Record<WriteMethod, string>>> = {};
+// rot check fails if the file is no longer write-checked or the method no longer matches in it.
+const MAP_SET_DELETE = "Map/Set .delete( only; no Supabase client in this file.";
+const WRITE_CALL_EXCEPTIONS: Record<string, Partial<Record<WriteMethod, string>>> = {
+  "components/admin/AdminSectionRail.tsx": { delete: MAP_SET_DELETE },
+  "components/admin/AdminTabs.tsx": { delete: MAP_SET_DELETE },
+  "components/admin/ClassicAnalyticsPage.tsx": { update: 'Chart.js chart.update("none") redraw; not a Supabase call.' },
+  "components/admin/homepage/ClassicHomepageEditor.tsx": { delete: MAP_SET_DELETE },
+  "components/admin/homepage/HeroVideoControl.tsx": { delete: MAP_SET_DELETE },
+  "components/admin/news/NewsArticleFields.tsx": { update: "NewsFieldsApi.update patches the local editor draft; not a Supabase call." },
+  // Real table writes in helpers whose only admin-client import is type-only, so isWriteExempt does not
+  // exempt them. Each types its client parameter as ReturnType<typeof createClient> from
+  // `import type { createClient } from "@/lib/admin-client"`; every current caller passes createClient()
+  // from lib/admin-client (the /api/admin/data route).
+  "components/admin/roster/rose-city/rose-city-roster-save.ts": {
+    insert: "players insert (:69) on RosterClient = ReturnType<typeof createClient> (type-only admin-client import); callers pass the admin client.",
+    update: "players update (:63, :93) on RosterClient = ReturnType<typeof createClient> (type-only admin-client import); callers pass the admin client.",
+    upsert: "season seed table upsert (:35) on RosterClient = ReturnType<typeof createClient> (type-only admin-client import); callers pass the admin client.",
+  },
+  "lib/season-totals-save.ts": {
+    upsert: "player/goalkeeper season stats and adjustments upserts (:95, :98, :106, :109); param typed ReturnType<typeof createClient> from a type-only admin-client import; callers pass the admin client.",
+  },
+  "components/admin/schedule/rose-city/rose-city-schedule-save.ts": {
+    insert: "MatchesApi.insert adapter; RoseCityScheduleEditor builds it on createClient() from lib/admin-client.",
+    update: "MatchesApi.update adapter; RoseCityScheduleEditor builds it on createClient() from lib/admin-client.",
+  },
+  "components/admin/sponsors/classic-sponsors-save.ts": {
+    insert: "SponsorWriter.insert adapter; ClassicSponsorsPage/RoseCitySponsorsEditor build it on lib/admin-client.",
+    update: "SponsorWriter.update adapter; ClassicSponsorsPage/RoseCitySponsorsEditor build it on lib/admin-client.",
+  },
+  "components/admin/stats/CombinedStatsPage.tsx": { delete: MAP_SET_DELETE },
+  "components/admin/stats/StatsWorkspace.tsx": { delete: MAP_SET_DELETE },
+  "components/admin/stats/rose-city/RoseCityStatsPage.tsx": { delete: MAP_SET_DELETE },
+  "components/admin/ui/AdminPhotoManager.tsx": { delete: MAP_SET_DELETE },
+  "components/admin/ui/AdminToast.tsx": { delete: MAP_SET_DELETE },
+  "components/admin/ui/UnsavedGuardDialog.tsx": { delete: MAP_SET_DELETE },
+  "components/admin/ui/useAnimatedList.ts": { delete: MAP_SET_DELETE },
+  "components/telemetry/logo-seen.ts": { delete: MAP_SET_DELETE },
+  "lib/academy-page-scroll-lock.ts": { delete: MAP_SET_DELETE },
+  "lib/club-route-change.ts": { delete: MAP_SET_DELETE },
+  "lib/homepage-editor/hero-video-upload.ts": { delete: MAP_SET_DELETE },
+  "lib/homepage-editor/recovery-storage.ts": { delete: "Map .delete( and IndexedDB cursor.delete() for local drafts; no Supabase client." },
+};
 
 // Imports that are not code modules and so have no file to follow.
 const ASSET_IMPORT_RE = /\.(?:css|scss|sass|svg|png|jpe?g|gif|webp|avif|ico|json|md|txt|woff2?)$/i;
@@ -71,19 +117,36 @@ function walk(dir: string): string[] {
 
 const read = (path: string) => readFileSync(resolve(root, path), "utf8");
 
-type ImportRef = { specifier: string; clause: string };
+// typeOnly: the import binds no runtime value (import type / export type, every named binding marked
+// `type`, or typeof import("...")). It is still followed in the import graph and still counts as a
+// banned import, but it never earns a write-check exemption.
+type ImportRef = { specifier: string; clause: string; typeOnly: boolean };
+
+// `{ type A, type B as C }` with every binding type-only. A default or namespace binding is a value.
+function allNamedBindingsTypeOnly(clause: string): boolean {
+  const named = clause.match(/^\{([^}]*)\}$/);
+  if (!named) return false;
+  const bindings = named[1].split(",").map((b) => b.trim()).filter(Boolean);
+  return bindings.length > 0 && bindings.every((b) => /^type\s/.test(b));
+}
 
 // Static imports, side-effect imports, re-exports, dynamic import() and require().
 function importsOf(source: string): ImportRef[] {
   const refs: ImportRef[] = [];
   const fromRe = /\b(?:import|export)\s+([^;]*?)\s*from\s*["']([^"']+)["']/g;
   const bareRe = /\bimport\s*["']([^"']+)["']/g;
-  const callRe = /\b(?:import|require)\s*\(\s*["']([^"']+)["']\s*\)/g;
-  for (const m of source.matchAll(fromRe)) refs.push({ specifier: m[2], clause: m[1] });
-  for (const m of source.matchAll(bareRe)) refs.push({ specifier: m[1], clause: "" });
-  for (const m of source.matchAll(callRe)) refs.push({ specifier: m[1], clause: "*" });
+  const callRe = /(\btypeof\s+)?\b(?:import|require)\s*\(\s*["']([^"']+)["']\s*\)/g;
+  for (const m of source.matchAll(fromRe)) {
+    const clause = m[1];
+    refs.push({ specifier: m[2], clause, typeOnly: /^type\s/.test(clause) || allNamedBindingsTypeOnly(clause) });
+  }
+  for (const m of source.matchAll(bareRe)) refs.push({ specifier: m[1], clause: "", typeOnly: false });
+  for (const m of source.matchAll(callRe)) refs.push({ specifier: m[2], clause: "*", typeOnly: m[1] !== undefined });
   return refs;
 }
+
+// The clause without its `type X` named bindings, so a type-only binding never matches a value name.
+const valueBindings = (clause: string) => clause.replace(/\btype\s+[\w$]+(?:\s+as\s+[\w$]+)?/g, "");
 
 // "@/lib/x" and relative "../../lib/x(.ts)(/index)" both become "lib/x" (any directory, not only lib/).
 // Package imports return null.
@@ -106,6 +169,28 @@ function bannedImports(file: string, source: string): string[] {
     }
   }
   return hits;
+}
+
+// Write-check exemption rule. A file reached from admin code (except SANCTIONED_WRITER, checked on its
+// own) is write-checked unless it imports no banned browser client and either:
+//   (a) value-imports lib/admin-client ("@/lib/admin-client" or a relative path): its .from(...).update
+//       etc. run on the admin-client, which POSTs to /api/admin/data; or
+//   (b) value-imports a server-only Supabase client (lib/supabase-server, lib/supabase-service-role, or
+//       createServerClient from @supabase/ssr): it cannot run as a browser helper.
+// Every other reached file with a write call fails, including a helper that imports no client at all
+// and writes on a client passed in as an argument (that client may be a browser client).
+// Type-only imports do NOT count: import type { createClient } from "@/lib/admin-client",
+// import { type createClient } from ..., export type { ... } from ..., and typeof import("...") prove
+// only a parameter's type, not which client the caller passes, so such a file is write-checked. Its
+// real table writes need WRITE_CALL_EXCEPTIONS entries naming the callers that pass the admin client.
+function isWriteExempt(file: string, source: string): boolean {
+  if (bannedImports(file, source).length > 0) return false;
+  return importsOf(source).some(({ specifier, clause, typeOnly }) => {
+    if (typeOnly) return false;
+    const local = toRepoModule(file, specifier);
+    if (local === ADMIN_CLIENT_MODULE || (local !== null && SERVER_CLIENT_LOCAL.has(local))) return true;
+    return specifier === SSR_PACKAGE && /\bcreateServerClient\b/.test(valueBindings(clause));
+  });
 }
 
 // "dir/x" -> the file it loads: dir/x.ts, dir/x.tsx, dir/x/index.ts or dir/x/index.tsx.
@@ -163,12 +248,18 @@ const allFiles = ADMIN_DIRS.flatMap(walk);
 const checkedFiles = allFiles.filter((path) => !(path in ALLOWLIST));
 const closure = importClosure([...allFiles, ...EXTRA_ROOTS]);
 // Local modules admin code loads (any directory, roots included) that import a browser Supabase client
-// themselves. lib/admin-client.ts is excluded and checked on its own below.
+// themselves. lib/admin-client.ts is excluded and checked on its own below. Used for discovery sanity
+// checks; the write check covers the wider writeCheckedModules set.
 const browserClientModules = closure.reached.filter(
   (path) => path !== SANCTIONED_WRITER && bannedImports(path, read(path)).length > 0,
 );
 const browserClientLibHelpers = browserClientModules.filter((path) => path.startsWith("lib/"));
-const readOnlyCheckedFiles = new Set([...browserClientModules, ...Object.keys(ALLOWLIST)]);
+// Every reached module (except SANCTIONED_WRITER) that isWriteExempt does not exempt. Includes every
+// browser-client module, since a banned import voids both exemptions.
+const writeCheckedModules = closure.reached.filter(
+  (path) => path !== SANCTIONED_WRITER && !isWriteExempt(path, read(path)),
+);
+const writeCheckedFiles = new Set([...writeCheckedModules, ...Object.keys(ALLOWLIST), ...EXTRA_ROOTS]);
 
 describe("admin file discovery", () => {
   it("finds admin files, including ones that write through lib/admin-client", () => {
@@ -270,13 +361,52 @@ describe("import closure discovery", () => {
   });
 });
 
-describe("local modules that admin code loads and that import a browser client stay read-only", () => {
-  // Admin code imports these (directly or through other local modules, in any directory), and they reach
-  // Supabase with a browser client. A write here would run in the admin's browser and bypass /api/admin/data.
-  it.each(browserClientModules)("%s", (path) => {
+describe("write-check exemption rule", () => {
+  const file = "lib/example.ts";
+  it.each([
+    ['import { createClient } from "@/lib/admin-client";\ndb.from("t").update({});'],
+    ['import { createClient } from "../lib/admin-client";\ndb.from("t").update({});'],
+    ['import { createClient } from "@/lib/supabase-server";\ndb.from("t").update({});'],
+    ['import { createServiceRoleClient } from "@/lib/supabase-service-role";\ndb.from("t").insert({});'],
+    ['import { createServerClient } from "@supabase/ssr";\ndb.from("t").upsert({});'],
+    // A value binding alongside type-only ones is still a value import.
+    ['import { type Row, createClient } from "@/lib/admin-client";\ndb.from("t").update({});'],
+  ])("exempts %s", (source) => {
+    expect(isWriteExempt(file, source)).toBe(true);
+  });
+
+  it.each([
+    // No client import: writes on an injected client (the lib/zz-save.ts shape).
+    ['export async function save(db: Db) { await db.from("players").update({ hometown }); }'],
+    ['import { fetchActiveSeason } from "@/lib/queries";\ndb.from("t").delete();'],
+    // A banned browser client voids the admin-client and server-client exemptions.
+    ['import { createClient } from "@/lib/admin-client";\nimport { createClient as b } from "@/lib/supabase-browser";'],
+    ['import { createClient } from "@/lib/supabase-server";\nimport { supabase } from "@/lib/supabase";'],
+    ['import { createServerClient, createBrowserClient } from "@supabase/ssr";'],
+    // Type-only imports prove a parameter type, not the runtime client.
+    ['import type { createClient } from "@/lib/admin-client";\nclient.from("t").update({});'],
+    ['import { type createClient } from "@/lib/admin-client";\nclient.from("t").update({});'],
+    ['type C = ReturnType<typeof import("@/lib/admin-client").createClient>;\nclient.from("t").update({});'],
+    ['export type { AdminClient } from "@/lib/admin-client";\nclient.from("t").update({});'],
+    ['import type { createClient } from "@/lib/supabase-server";\nclient.from("t").update({});'],
+    ['import { type createServerClient } from "@supabase/ssr";\nclient.from("t").update({});'],
+    ['import type { createServerClient } from "@supabase/ssr";\nclient.from("t").update({});'],
+    // lib/admin-client-like names are not lib/admin-client.
+    ['import { x } from "@/lib/admin-client-helpers";'],
+  ])("write-checks %s", (source) => {
+    expect(isWriteExempt(file, source)).toBe(false);
+  });
+});
+
+describe("local modules that admin code loads make no unexempted write calls", () => {
+  // Admin code imports these (directly or through other local modules, in any directory). Unless
+  // isWriteExempt exempts a file (admin-client or server-only client, no browser client), a write here
+  // could run in the admin's browser on a browser client (its own or one passed in) and bypass
+  // /api/admin/data.
+  it.each(writeCheckedModules)("%s", (path) => {
     expect(
       unexemptedWriteCalls(path),
-      `${path} is loaded by admin UI code and imports a browser Supabase client, so it must not insert/update/upsert/delete/rpc; move the write to createClient() from "@/lib/admin-client"`,
+      `${path} is loaded by admin UI code and is not exempt (no lib/admin-client or server-only client import without a browser client), so it must not insert/update/upsert/delete/rpc; move the write to createClient() from "@/lib/admin-client"`,
     ).toEqual([]);
   });
 });
@@ -318,8 +448,8 @@ describe("write-call exceptions", () => {
   it("every entry has a reason, is a checked file, and still matches", () => {
     const problems: string[] = [];
     for (const [path, methods] of Object.entries(WRITE_CALL_EXCEPTIONS)) {
-      if (!readOnlyCheckedFiles.has(path)) {
-        problems.push(`${path}: no longer a checked browser-client module or allowlisted file; remove its exception`);
+      if (!writeCheckedFiles.has(path)) {
+        problems.push(`${path}: no longer a write-checked module, allowlisted file, or explicit root; remove its exception`);
         continue;
       }
       const matched = new Set(writeCalls(read(path)).map((call) => call.method));
