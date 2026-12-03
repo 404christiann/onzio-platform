@@ -2,6 +2,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { previewDocumentReady } from "@/components/admin/preview-frame-document";
 import { usePreviewLinkGuard } from "@/components/admin/ui/editor-kit/previewLinkGuard";
 import { useDelayedLoading } from "@/components/admin/ui/useDelayedLoading";
 import { EditableRegion } from "@/components/admin/ui/EditableRegion";
@@ -95,7 +96,7 @@ function Frame({ children, phone, selected, onSelect, host, classic, loading, in
     let generation = 0;
     const mount = () => {
       const doc = frame.contentDocument;
-      if (!doc) return;
+      if (!previewDocumentReady(doc)) return;
       doc.documentElement.lang = "en";
       doc.documentElement.className = document.documentElement.className.replace(/\bdark\b/g, "");
       const syncStyles = () => {
