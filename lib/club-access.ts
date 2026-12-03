@@ -93,6 +93,8 @@ type AdminClubAccess = {
   kind: string;
   publicAccess: string;
   adminAccess?: AdminAccess;
+  // The decider's reason when it was read (e.g. operator_hold, suspended, grace).
+  accessReason?: string;
 };
 
 /**
@@ -115,14 +117,20 @@ export function canMutateContentFor(club: AdminClubAccess): boolean {
 
 /**
  * Which billing banner the admin shell shows for a customer club.
- * "suspended": content changes are paused (the decider says billing_only, or,
+ * "operator_hold": the site is paused by Onzio (the decider reason is
+ * operator_hold). Not a billing problem.
+ * "suspended": content changes are paused because billing is suspended (the
+ * decider says billing_only for a reason other than an operator hold, or,
  * without a decider value, the stored latch is suspended).
  * "grace": billing needs attention but editing continues (stored grace, or a
  * stored suspended latch the clock overrode while the decider still says edit).
  * Without a decider value this is exactly the stored-value rule used before.
  */
-export function adminBillingBanner(club: AdminClubAccess): "grace" | "suspended" | null {
+export function adminBillingBanner(
+  club: AdminClubAccess,
+): "grace" | "suspended" | "operator_hold" | null {
   if (club.kind !== "customer") return null;
+  if (club.accessReason === "operator_hold") return "operator_hold";
   if (club.adminAccess === undefined) {
     if (club.publicAccess === "grace") return "grace";
     if (club.publicAccess === "suspended") return "suspended";

@@ -211,7 +211,11 @@ describe("About and Logo content independent of display", () => {
   it.each(["archived", "suspended"])("denies fresh writes and replay after %s", async state => {
     const body = await request(); await save(body); await db.query("reset role");
     if (state === "archived") await db.query("update onzio.clubs set lifecycle='archived',public_access='suspended',archived_at=now() where id=$1", [club]);
-    else await db.query("update onzio.clubs set kind='customer',public_access='suspended' where id=$1", [club]);
+    else {
+      await db.query("update onzio.clubs set kind='customer',public_access='suspended' where id=$1", [club]);
+      await db.query("select set_config('request.jwt.claims',$1,true)", [JSON.stringify({ role: "service_role" })]);
+      await db.query("select onzio_private.set_club_operator_hold($1, 'operator_suspend', 'test', 'test')", [club]);
+    }
     await actor(); await denied(body, "NOT_AUTHORIZED"); await denied({ ...body, operationId: randomUUID() }, "NOT_AUTHORIZED");
   });
   it.each(["onboarding", "grace"])("allows hidden maintenance during %s", async state => {

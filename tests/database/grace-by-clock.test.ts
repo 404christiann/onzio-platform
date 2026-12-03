@@ -75,18 +75,20 @@ function facts(timing: Timing): { paidThrough: string | null; graceEndsAt: strin
 
 const CLOSED_BY_HOLD: Decision = { public_site: "closed", admin: "billing_only", reason: "operator_hold" };
 const OPEN_OVER_LATCH: At = { public_site: "open", admin: "edit", reason: "grace", basis: "clock_open" };
+const OPEN_OVER_LATCH_LIVE: At = { public_site: "open", admin: "edit", reason: "live", basis: "clock_open" };
 
-// Truth table rows 1-14 at p_at = P, without an operator hold (round 1: for a
-// lapsed customer club the clock decides from closes_at whatever the stored
-// live/grace/suspended says; a stored 'suspended' with no lapsed status still
-// closes, as in #283).
+// Truth table at p_at = P, without an operator hold. A stored 'suspended' never
+// closes a club on its own: a lapsed club follows the clock, a non-lapsed
+// customer club stays open (reason live).
 function expectedAt(lifecycle: Lifecycle, kind: Kind, access: PublicAccess, status: Status, timing: Timing): At {
   const base = expected283(lifecycle, kind, access);
-  const subject = lifecycle === "active" && kind === "customer" && access !== "preview" && LAPSED.has(status);
-  if (subject && timing === "unresolved") return { ...CLOSED_BY_BILLING, basis: "unresolved" }; // row 14
-  if (subject && timing === "past") return { ...CLOSED_BY_BILLING, basis: "clock" }; // rows 11, 13
-  if (subject && access === "suspended") return OPEN_OVER_LATCH; // row 7b: latch overridden, still in grace
-  return { ...base, basis: "stored" }; // rows 1-7, 8-10, 12
+  const billable = lifecycle === "active" && kind === "customer" && access !== "preview";
+  const lapsed = LAPSED.has(status);
+  if (billable && access === "suspended" && !lapsed) return OPEN_OVER_LATCH_LIVE;
+  if (billable && lapsed && timing === "unresolved") return { ...CLOSED_BY_BILLING, basis: "unresolved" }; // row 14
+  if (billable && lapsed && timing === "past") return { ...CLOSED_BY_BILLING, basis: "clock" }; // rows 11, 13
+  if (billable && lapsed && access === "suspended") return OPEN_OVER_LATCH; // still in grace or under an extension
+  return { ...base, basis: "stored" }; // rows 1-6, 8-10, 12
 }
 
 // The same cell with an operator hold row. The hold only applies to an active
@@ -544,11 +546,23 @@ describe("club_access_at: the boundary second", () => {
     );
     await asOwner();
     expect(rows[0]).toEqual({ at_deadline: OPEN_OVER_LATCH, after: { ...CLOSED_BY_BILLING, basis: "clock" } });
-    // Not lapsed: the stored latch still closes (#283 parity), whatever the dates say.
+    // Not lapsed: a stored 'suspended' never closes the club on its own.
     for (const status of ["active", "trialing", "incomplete", "paused", "null", "none"] as Status[]) {
       await setSubscription(id, status, "2026-11-11 23:16:28+00", deadline);
-      expect(await accessAt(id, "2026-12-01 00:00:00+00"), status).toEqual([{ ...CLOSED_BY_BILLING, basis: "stored" }]);
+      expect(await accessAt(id, "2026-12-01 00:00:00+00"), status).toEqual([OPEN_OVER_LATCH_LIVE]);
     }
+  });
+
+  it("keeps a non-lapsed customer club with a stored suspended open, and closes the same club with a hold", async () => {
+    const id = await createClub({ lifecycle: "active", kind: "customer", access: "suspended" });
+    await setSubscription(id, "active", "2026-12-24 00:00:00+00", null);
+    expect(await accessAt(id, "2026-12-03 00:00:00+00")).toEqual([OPEN_OVER_LATCH_LIVE]);
+    expect(await decision(id)).toEqual([{ public_site: "open", admin: "edit", reason: "live" }]);
+    await setHold(id, "operator_suspend");
+    expect(await decision(id)).toEqual([CLOSED_BY_HOLD]);
+    expect(await basisNow(id)).toBe("hold");
+    await setHold(id, null, "Hold lifted");
+    expect(await decision(id)).toEqual([{ public_site: "open", admin: "edit", reason: "live" }]);
   });
 });
 

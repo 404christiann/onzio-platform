@@ -60,7 +60,19 @@ describe("admin access helpers: decider value present", () => {
     expect(canMutateContentFor(club)).toBe(false);
   });
 
-  it("shows the suspended banner for a live-latched club under an operator hold", () => {
+  it("shows the operator-hold banner, not the billing one, when the decider reason is operator_hold", () => {
+    const club = {
+      lifecycle: "active",
+      kind: "customer",
+      publicAccess: "live",
+      adminAccess: "billing_only" as const,
+      accessReason: "operator_hold",
+    };
+    expect(adminBillingBanner(club)).toBe("operator_hold");
+    expect(canMutateContentFor(club)).toBe(false);
+  });
+
+  it("falls back to the suspended banner when billing_only has no operator_hold reason", () => {
     const club = { lifecycle: "active", kind: "customer", publicAccess: "live", adminAccess: "billing_only" as const };
     expect(adminBillingBanner(club)).toBe("suspended");
     expect(canMutateContentFor(club)).toBe(false);

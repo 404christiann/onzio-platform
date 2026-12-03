@@ -226,7 +226,11 @@ describe("Tryouts content independent of display", () => {
   it.each(["archived", "suspended", "expired", "membership"])("requires current %s authority before fresh save, replay and status", async kind => {
     const body = await request(); await save(body); await db.query("reset role");
     if (kind === "archived") await db.query("update onzio.clubs set lifecycle='archived',public_access='suspended' where id=$1", [club]);
-    if (kind === "suspended") await db.query("update onzio.clubs set kind='customer',public_access='suspended' where id=$1", [club]);
+    if (kind === "suspended") {
+      await db.query("update onzio.clubs set kind='customer',public_access='suspended' where id=$1", [club]);
+      await db.query("select set_config('request.jwt.claims',$1,true)", [JSON.stringify({ role: "service_role" })]);
+      await db.query("select onzio_private.set_club_operator_hold($1, 'operator_suspend', 'test', 'test')", [club]);
+    }
     if (kind === "membership") await db.query("update onzio.club_members set status='removed',removed_at=now() where club_id=$1 and user_id=$2", [club, USER_IDS.ownerAal2]);
     await actor(USER_IDS.ownerAal2, kind === "expired" ? 31 : 0); await denied(body, "NOT_AUTHORIZED"); await denied({ ...body, operationId: randomUUID() }, "NOT_AUTHORIZED"); await rejected(() => load(body.operationId), "NOT_AUTHORIZED");
     if (kind === "suspended") expect((await load()).page).toEqual(page);

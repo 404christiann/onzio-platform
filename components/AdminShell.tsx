@@ -428,6 +428,11 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
               ) : null}
             </div>
           ) : null}
+          {billingBanner === "operator_hold" ? (
+            <div className="mx-auto mb-6 max-w-7xl rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+              This site is paused by Onzio. Contact support to restore access.
+            </div>
+          ) : null}
           {billingBanner === "suspended" ? (
             <div className="mx-auto mb-6 max-w-7xl rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
               Content changes are paused while billing is suspended.

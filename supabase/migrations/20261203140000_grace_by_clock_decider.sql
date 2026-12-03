@@ -8,12 +8,14 @@
 -- nothing on a database without that club.
 --
 -- The decider (club_access_at) is the only authority. A stored
--- clubs.public_access = 'suspended' no longer closes a customer club whose
--- subscription is lapsed while the clock (paid_through, Stripe grace or a valid
--- operator extension) still says open, so neither the Stripe webhook nor the
--- lifecycle cron can undo an extension. An operator who wants a club down on
--- purpose uses the explicit hold (onzio_private.set_club_operator_hold), which
--- beats the clock and every extension.
+-- clubs.public_access = 'suspended' never closes a club on its own, lapsed or
+-- not. After this migration a club is closed only by: archived or kind rules,
+-- the preview hold, the operator hold, or the billing clock (a lapsed
+-- subscription past greatest(paid_through, grace_ends_at, a valid extension)).
+-- The stored suspended value is a cache the webhook and cron write; it cannot
+-- close a paying club, and it cannot undo an extension. An operator who wants
+-- a club down on purpose uses onzio_private.set_club_operator_hold, which beats
+-- the clock and every extension.
 --
 -- Objects:
 -- * onzio_private.club_grace_extensions            new table: append-only operator grace
@@ -79,6 +81,22 @@
 -- (d7a41762-5158-496e-b415-c83c01ab5c70) to record the Dec 2 manual takedown
 -- (audit_events id 1626) as an explicit hold. Idempotent; a no-op where that
 -- club row does not exist (local and CI databases).
+--
+-- Apply-time verification (read-only, after this migration applies, before
+-- treating the go as successful). Expected result: 0 rows, because Diverse
+-- City is backfilled to a hold and a stored 'suspended' alone no longer
+-- closes anyone. If the select returns any row, stop.
+--
+--   select club.id, club.slug, club.lifecycle, club.kind, club.public_access,
+--          subscription.status, subscription.paid_through, subscription.grace_ends_at,
+--          access.public_site, access.admin, access.reason, access.basis
+--   from onzio.clubs club
+--   left join onzio.club_subscriptions subscription on subscription.club_id = club.id
+--   left join onzio_private.club_operator_holds hold on hold.club_id = club.id
+--   cross join lateral onzio_private.club_access_at(club.id, now()) access
+--   where club.public_access = 'suspended'
+--     and hold.club_id is null
+--     and access.public_site = 'open';
 --
 -- Deferred (not in this migration): run_billing_lifecycle convergence (writing the
 -- latch to 'suspended' for clubs the clock closed) and its per-run audit row,
@@ -190,16 +208,15 @@ comment on table onzio_private.club_operator_holds is
 --     stored live/grace, status not lapsed
 --                                 open / edit / stored value               basis stored
 --     stored suspended, status not lapsed (active, null, no row,
---     incomplete, paused, trialing): no billing facts for the clock to
---     override, so #283's latch still closes
---                                 closed / billing_only / suspended        basis stored
+--     incomplete, paused, trialing): the cache is ignored
+--                                 open / edit / live                       basis clock_open
 -- lapsed = status in (past_due, canceled, unpaid, incomplete_expired).
 -- closes_at = greatest(paid_through, grace_ends_at, latest valid extension), nulls
 -- ignored. basis is one of: stored, hold, clock, clock_open, unresolved.
 -- clock_open means a stored 'suspended' (written by the webhook, the cron or a
--- person) was overridden because the clock still says open (in grace or a
--- valid extension). Every non-lapsed, unheld output equals #283's
--- club_access_decision.
+-- person) was overridden: a lapsed club still in grace or under a valid
+-- extension (reason grace), or a non-lapsed club (reason live). A stored
+-- suspended never closes a club on its own.
 create or replace function onzio_private.club_access_at(p_club_id uuid, p_at timestamptz)
 returns table (public_site text, admin text, reason text, basis text)
 language sql
@@ -240,6 +257,7 @@ as $$
         when not facts.billable then 'stored'
         when facts.held then 'hold'
         when facts.public_access not in ('live', 'grace', 'suspended') then 'stored'
+        when not facts.lapsed and facts.public_access = 'suspended' then 'clock_open'
         when not facts.lapsed then 'stored'
         when facts.closes_at is null then 'unresolved'
         when p_at is null or p_at > facts.closes_at then 'clock'
@@ -273,7 +291,8 @@ as $$
     case
       when club.rule_basis = 'hold' then 'operator_hold'
       when club.rule_basis in ('clock', 'unresolved') then 'suspended'
-      when club.rule_basis = 'clock_open' then 'grace'
+      when club.rule_basis = 'clock_open' then
+        case when club.lapsed then 'grace' else 'live' end
       when club.lifecycle = 'archived' then 'archived'
       when club.lifecycle = 'onboarding' then 'onboarding'
       when club.lifecycle = 'active' and club.public_access = 'live' then 'live'
@@ -1189,5 +1208,9 @@ begin
 end
 $backfill$;
 -- <<< diverse-city-hold-backfill
+
+-- Apply-time verification (do not run from this file). After apply, run the
+-- read-only select documented in the header. Expected: 0 rows. If not 0, stop
+-- before treating the migration go as successful.
 
 notify pgrst, 'reload schema';

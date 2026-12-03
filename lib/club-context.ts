@@ -30,6 +30,8 @@ export type ClubContext = {
   // Absent on public resolution or when the read fails; the admin then falls
   // back to the stored publicAccess (lib/club-access.ts canMutateContentFor).
   adminAccess?: AdminAccess;
+  // The decider's reason when it was read (e.g. operator_hold). Absent with adminAccess.
+  accessReason?: string;
 };
 
 // A query failure is not a miss: UNKNOWN_TENANT becomes a 404 that route-level ISR would cache for
@@ -123,7 +125,7 @@ const resolveDatabaseContext = cache(
       store_enabled: boolean;
     };
 
-    const [{ data: primary }, membership, presentationTemplateKey, adminAccess] =
+    const [{ data: primary }, membership, presentationTemplateKey, deciderAccess] =
       await Promise.all([
         onzio
           .from("club_domains")
@@ -145,7 +147,7 @@ const resolveDatabaseContext = cache(
               .then(({ data }) => data)
           : Promise.resolve(null),
         resolvePublishedPresentationTemplateKey(onzio, club.id),
-        userId ? resolveAdminAccess(onzio, club.id) : Promise.resolve(undefined),
+        userId ? resolveDeciderAccess(onzio, club.id) : Promise.resolve({}),
       ]);
 
     let role: ClubContext["role"] = null;
@@ -168,7 +170,7 @@ const resolveDatabaseContext = cache(
       secondaryColor: club.secondary_color,
       presentationTemplateKey,
       storeEnabled: club.store_enabled,
-      ...(adminAccess ? { adminAccess } : {}),
+      ...deciderAccess,
     };
   },
 );
@@ -185,21 +187,31 @@ type OnzioSchemaClient = ReturnType<
 export async function readClubAccess(
   onzio: OnzioSchemaClient,
   clubId: string,
-): Promise<{ publicSite: unknown; admin: unknown } | undefined> {
+): Promise<{ publicSite: unknown; admin: unknown; reason: unknown } | undefined> {
   try {
     const { data, error } = await onzio.rpc("club_access", { p_club_id: clubId });
     if (error || !Array.isArray(data) || data.length === 0) return undefined;
-    const row = data[0] as { public_site?: unknown; admin?: unknown };
-    return { publicSite: row.public_site, admin: row.admin };
+    const row = data[0] as { public_site?: unknown; admin?: unknown; reason?: unknown };
+    return { publicSite: row.public_site, admin: row.admin, reason: row.reason };
   } catch {
     return undefined;
   }
 }
 
-// An unexpected value leaves adminAccess undefined, and the admin falls back
-// to the stored publicAccess exactly as before.
-async function resolveAdminAccess(onzio: OnzioSchemaClient, clubId: string): Promise<AdminAccess | undefined> {
-  return parseAdminAccess((await readClubAccess(onzio, clubId))?.admin);
+// An unexpected admin value leaves adminAccess undefined, and the admin falls
+// back to the stored publicAccess exactly as before.
+async function resolveDeciderAccess(
+  onzio: OnzioSchemaClient,
+  clubId: string,
+): Promise<{ adminAccess?: AdminAccess; accessReason?: string }> {
+  const row = await readClubAccess(onzio, clubId);
+  if (!row) return {};
+  const adminAccess = parseAdminAccess(row.admin);
+  const accessReason = typeof row.reason === "string" && row.reason !== "" ? row.reason : undefined;
+  return {
+    ...(adminAccess ? { adminAccess } : {}),
+    ...(accessReason ? { accessReason } : {}),
+  };
 }
 
 async function resolvePublishedPresentationTemplateKey(
@@ -263,7 +275,7 @@ async function loadClubContextBySlug(slug: string, userId: string | null): Promi
     if (error) failQuery();
     if (!club) failContract("UNKNOWN_TENANT");
 
-    const [{ data: primary, error: primaryError }, membership, presentationTemplateKey, adminAccess] =
+    const [{ data: primary, error: primaryError }, membership, presentationTemplateKey, deciderAccess] =
       await Promise.all([
         onzio
           .from("club_domains")
@@ -285,7 +297,7 @@ async function loadClubContextBySlug(slug: string, userId: string | null): Promi
               .then(({ data }) => data)
           : Promise.resolve(null),
         resolvePublishedPresentationTemplateKey(onzio, club.id),
-        userId ? resolveAdminAccess(onzio, club.id) : Promise.resolve(undefined),
+        userId ? resolveDeciderAccess(onzio, club.id) : Promise.resolve({}),
       ]);
     if (primaryError) failQuery();
     if (!primary) failContract("PRIMARY_DOMAIN_REQUIRED");
@@ -310,7 +322,7 @@ async function loadClubContextBySlug(slug: string, userId: string | null): Promi
       secondaryColor: club.secondary_color,
       presentationTemplateKey,
       storeEnabled: club.store_enabled,
-      ...(adminAccess ? { adminAccess } : {}),
+      ...deciderAccess,
     };
 }
 
