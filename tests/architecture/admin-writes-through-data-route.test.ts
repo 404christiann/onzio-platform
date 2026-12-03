@@ -13,6 +13,11 @@ import { describe, expect, it } from "vitest";
 
 const root = resolve(import.meta.dirname, "../..");
 const ADMIN_DIRS = ["app/admin", "components/admin"];
+// Admin UI files outside ADMIN_DIRS, imported by the protected admin layout
+// (app/admin/(protected)/layout.tsx). They are graph roots so their lib imports and any writes are
+// covered. Not allowlisted and not in the banned-import suite: AdminShell imports lib/supabase-browser
+// for auth only (getUser / signOut). The "explicit root entries" suite checks each exists and makes no write calls.
+const EXTRA_ROOTS = ["components/AdminShell.tsx"];
 
 // Repo-relative module paths (no extension) of the browser clients. "@/lib/supabase" is matched exactly:
 // lib/supabase-server.ts and lib/supabase-service-role.ts are not browser clients.
@@ -153,7 +158,7 @@ function unexemptedWriteCalls(path: string): string[] {
 
 const allFiles = ADMIN_DIRS.flatMap(walk);
 const checkedFiles = allFiles.filter((path) => !(path in ALLOWLIST));
-const libClosure = libImportClosure(allFiles);
+const libClosure = libImportClosure([...allFiles, ...EXTRA_ROOTS]);
 // lib helpers admin code loads that import a browser Supabase client themselves.
 const browserClientHelpers = libClosure.reached.filter(
   (path) => path !== SANCTIONED_WRITER && bannedImports(path, read(path)).length > 0,
@@ -272,6 +277,19 @@ describe("allowlisted admin files make no write calls", () => {
     expect(
       unexemptedWriteCalls(path),
       `${path} is allowlisted to import a browser Supabase client, so it must not insert/update/upsert/delete/rpc; move the write to createClient() from "@/lib/admin-client"`,
+    ).toEqual([]);
+  });
+});
+
+describe("explicit root entries make no write calls", () => {
+  it.each(EXTRA_ROOTS)("%s exists", (path) => {
+    expect(existsSync(resolve(root, path)), `${path} no longer exists; remove it from EXTRA_ROOTS`).toBe(true);
+  });
+
+  it.each(EXTRA_ROOTS)("%s", (path) => {
+    expect(
+      unexemptedWriteCalls(path),
+      `${path} is admin UI code that imports a browser Supabase client, so it must not insert/update/upsert/delete/rpc; move the write to createClient() from "@/lib/admin-client"`,
     ).toEqual([]);
   });
 });
