@@ -419,8 +419,14 @@ describe("club_access_at: truth table rows 1-14 for every status, with and witho
         expect(decided, label).toEqual(decidedNow);
         expect(legacyNow, label).toBe(legacy(decidedNow));
         expect(runtime, label).toBe(legacyNow);
-        if (!held && !(lifecycle === "active" && kind === "customer" && LAPSED.has(status))) {
+        if (
+          !held &&
+          !(lifecycle === "active" && kind === "customer" && LAPSED.has(status)) &&
+          !(lifecycle === "active" && kind === "customer" && access === "suspended")
+        ) {
           // Not lapsed (or not a billable customer) and not held: exactly #283, whatever the clock says.
+          // Except active/customer/suspended: G1.5 treats the stored suspended as a cache, so
+          // decided is open/edit/live there, not #283's closed/billing_only/suspended.
           expect(decided, label).toEqual(expected283(lifecycle, kind, access));
         }
       }

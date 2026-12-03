@@ -17,18 +17,28 @@ async function setBravoOperatorHold(hold: "operator_suspend" | null) {
   const db = new Client(localPostgresConfig());
   await db.connect();
   try {
-    await db.query("select set_config('request.jwt.claims',$1,true)", [
-      JSON.stringify({ role: "service_role" }),
-    ]);
-    await db.query(
-      "select onzio_private.set_club_operator_hold($1, $2, $3, $4)",
-      [
-        CLUB_IDS.bravo,
-        hold,
-        hold ? "authenticated-rls close" : "authenticated-rls cleanup",
-        "authenticated-rls.test",
-      ],
-    );
+    // set_config(..., true) is transaction-local: without an explicit
+    // transaction each query autocommits and the service_role claim is gone
+    // before the hold call runs.
+    await db.query("begin");
+    try {
+      await db.query("select set_config('request.jwt.claims',$1,true)", [
+        JSON.stringify({ role: "service_role" }),
+      ]);
+      await db.query(
+        "select onzio_private.set_club_operator_hold($1, $2, $3, $4)",
+        [
+          CLUB_IDS.bravo,
+          hold,
+          hold ? "authenticated-rls close" : "authenticated-rls cleanup",
+          "authenticated-rls.test",
+        ],
+      );
+      await db.query("commit");
+    } catch (error) {
+      await db.query("rollback");
+      throw error;
+    }
   } finally {
     await db.end();
   }

@@ -256,8 +256,9 @@ describe("club access decider: parity with the rewired predicates", () => {
       .toBe(want.admin === "edit");
 
     await asAnon();
-    const open = lifecycle === "active" && (access === "live" || access === "grace");
-    expect(open).toBe(want.public_site === "open");
+    // G1.5: anon visibility follows the decider, so active/customer/suspended
+    // (a stored suspended is only a cache) is readable like live/grace.
+    const open = want.public_site === "open";
     expect((await db.query("select id from onzio.clubs where id=$1", [id])).rowCount).toBe(open ? 1 : 0);
     expect((await db.query("select id from onzio.club_domains where club_id=$1", [id])).rowCount).toBe(open ? 1 : 0);
   });
@@ -311,9 +312,23 @@ describe("club access decider: old-body parity", () => {
        where club.id = $1`,
       [id],
     )).rows[0];
+    expect(await decision(id)).toEqual([{ public_site: row.public_site, admin: row.admin, reason: row.reason }]);
+
+    if (lifecycle === "active" && kind === "customer" && access === "suspended") {
+      // G1.5 differs from the pre-decider bodies on purpose: the old bodies
+      // treat a stored suspended as closed and not editable; the decider treats
+      // it as a cache and keeps the club open/edit/live.
+      expect({ old_public: row.old_public, old_mutate: row.old_mutate }).toEqual({ old_public: false, old_mutate: false });
+      expect({ public_site: row.public_site, admin: row.admin, reason: row.reason })
+        .toEqual({ public_site: "open", admin: "edit", reason: "live" });
+      expect((await db.query("select onzio_private.is_publicly_accessible($1) as v", [id])).rows[0].v).toBe(true);
+      await asMember(USER_IDS.ownerAal2);
+      expect((await db.query("select onzio_private.can_mutate_content($1) as v", [id])).rows[0].v).toBe(true);
+      return;
+    }
+
     expect(row.old_public).toBe(row.public_site === "open");
     expect(row.old_mutate).toBe(row.admin === "edit");
-    expect(await decision(id)).toEqual([{ public_site: row.public_site, admin: row.admin, reason: row.reason }]);
 
     expect((await db.query("select onzio_private.is_publicly_accessible($1) as v", [id])).rows[0].v).toBe(row.old_public);
     await asMember(USER_IDS.ownerAal2);
