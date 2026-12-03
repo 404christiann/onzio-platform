@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode, type Ref } from "react";
+import { useEffect, useId, useRef, type CSSProperties, type MouseEvent, type ReactNode, type Ref } from "react";
+import { useNearViewport } from "@/hooks/useNearViewport";
 import { IconAdd, IconCaretDown, IconCaretUp } from "@/components/admin/icons";
 import { Shimmer } from "@/components/admin/ui/Shimmer";
 import { KIT_EDIT_PROPS } from "@/components/admin/ui/editor-kit";
@@ -63,22 +64,8 @@ export type ItemPreviewCardsProps = {
   addRef?: Ref<HTMLButtonElement>;
 };
 
-function useNearViewport(enabled: boolean) {
-  const ref = useRef<HTMLDivElement>(null);
-  const [near, setNear] = useState(!enabled);
-  useEffect(() => {
-    if (near || !enabled) return;
-    const node = ref.current;
-    if (!node || typeof IntersectionObserver === "undefined") { setNear(true); return; }
-    const observer = new IntersectionObserver(entries => { if (entries.some(entry => entry.isIntersecting)) { setNear(true); observer.disconnect(); } }, { rootMargin: "240px" });
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, [enabled, near]);
-  return { ref, near };
-}
-
 function PreviewBox({ children, scale, lazy, className, stamps }: { children: ReactNode; scale: number; lazy: boolean; className?: string; stamps?: readonly EditTargetStamp[] }) {
-  const { ref, near } = useNearViewport(lazy);
+  const { ref, near } = useNearViewport({ enabled: lazy });
   const scope = `ic${useId().replace(/[^a-zA-Z0-9]/g, "")}-`;
   // The public components hardcode ids; one preview per card would repeat them across the admin page.
   useEffect(() => {

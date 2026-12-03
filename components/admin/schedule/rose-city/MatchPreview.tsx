@@ -12,6 +12,7 @@ import CinematicSchedule from "@/components/cinematic/CinematicSchedule";
 import type { CinematicHomepageContent } from "@/lib/cinematic-homepage-content";
 import type { Fixture } from "@/lib/data";
 import { matchThumbStamps } from "./match-edit-targets";
+import { useNearViewport } from "@/hooks/useNearViewport";
 import styles from "./RoseCityScheduleEditor.module.css";
 
 const CSS_ESCAPE = (value: string) => value.replace(/["\\]/g, "");
@@ -35,20 +36,6 @@ const usePhoneLayout = () => useSyncExternalStore(subscribe, () => window.matchM
 
 /** Natural size of one public row: the desktop row, or the stacked card the public page switches to under 900px. */
 export const THUMB_SIZE = { desktop: { width: 1100, height: 215 }, phone: { width: 420, height: 270 } } as const;
-
-function useNearViewport() {
-  const ref = useRef<HTMLDivElement>(null);
-  const [near, setNear] = useState(false);
-  useEffect(() => {
-    const node = ref.current;
-    if (!node || near) return;
-    if (typeof IntersectionObserver === "undefined") { setNear(true); return; }
-    const observer = new IntersectionObserver(entries => { if (entries.some(entry => entry.isIntersecting)) { setNear(true); observer.disconnect(); } }, { rootMargin: "240px" });
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, [near]);
-  return { ref, near };
-}
 
 type LiveProps = { fixtures: readonly Fixture[]; timeZone: string; shared: CinematicHomepageContent | null };
 const PublicRow = ({ fixtures, timeZone, shared }: LiveProps) => (

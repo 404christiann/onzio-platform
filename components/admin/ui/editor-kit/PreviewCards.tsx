@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from "react";
+import { useEffect, useId, useRef, type CSSProperties, type MouseEvent, type ReactNode } from "react";
+import { useNearViewport } from "@/hooks/useNearViewport";
 import { AdminSwitch } from "../AdminSwitch";
 import { currentAdminTab, trackAdminEvent } from "@/lib/admin-analytics";
 import { Shimmer } from "../Shimmer";
@@ -56,34 +57,8 @@ export type PreviewCardsProps = {
   lazy?: boolean;
 };
 
-/** Mounts children once the element has been near the viewport. Always true where IntersectionObserver is missing. */
-function useNearViewport(enabled: boolean) {
-  const ref = useRef<HTMLDivElement>(null);
-  const [near, setNear] = useState(!enabled);
-  useEffect(() => {
-    if (near || !enabled) return;
-    const node = ref.current;
-    if (!node || typeof IntersectionObserver === "undefined") {
-      setNear(true);
-      return;
-    }
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) {
-          setNear(true);
-          observer.disconnect();
-        }
-      },
-      { rootMargin: "240px" },
-    );
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, [enabled, near]);
-  return { ref, near };
-}
-
 function PreviewBox({ children, width, scale: fallbackScale, lazy, stamps }: { children: ReactNode; width: number; scale: number; lazy: boolean; stamps?: readonly EditTargetStamp[] }) {
-  const { ref, near } = useNearViewport(lazy);
+  const { ref, near } = useNearViewport({ enabled: lazy });
   const scale = useFitPreviewScale(ref, width, fallbackScale);
   const scope = `pv${useId().replace(/[^a-zA-Z0-9]/g, "")}-`;
   // The public components hardcode ids; one preview per card would repeat them across the admin page.
