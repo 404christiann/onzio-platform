@@ -7,6 +7,21 @@ import { Client } from "pg";
 // the test then puts the feature's original values back.
 
 const config = { host: "127.0.0.1", port: 54322, user: "postgres", password: "postgres", database: "postgres" };
+
+// The admin-classic config defaults to Alpha (academy), which has no Crest features editor (it lives only in
+// RoseCityAboutEditor). Unless ADMIN_CLASSIC_BASE_URL already points at Rose City, run this file against the Rose City
+// tenant on the same local server, signed in as its owner (ADMIN_CLASSIC_ROSE_CITY_STORAGE_STATE).
+const configuredHost = new URL(process.env.ADMIN_CLASSIC_BASE_URL ?? "http://alpha.localhost:3110").hostname;
+if (configuredHost.split(".")[0] !== "rose-city") {
+  const roseCityBaseURL = process.env.ADMIN_CLASSIC_ROSE_CITY_BASE_URL ?? "http://rose-city.localhost:3110";
+  if (!new URL(roseCityBaseURL).hostname.endsWith(".localhost")) throw new Error("Crest slider checks require a loopback Rose City tenant.");
+  const roseCityState = process.env.ADMIN_CLASSIC_ROSE_CITY_STORAGE_STATE;
+  test.use({ baseURL: roseCityBaseURL, ...(roseCityState ? { storageState: roseCityState } : {}) });
+  test.beforeEach(() => {
+    if (!roseCityState) throw new Error("Set ADMIN_CLASSIC_ROSE_CITY_STORAGE_STATE to the local Rose City owner's browser state.");
+  });
+}
+
 type Sizing = { icon_size: number; icon_scale: number };
 
 async function savedSizing(page: Page): Promise<Sizing> {

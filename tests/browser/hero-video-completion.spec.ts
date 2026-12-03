@@ -179,8 +179,8 @@ test.beforeAll(async () => {
     cacheDir: resolve(repo, ".codex-work/hero-video-completion/vite-cache"),
     resolve: {
       alias: [
-        { find: "next/link", replacement: fixture + "/navigation.tsx" },
-        { find: "next/navigation", replacement: fixture + "/navigation.tsx" },
+        { find: "next/link", replacement: resolve(repo, "tests/browser/fixtures/shared/navigation.tsx") },
+        { find: "next/navigation", replacement: resolve(repo, "tests/browser/fixtures/shared/navigation.tsx") },
         { find: "next/image", replacement: fixture + "/image.tsx" },
         { find: "next/dynamic", replacement: fixture + "/dynamic.tsx" },
         { find: "@", replacement: repo },

@@ -2,7 +2,8 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 import { Client } from "pg";
 
 // UI-FIX-LOGO-FOOTER-PREVIEW, on the classic admin with the owner's local browser state (any loopback tenant; Rose City
-// for the footer preview). Reads only: nothing is written to the database.
+// for the footer preview). The only database write is the pinned-sidebar test's temporary synthetic players, removed
+// when it ends.
 // - The desktop sidebar stays put while the page scrolls and while the branding dialog opens and closes. It used to
 //   scroll away: tailwind-merge dropped `lg:top-0` in favour of a later `lg:inset-y-auto`, leaving sticky with top:auto.
 // - The admin's top-left logo is the club's saved logo (site_branding.club_logo_path), the one the public site uses.
@@ -75,16 +76,33 @@ test("the desktop sidebar stays pinned while the page scrolls and the branding d
   test.skip(testInfo.project.name === "phone", "The sidebar is a drawer under 1024px.");
   const sidebar = page.locator("#admin-sidebar");
 
-  // A long page: scroll it to the bottom.
+  // A long page: scroll it to the bottom. The seeded tenant has a single player, which does not make the roster scroll,
+  // so this test adds synthetic players for its run and removes them afterwards.
   await page.setViewportSize({ width: 1280, height: 520 });
   await page.goto("/admin/roster");
-  await expect(sidebar).toBeVisible();
-  await expect.poll(() => page.evaluate(() => document.documentElement.scrollHeight - innerHeight)).toBeGreaterThan(300);
-  await expectPinned(sidebar, 520);
-  await page.mouse.move(800, 300);
-  await page.mouse.wheel(0, 5000);
-  await scrollSettled(page, 300);
-  await expectPinned(sidebar, 520);
+  const prefix = `Sidebar scroll ${Date.now()}`;
+  const db = new Client(config);
+  await db.connect();
+  try {
+    await db.query(
+      "insert into onzio.players (club_id, number, name, nationality, position, height, weight, hometown, age, photo_url, active) " +
+      "select c.id, 80 + n, $2 || ' ' || n, 'US', 'Midfielder', '', '', 'Synthetic town', 20, '', true from onzio.clubs c, generate_series(1, 16) n where c.slug = $1",
+      [new URL(page.url()).hostname.split(".")[0], prefix]);
+  } finally { await db.end(); }
+  try {
+    await page.reload();
+    await expect(sidebar).toBeVisible();
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollHeight - innerHeight)).toBeGreaterThan(300);
+    await expectPinned(sidebar, 520);
+    await page.mouse.move(800, 300);
+    await page.mouse.wheel(0, 5000);
+    await scrollSettled(page, 300);
+    await expectPinned(sidebar, 520);
+  } finally {
+    const cleanup = new Client(config);
+    await cleanup.connect();
+    try { await cleanup.query("delete from onzio.players where name like $1", [`${prefix} %`]); } finally { await cleanup.end(); }
+  }
 
   // The branding page, scrolled as far as it goes, then the dialog opens and closes.
   await page.setViewportSize({ width: 1280, height: 420 });

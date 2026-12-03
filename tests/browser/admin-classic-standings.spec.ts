@@ -9,7 +9,7 @@ test.beforeAll(async()=>{
  await mkdir(evidence,{recursive:true});const {createServer}=await import("vite");const fixture=resolve(repo,"tests/browser/fixtures/admin-cl-25");
  server=await createServer({root:repo,configFile:false,envDir:false,publicDir:resolve(repo,"public"),cacheDir:resolve(evidence,"vite-cache"),resolve:{alias:[
  {find:"@/lib/queries",replacement:fixture+"/queries.ts"},{find:"@/lib/admin-client",replacement:fixture+"/client.ts"},{find:"@/lib/supabase-browser",replacement:fixture+"/client.ts"},
- {find:"next/navigation",replacement:fixture+"/navigation.tsx"},{find:"next/link",replacement:fixture+"/navigation.tsx"},{find:"next/dynamic",replacement:fixture+"/dynamic.tsx"},{find:"next/image",replacement:fixture+"/image.tsx"},{find:"@",replacement:repo}]},
+ {find:"next/navigation",replacement:resolve(repo,"tests/browser/fixtures/shared/navigation.tsx")},{find:"next/link",replacement:resolve(repo,"tests/browser/fixtures/shared/navigation.tsx")},{find:"next/dynamic",replacement:fixture+"/dynamic.tsx"},{find:"next/image",replacement:fixture+"/image.tsx"},{find:"@",replacement:repo}]},
  define:{"process.env.NODE_ENV":JSON.stringify("development"),"process.env.NEXT_PUBLIC_SUPABASE_URL":JSON.stringify("http://127.0.0.1:54321")},oxc:{jsx:{runtime:"automatic"}},server:{host:"127.0.0.1",port:0,watch:{ignored:["**/.codex-work/**","**/test-results/**"]}}});
  await server.listen();const address=server.httpServer!.address();if(!address||typeof address==="string")throw Error("No fixture origin");origin="http://127.0.0.1:"+address.port;
 });

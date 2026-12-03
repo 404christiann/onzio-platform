@@ -1,0 +1,332 @@
+name: Browser e2e (editor specs)
+
+# Runs the editor Playwright acceptance configs against a production build of the app and a local Supabase stack
+# started on the runner. No secrets: the stack's keys are the fixed local demo keys, every URL is loopback, and the
+# only tenants are the synthetic ones from supabase/seed.sql plus tests/browser/e2e-seed/rose-city.sql.
+#
+# Each config runs in its own step (continue-on-error) with a JSON report; the last step writes a per-spec
+# "passed/total" table to the job summary and fails the job if any acceptance spec failed.
+#
+# workflow_dispatch `specs`: "all", or a comma-separated list of config keys, each optionally followed by
+# ":<filter>[+<filter>...]" (Playwright file filters), e.g. "admin-classic:about+shop,cinematic-homepage".
+# Keys: admin-classic, cinematic-homepage, schedule-click, shop-click, about-contact-policies, hero-video.
+
+on:
+  workflow_dispatch:
+    inputs:
+      specs:
+        description: 'Configs to run: "all" or e.g. "admin-classic:about+shop,schedule-click"'
+        required: false
+        default: all
+  push:
+    branches: [test/e2e-editor-specs-green]
+  pull_request:
+    paths:
+      - ".github/workflows/e2e-browser.yml"
+      - "tests/browser/**"
+      - "playwright*.config.ts"
+      - "supabase/seed.sql"
+      - "scripts/homepage-local-auth.mjs"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      # The specs and the owner's first-visit time-zone confirmation assume the club's local zone
+      # (admin-classic-schedule.spec.ts compares against America/Los_Angeles). Chromium, Node and Next follow TZ.
+      TZ: America/Los_Angeles
+      NEXT_TELEMETRY_DISABLED: "1"
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      # Auth states live outside the workspace so they are never uploaded as artifacts.
+      - name: Set e2e paths
+        run: |
+          echo "E2E_AUTH_DIR=$RUNNER_TEMP/e2e-auth" >> "$GITHUB_ENV"
+          echo "E2E_RESULTS_DIR=$RUNNER_TEMP/e2e-results" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/e2e-results"
+
+      - name: Select configs
+        id: select
+        env:
+          SPECS: ${{ github.event.inputs.specs || 'all' }}
+        run: |
+          all="admin-classic cinematic-homepage schedule-click shop-click about-contact-policies hero-video"
+          spec="$(echo "$SPECS" | tr -d '[:space:]')"
+          [ -z "$spec" ] || [ "$spec" = "all" ] && spec="$(echo $all | tr ' ' ',')"
+          keys=""
+          IFS=',' read -ra items <<< "$spec"
+          for item in "${items[@]}"; do
+            key="${item%%:*}"
+            filter=""
+            [[ "$item" == *:* ]] && filter="$(echo "${item#*:}" | tr '+' ' ')"
+            case " $all " in *" $key "*) ;; *) echo "::error::Unknown config key '$key' (expected one of: $all)"; exit 1 ;; esac
+            if [[ ! "$filter" =~ ^[A-Za-z0-9._\ -]*$ ]]; then echo "::error::Filter for $key may only use letters, digits, . _ - and +"; exit 1; fi
+            keys="$keys $key"
+            echo "$key=true" >> "$GITHUB_OUTPUT"
+            echo "${key}_filter=$filter" >> "$GITHUB_OUTPUT"
+          done
+          echo "keys=$(echo $keys)" >> "$GITHUB_OUTPUT"
+          rose=false
+          for key in cinematic-homepage schedule-click shop-click about-contact-policies; do
+            case " $keys " in *" $key "*) rose=true ;; esac
+          done
+          server=false
+          [ "$rose" = true ] && server=true
+          # The Rose City owner state is signed in on :3198 when a Rose City config runs, else on the admin-classic
+          # server (:3110), whose crest spec runs on rose-city.localhost. Cookies ignore the port.
+          rose_auth=""
+          [ "$rose" = true ] && rose_auth="http://rose-city.localhost:3198"
+          case " $keys " in *" admin-classic "*) server=true; [ -n "$rose_auth" ] || rose_auth="http://rose-city.localhost:3110" ;; esac
+          echo "rose_auth=$rose_auth" >> "$GITHUB_OUTPUT"
+          echo "rose=$rose" >> "$GITHUB_OUTPUT"
+          echo "server=$server" >> "$GITHUB_OUTPUT"
+          echo "Selected:$keys"
+
+      - name: Use Node.js 22
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      # Same CLI as the database workflow.
+      - name: Set up Supabase CLI
+        if: steps.select.outputs.server == 'true'
+        uses: supabase/setup-cli@v1
+        with:
+          version: 2.109.1
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+
+      # The app needs Postgres, PostgREST, Auth, Storage, Kong and Mailpit (email-code sign-in). It does not
+      # subscribe to Realtime (lib/supabase-service-role.ts only configures the client transport).
+      - name: Start local Supabase
+        if: steps.select.outputs.server == 'true'
+        run: supabase start -x studio,imgproxy,edge-runtime,logflare,vector,realtime,supavisor
+
+      - name: Reset the local database
+        if: steps.select.outputs.server == 'true'
+        run: supabase db reset
+
+      - name: Export the local environment
+        if: steps.select.outputs.server == 'true'
+        run: |
+          eval "$(supabase status -o env)"
+          case "$API_URL" in http://127.0.0.1:*) ;; *) echo "::error::Supabase API is not loopback"; exit 1 ;; esac
+          {
+            echo "SUPABASE_TEST_URL=$API_URL"
+            echo "SUPABASE_TEST_ANON_KEY=$ANON_KEY"
+            echo "SUPABASE_TEST_SERVICE_ROLE_KEY=$SERVICE_ROLE_KEY"
+            echo "SUPABASE_TEST_JWT_SECRET=$JWT_SECRET"
+            echo "SUPABASE_TEST_DATABASE_URL=$DB_URL"
+            echo "SUPABASE_DB_URL=$DB_URL"
+            echo "NEXT_PUBLIC_SUPABASE_URL=$API_URL"
+            echo "NEXT_PUBLIC_SUPABASE_ANON_KEY=$ANON_KEY"
+            echo "SUPABASE_SERVICE_ROLE_KEY=$SERVICE_ROLE_KEY"
+            echo "STRIPE_TEST_SECRET_KEY=sk_test_contract_only"
+            echo "STRIPE_TEST_WEBHOOK_SECRET=whsec_test_contract_only"
+            echo "STRIPE_CONNECT_WEBHOOK_SECRET=whsec_test_connect_contract_only"
+            echo "STRIPE_PRICE_ID_STARTER=price_test_starter"
+            echo "STRIPE_PRICE_ID_PRO=price_test_pro"
+            # Seeded Alpha has verified primary domains only for `production`; slug resolution on *.localhost
+            # requires one in ONZIO_ENVIRONMENT (lib/club-context.ts, PRIMARY_DOMAIN_REQUIRED). Loopback stack only.
+            echo "ONZIO_ENVIRONMENT=production"
+          } >> "$GITHUB_ENV"
+
+      # Loopback-only .env.local for `next build` / `next start` (NEXT_PUBLIC_* are inlined at build time).
+      # No email, media, analytics or payment provider keys (STRIPE_SECRET_KEY stays unset: a test key would be a
+      # mode mismatch under ONZIO_ENVIRONMENT=production, and no live key ever belongs here).
+      - name: Write loopback .env.local
+        if: steps.select.outputs.server == 'true'
+        run: |
+          umask 077
+          {
+            echo "NEXT_PUBLIC_SUPABASE_URL=$NEXT_PUBLIC_SUPABASE_URL"
+            echo "NEXT_PUBLIC_SUPABASE_ANON_KEY=$NEXT_PUBLIC_SUPABASE_ANON_KEY"
+            echo "SUPABASE_SERVICE_ROLE_KEY=$SUPABASE_SERVICE_ROLE_KEY"
+            echo "ONZIO_ENVIRONMENT=production"
+          } > .env.local
+          if grep -qiE 'supabase\.(co|com|net)|(sk|rk|pk)_live_' .env.local; then echo "::error::.env.local is not loopback-only"; exit 1; fi
+
+      # Synthetic e2e-only tenants (Rose City shape, fake data), applied after the reset so supabase/seed.sql and
+      # the database tests stay untouched.
+      - name: Apply the e2e seed
+        if: steps.select.outputs.server == 'true'
+        run: psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -q -f tests/browser/e2e-seed/rose-city.sql
+
+      # supabase/seed.sql records media rows but cannot create storage objects; upload synthetic PNGs at the seeded
+      # paths so logo/media checks see real files.
+      - name: Upload synthetic seeded media
+        if: steps.select.outputs.server == 'true'
+        run: bash tests/browser/e2e-seed/upload-media.sh
+
+      - name: Build the app
+        if: steps.select.outputs.server == 'true'
+        run: npm run build
+
+      - name: Start app servers
+        if: steps.select.outputs.server == 'true'
+        env:
+          KEYS: ${{ steps.select.outputs.keys }}
+        run: |
+          ports=""
+          for key in $KEYS; do
+            case "$key" in
+              admin-classic) ports="$ports 3110" ;;
+              cinematic-homepage) ports="$ports 3198" ;;
+              schedule-click) ports="$ports 3231" ;;
+              shop-click) ports="$ports 3230" ;;
+              about-contact-policies) ports="$ports 3232" ;;
+            esac
+          done
+          # The Rose City owner state is signed in on :3198 and reused on every Rose City port (cookies ignore ports).
+          if [ "${{ steps.select.outputs.rose }}" = true ]; then ports="$ports 3198"; fi
+          ports="$(echo $ports | tr ' ' '\n' | sort -u | tr '\n' ' ')"
+          for port in $ports; do
+            nohup npx next start -p "$port" > "$E2E_RESULTS_DIR/next-$port.log" 2>&1 &
+          done
+          for port in $ports; do
+            for attempt in $(seq 1 60); do
+              if curl -s -o /dev/null "http://127.0.0.1:$port/"; then echo "next start :$port is up"; break; fi
+              [ "$attempt" = 60 ] && { echo "::error::next start :$port did not start"; tail -50 "$E2E_RESULTS_DIR/next-$port.log"; exit 1; }
+              sleep 2
+            done
+          done
+
+      - name: Sign in synthetic owners
+        if: steps.select.outputs.server == 'true'
+        run: |
+          mkdir -p "$E2E_AUTH_DIR" && chmod 700 "$E2E_AUTH_DIR"
+          if [ "${{ steps.select.outputs.admin-classic }}" = true ]; then
+            E2E_AUTH_BASE_URL=http://alpha.localhost:3110 E2E_AUTH_FILE=alpha-owner.json node scripts/homepage-local-auth.mjs
+          fi
+          if [ -n "${{ steps.select.outputs.rose_auth }}" ]; then
+            # The synthetic owner also owns the e2e diverse-city tenant (cinematic-homepage and shop-click open it).
+            E2E_AUTH_BASE_URL="${{ steps.select.outputs.rose_auth }}" E2E_AUTH_USER_ID=eeeeeeee-eeee-4eee-8eee-eeeeeeeee001 \
+              E2E_AUTH_ALSO_HOSTS=diverse-city.localhost E2E_AUTH_FILE=rose-city-owner.json node scripts/homepage-local-auth.mjs
+          fi
+          ls -l "$E2E_AUTH_DIR"
+
+      - name: admin-classic
+        id: run-admin-classic
+        if: ${{ !cancelled() && steps.select.outputs.admin-classic == 'true' }}
+        continue-on-error: true
+        env:
+          ADMIN_CLASSIC_STORAGE_STATE: ${{ env.E2E_AUTH_DIR }}/alpha-owner.json
+          # admin-classic-crest-icon-sliders.spec.ts runs on rose-city.localhost:3110 (the editor is cinematic@2-only).
+          ADMIN_CLASSIC_ROSE_CITY_STORAGE_STATE: ${{ env.E2E_AUTH_DIR }}/rose-city-owner.json
+          PLAYWRIGHT_JSON_OUTPUT_FILE: ${{ env.E2E_RESULTS_DIR }}/admin-classic.json
+          PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ env.E2E_RESULTS_DIR }}/admin-classic.json
+          FILTER: ${{ steps.select.outputs.admin-classic_filter }}
+        run: npx playwright test -c playwright.admin-classic.config.ts --reporter=list,json $FILTER
+
+      - name: cinematic-homepage
+        id: run-cinematic-homepage
+        if: ${{ !cancelled() && steps.select.outputs.cinematic-homepage == 'true' }}
+        continue-on-error: true
+        env:
+          CINEMATIC_HOMEPAGE_STORAGE_STATE: ${{ env.E2E_AUTH_DIR }}/rose-city-owner.json
+          PLAYWRIGHT_JSON_OUTPUT_FILE: ${{ env.E2E_RESULTS_DIR }}/cinematic-homepage.json
+          PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ env.E2E_RESULTS_DIR }}/cinematic-homepage.json
+          FILTER: ${{ steps.select.outputs.cinematic-homepage_filter }}
+        run: npx playwright test -c playwright.cinematic-homepage.config.ts --reporter=list,json $FILTER
+
+      - name: schedule-click
+        id: run-schedule-click
+        if: ${{ !cancelled() && steps.select.outputs.schedule-click == 'true' }}
+        continue-on-error: true
+        env:
+          SCHEDULE_CLICK_STORAGE_STATE: ${{ env.E2E_AUTH_DIR }}/rose-city-owner.json
+          PLAYWRIGHT_JSON_OUTPUT_FILE: ${{ env.E2E_RESULTS_DIR }}/schedule-click.json
+          PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ env.E2E_RESULTS_DIR }}/schedule-click.json
+          FILTER: ${{ steps.select.outputs.schedule-click_filter }}
+        run: npx playwright test -c playwright.schedule-click.config.ts --reporter=list,json $FILTER
+
+      - name: shop-click
+        id: run-shop-click
+        if: ${{ !cancelled() && steps.select.outputs.shop-click == 'true' }}
+        continue-on-error: true
+        env:
+          SHOP_CLICK_STORAGE_STATE: ${{ env.E2E_AUTH_DIR }}/rose-city-owner.json
+          PLAYWRIGHT_JSON_OUTPUT_FILE: ${{ env.E2E_RESULTS_DIR }}/shop-click.json
+          PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ env.E2E_RESULTS_DIR }}/shop-click.json
+          FILTER: ${{ steps.select.outputs.shop-click_filter }}
+        run: npx playwright test -c playwright.shop-click.config.ts --reporter=list,json $FILTER
+
+      - name: about-contact-policies
+        id: run-about-contact-policies
+        if: ${{ !cancelled() && steps.select.outputs.about-contact-policies == 'true' }}
+        continue-on-error: true
+        env:
+          ACP_CLICK_STORAGE_STATE: ${{ env.E2E_AUTH_DIR }}/rose-city-owner.json
+          PLAYWRIGHT_JSON_OUTPUT_FILE: ${{ env.E2E_RESULTS_DIR }}/about-contact-policies.json
+          PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ env.E2E_RESULTS_DIR }}/about-contact-policies.json
+          FILTER: ${{ steps.select.outputs.about-contact-policies_filter }}
+        run: npx playwright test -c playwright.about-contact-policies.config.ts --reporter=list,json $FILTER
+
+      # Self-contained Vite fixture; needs neither the app nor Supabase.
+      - name: hero-video
+        id: run-hero-video
+        if: ${{ !cancelled() && steps.select.outputs.hero-video == 'true' }}
+        continue-on-error: true
+        env:
+          PLAYWRIGHT_JSON_OUTPUT_FILE: ${{ env.E2E_RESULTS_DIR }}/hero-video.json
+          PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ env.E2E_RESULTS_DIR }}/hero-video.json
+          FILTER: ${{ steps.select.outputs.hero-video_filter }}
+        run: npx playwright test -c playwright.hero-video.config.ts --reporter=list,json $FILTER
+
+      - name: Summarize results
+        id: summary
+        if: ${{ !cancelled() }}
+        env:
+          KEYS: ${{ steps.select.outputs.keys }}
+        run: |
+          set +e
+          node tests/browser/ci/summarize-results.mjs "$E2E_RESULTS_DIR" $KEYS > "$E2E_RESULTS_DIR/summary.md"
+          status=$?
+          cat "$E2E_RESULTS_DIR/summary.md" >> "$GITHUB_STEP_SUMMARY"
+          cat "$E2E_RESULTS_DIR/summary.md"
+          echo "status=$status" >> "$GITHUB_OUTPUT"
+
+      - name: Collect server logs
+        if: ${{ !cancelled() && steps.summary.outputs.status != '0' }}
+        run: |
+          mkdir -p test-results/e2e-ci
+          cp "$E2E_RESULTS_DIR"/*.json "$E2E_RESULTS_DIR"/*.log "$E2E_RESULTS_DIR"/summary.md test-results/e2e-ci/ 2>/dev/null || true
+          supabase status > test-results/e2e-ci/supabase-status.txt 2>&1 || true
+
+      # Traces and failure screenshots (no auth state: E2E_AUTH_DIR is outside the uploaded paths).
+      - name: Upload test results
+        if: ${{ !cancelled() && steps.summary.outputs.status != '0' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-browser-results
+          path: |
+            test-results/
+            .codex-work/**/*.png
+            .codex-work/**/*.json
+            !.codex-work/**/vite-cache/**
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Fail on acceptance failures
+        if: ${{ !cancelled() }}
+        run: |
+          if [ "${{ steps.summary.outputs.status }}" != "0" ]; then
+            echo "::error::Browser e2e acceptance specs failed; see the job summary."
+            exit 1
+          fi
