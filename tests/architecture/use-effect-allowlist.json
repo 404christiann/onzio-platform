@@ -143,6 +143,7 @@
   "components/admin/ui/editor-kit/EditorDialog.tsx": 3,
   "components/admin/ui/editor-kit/PreviewCards.tsx": 2,
   "components/admin/ui/editor-kit/RangeSlider.tsx": 1,
+  "components/admin/ui/editor-kit/fitPreviewScale.ts": 1,
   "components/admin/ui/editor-kit/pageFrameRegistry.ts": 1,
   "components/admin/ui/editor-kit/previewLinkGuard.ts": 1,
   "components/admin/ui/useAnimatedList.ts": 1,

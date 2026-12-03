@@ -1,20 +1,31 @@
 import { readdirSync, readFileSync } from "node:fs";
-import { join, relative, sep } from "node:path";
+import { extname, join, relative, sep } from "node:path";
+import ts from "typescript";
 import { describe, expect, it } from "vitest";
 
 const ROOT = process.cwd();
 const ALLOWLIST_PATH = "tests/architecture/use-effect-allowlist.json";
 const HOOKS_DIR = "hooks";
 
-// Directories never scanned: dependencies, build output, and the git-ignored output folders from .gitignore.
+// Directories never scanned at any depth: dependencies and test/build output.
 // Every dot-directory (.git, .next, .vercel, .codex-work, .claude, supabase/.temp, ...) is skipped too.
-const SKIPPED_DIRS = new Set(["node_modules", "coverage", "playwright-report", "test-results", "output", "tmp"]);
-const SKIPPED_PATHS = new Set([HOOKS_DIR]);
+const SKIPPED_DIRS = new Set(["node_modules", "coverage", "playwright-report", "test-results"]);
+// Root-anchored skips: the git-ignored ./output and ./tmp folders, and hooks/ (where raw effects belong).
+const SKIPPED_PATHS = new Set([HOOKS_DIR, "output", "tmp"]);
 
-const RAW_EFFECT = /\b(?:React\.)?use(?:Layout)?Effect\s*\(/g;
+const SCRIPT_KINDS: Record<string, ts.ScriptKind> = {
+  ".ts": ts.ScriptKind.TS,
+  ".tsx": ts.ScriptKind.TSX,
+  ".js": ts.ScriptKind.JS,
+  ".jsx": ts.ScriptKind.JSX,
+  ".mjs": ts.ScriptKind.JS,
+  ".cjs": ts.ScriptKind.JS,
+};
+
+const EFFECT_HOOKS = new Set(["useEffect", "useLayoutEffect", "useInsertionEffect"]);
 
 const RATCHET_RULE = [
-  `${ALLOWLIST_PATH} records every file that still calls useEffect/useLayoutEffect directly.`,
+  `${ALLOWLIST_PATH} records every file that still calls useEffect/useLayoutEffect/useInsertionEffect directly.`,
   `Raw effects belong in ${HOOKS_DIR}/ (useNearViewport, useGsapContext, useMediaQuery, useReducedMotion, useInterval, useTimeout).`,
   "Counts can only go down: after removing raw effects, lower the file's count (delete the entry at zero).",
 ].join("\n");
@@ -32,123 +43,139 @@ function listSourceFiles(dir: string, out: string[] = []): string[] {
     if (entry.isDirectory()) {
       if (entry.name.startsWith(".") || SKIPPED_DIRS.has(entry.name) || SKIPPED_PATHS.has(path)) continue;
       listSourceFiles(full, out);
-    } else if (entry.isFile() && /\.tsx?$/.test(entry.name)) {
+    } else if (entry.isFile() && extname(entry.name) in SCRIPT_KINDS) {
       out.push(path);
     }
   }
   return out;
 }
 
-const REGEX_PRECEDERS = new Set(["", "(", ",", "=", ":", "[", "!", "&", "|", "?", "{", "}", ";", "+", "-", "*", "%", "<", ">", "~", "^"]);
-const REGEX_KEYWORD_BEFORE = /(?:^|[^\w$.])(?:return|typeof|case|do|else|in|of|void|yield|await|throw|delete)\s*$/;
-
-/**
- * Blanks comments, string literals, template literal text and regex literals so only code remains. Template
- * `${...}` expressions stay code. Good enough for counting call sites; it is not a full JavaScript lexer.
- */
-function stripNonCode(source: string): string {
-  let out = "";
-  let i = 0;
-  let lastSignificant = "";
-  // Brace depth of each open template `${`, so the matching `}` resumes the template text.
-  const templateStack: number[] = [];
-  let braceDepth = 0;
-
-  const readTemplateText = () => {
-    // Called just after an opening backtick or a closing `}` of an expression.
-    while (i < source.length) {
-      const ch = source[i];
-      if (ch === "\\") { out += "  "; i += 2; continue; }
-      if (ch === "`") { out += "`"; i += 1; lastSignificant = "`"; return; }
-      if (ch === "$" && source[i + 1] === "{") {
-        out += "${";
-        i += 2;
-        templateStack.push(braceDepth);
-        braceDepth += 1;
-        lastSignificant = "{";
-        return;
-      }
-      out += ch === "\n" ? "\n" : " ";
-      i += 1;
-    }
-  };
-
-  while (i < source.length) {
-    const ch = source[i];
-    const next = source[i + 1];
-    if (ch === "/" && next === "/") {
-      while (i < source.length && source[i] !== "\n") { out += " "; i += 1; }
-      continue;
-    }
-    if (ch === "/" && next === "*") {
-      out += "  ";
-      i += 2;
-      while (i < source.length && !(source[i] === "*" && source[i + 1] === "/")) { out += source[i] === "\n" ? "\n" : " "; i += 1; }
-      out += "  ";
-      i += 2;
-      continue;
-    }
-    if (ch === '"' || ch === "'") {
-      out += ch;
-      i += 1;
-      while (i < source.length && source[i] !== ch && source[i] !== "\n") {
-        if (source[i] === "\\") { out += " "; i += 1; }
-        out += " ";
-        i += 1;
-      }
-      out += ch;
-      i += 1;
-      lastSignificant = ch;
-      continue;
-    }
-    if (ch === "`") {
-      out += "`";
-      i += 1;
-      readTemplateText();
-      continue;
-    }
-    if (ch === "/" && (REGEX_PRECEDERS.has(lastSignificant) || (lastSignificant === "word" && REGEX_KEYWORD_BEFORE.test(out.slice(-16))))) {
-      out += "/";
-      i += 1;
-      let inClass = false;
-      while (i < source.length && source[i] !== "\n" && (inClass || source[i] !== "/")) {
-        if (source[i] === "\\") { out += " "; i += 1; }
-        else if (source[i] === "[") inClass = true;
-        else if (source[i] === "]") inClass = false;
-        out += " ";
-        i += 1;
-      }
-      out += "/";
-      i += 1;
-      lastSignificant = "/regex";
-      continue;
-    }
-    if (ch === "{") braceDepth += 1;
-    if (ch === "}") {
-      braceDepth -= 1;
-      if (templateStack.length > 0 && templateStack[templateStack.length - 1] === braceDepth) {
-        templateStack.pop();
-        out += "}";
-        i += 1;
-        readTemplateText();
-        continue;
-      }
-    }
-    out += ch;
-    i += 1;
-    if (!/\s/.test(ch)) lastSignificant = /[\w$]/.test(ch) ? "word" : ch;
-  }
-  return out;
+function isReactModule(specifier: ts.Expression | undefined): boolean {
+  return !!specifier && ts.isStringLiteralLike(specifier) && (specifier.text === "react" || specifier.text.startsWith("react/"));
 }
 
-function countRawEffects(source: string): number {
-  return stripNonCode(source).match(RAW_EFFECT)?.length ?? 0;
+function unwrap(node: ts.Expression): ts.Expression {
+  let current = node;
+  while (
+    ts.isParenthesizedExpression(current) || ts.isAsExpression(current) || ts.isSatisfiesExpression(current)
+    || ts.isNonNullExpression(current) || ts.isTypeAssertionExpression(current)
+  ) current = current.expression;
+  return current;
+}
+
+/** `require("react")` (possibly wrapped). */
+function isReactRequire(node: ts.Expression): boolean {
+  const expr = unwrap(node);
+  return ts.isCallExpression(expr) && ts.isIdentifier(expr.expression) && expr.expression.text === "require"
+    && isReactModule(expr.arguments[0]);
+}
+
+/**
+ * Counts direct calls to React's useEffect, useLayoutEffect and useInsertionEffect in one source file. Bindings are
+ * found from imports (named, aliased, default, namespace) and `require("react")`, then followed through same-file
+ * aliases such as `const e = useEffect`, `const { useEffect: e } = React` and
+ * `const iso = typeof window === "undefined" ? useEffect : useLayoutEffect`. Name-based: no scope analysis.
+ */
+function countRawEffects(source: string, fileName = "sample.tsx"): number {
+  const kind = SCRIPT_KINDS[extname(fileName)] ?? ts.ScriptKind.TSX;
+  const sourceFile = ts.createSourceFile(fileName, source, ts.ScriptTarget.Latest, true, kind);
+  const effects = new Set<string>();
+  // `React` is always treated as the namespace so `React.useEffect` counts even with a global/UMD React.
+  const namespaces = new Set<string>(["React"]);
+
+  for (const statement of sourceFile.statements) {
+    if (!ts.isImportDeclaration(statement) || !isReactModule(statement.moduleSpecifier)) continue;
+    const clause = statement.importClause;
+    if (!clause || clause.isTypeOnly) continue;
+    if (clause.name) namespaces.add(clause.name.text);
+    const bindings = clause.namedBindings;
+    if (bindings && ts.isNamespaceImport(bindings)) namespaces.add(bindings.name.text);
+    if (bindings && ts.isNamedImports(bindings)) {
+      for (const element of bindings.elements) {
+        if (element.isTypeOnly) continue;
+        const imported = (element.propertyName ?? element.name).text;
+        if (EFFECT_HOOKS.has(imported)) effects.add(element.name.text);
+        else if (imported === "default") namespaces.add(element.name.text);
+      }
+    }
+  }
+
+  const isNamespace = (node: ts.Expression): boolean => {
+    const expr = unwrap(node);
+    return (ts.isIdentifier(expr) && namespaces.has(expr.text)) || isReactRequire(expr);
+  };
+  const memberName = (node: ts.Expression): string | undefined => {
+    const expr = unwrap(node);
+    if (ts.isPropertyAccessExpression(expr) && isNamespace(expr.expression)) return expr.name.text;
+    if (ts.isElementAccessExpression(expr) && isNamespace(expr.expression) && ts.isStringLiteralLike(expr.argumentExpression)) {
+      return expr.argumentExpression.text;
+    }
+    return undefined;
+  };
+  const isEffect = (node: ts.Expression): boolean => {
+    const expr = unwrap(node);
+    if (ts.isIdentifier(expr)) return effects.has(expr.text);
+    const member = memberName(expr);
+    if (member !== undefined) return EFFECT_HOOKS.has(member);
+    if (ts.isConditionalExpression(expr)) return isEffect(expr.whenTrue) || isEffect(expr.whenFalse);
+    if (ts.isBinaryExpression(expr)) {
+      const op = expr.operatorToken.kind;
+      if (op === ts.SyntaxKind.BarBarToken || op === ts.SyntaxKind.QuestionQuestionToken) return isEffect(expr.left) || isEffect(expr.right);
+      if (op === ts.SyntaxKind.AmpersandAmpersandToken || op === ts.SyntaxKind.CommaToken) return isEffect(expr.right);
+    }
+    return false;
+  };
+
+  // Every `name = value` / `{ a: b } = value` in the file, resolved to a fixpoint so alias chains in any order resolve.
+  const links: { target: ts.BindingName | ts.Expression; value: ts.Expression }[] = [];
+  const collect = (node: ts.Node) => {
+    if (ts.isVariableDeclaration(node) && node.initializer) links.push({ target: node.name, value: node.initializer });
+    else if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken) {
+      links.push({ target: node.left, value: node.right });
+    }
+    ts.forEachChild(node, collect);
+  };
+  collect(sourceFile);
+
+  const bind = (target: ts.BindingName | ts.Expression, value: ts.Expression): boolean => {
+    const name = ts.isIdentifier(target) ? target.text : undefined;
+    if (name !== undefined) {
+      if (isEffect(value) && !effects.has(name)) { effects.add(name); return true; }
+      if (isNamespace(value) && !namespaces.has(name)) { namespaces.add(name); return true; }
+      return false;
+    }
+    if (!ts.isObjectBindingPattern(target) || !isNamespace(value)) return false;
+    let changed = false;
+    for (const element of target.elements) {
+      if (element.dotDotDotToken || !ts.isIdentifier(element.name)) continue;
+      const key = element.propertyName;
+      const imported = key === undefined ? element.name.text
+        : ts.isIdentifier(key) || ts.isStringLiteralLike(key) ? key.text : undefined;
+      if (imported !== undefined && EFFECT_HOOKS.has(imported) && !effects.has(element.name.text)) {
+        effects.add(element.name.text);
+        changed = true;
+      }
+    }
+    return changed;
+  };
+  for (let changed = true; changed;) {
+    changed = false;
+    for (const { target, value } of links) if (bind(target, value)) changed = true;
+  }
+
+  let count = 0;
+  const visit = (node: ts.Node) => {
+    if (ts.isCallExpression(node) && isEffect(node.expression)) count += 1;
+    ts.forEachChild(node, visit);
+  };
+  visit(sourceFile);
+  return count;
 }
 
 function scanRawEffects(): EffectTable {
   const table: EffectTable = {};
   for (const path of listSourceFiles(ROOT).sort()) {
-    const count = countRawEffects(readFileSync(join(ROOT, path), "utf8"));
+    const count = countRawEffects(readFileSync(join(ROOT, path), "utf8"), path);
     if (count > 0) table[path] = count;
   }
   return table;
@@ -179,6 +206,49 @@ describe("useEffect ratchet", () => {
       "useEffectEvent(() => {});",
     ].join("\n");
     expect(countRawEffects(sample)).toBe(4);
+  });
+
+  it("follows aliases, assignments, namespaces and useInsertionEffect", () => {
+    const sample = [
+      'import Default, * as R from "react";',
+      'import { useEffect as onMount, useInsertionEffect as insert, useEffectEvent, type EffectCallback } from "react";',
+      'import type { useLayoutEffect as typeOnly } from "react";',
+      'import { useLayoutEffect } from "react/index";',
+      'const useIso = typeof window === "undefined" ? onMount : useLayoutEffect;',
+      "const again = useIso;",
+      "const { useInsertionEffect: fromNs } = R;",
+      "let later;",
+      "later = Default.useLayoutEffect;",
+      "onMount(() => {}, []);",
+      "useIso(() => {});",
+      "again(() => {});",
+      "insert(() => {});",
+      "fromNs(() => {});",
+      "later(() => {});",
+      "Default.useEffect(() => {});",
+      "R.useInsertionEffect(() => {});",
+      'R["useLayoutEffect"](() => {});',
+      "useEffectEvent(() => {});",
+      "R.useEffectEvent(() => {});",
+      "typeOnly(() => {});",
+      "R.useState(0);",
+      "// onMount(() => {});",
+      'const s = "useIso(() => {})";',
+      "const t = `insert(() => {})`;",
+    ].join("\n");
+    expect(countRawEffects(sample)).toBe(9);
+  });
+
+  it("counts React.* effects and require() bindings in JavaScript files", () => {
+    const sample = [
+      'const React = require("react");',
+      'const { useEffect, useLayoutEffect: layout } = require("react");',
+      "React.useLayoutEffect(() => {});",
+      "React.useInsertionEffect(() => {});",
+      "useEffect(() => {});",
+      "layout(() => {});",
+    ].join("\n");
+    expect(countRawEffects(sample, "sample.cjs")).toBe(4);
   });
 
   it("keeps the allowlist sorted, canonical and made of positive integer counts", () => {
