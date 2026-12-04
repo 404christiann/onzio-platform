@@ -2,6 +2,7 @@ import { cache } from "react";
 import { parseAdminAccess, type AdminAccess } from "@/lib/club-access";
 import { failContract } from "@/lib/contract-error";
 import { cachedPublicClubRead } from "@/lib/public-club-cache";
+import { createClient } from "@/lib/supabase-server";
 import { normalizeHostname } from "@/lib/tenant";
 import {
   isActiveTemplateKey,
@@ -147,7 +148,7 @@ const resolveDatabaseContext = cache(
               .then(({ data }) => data)
           : Promise.resolve(null),
         resolvePublishedPresentationTemplateKey(onzio, club.id),
-        userId ? resolveDeciderAccess(onzio, club.id) : Promise.resolve({}),
+        userId ? resolveDeciderAccess(club.id) : Promise.resolve({}),
       ]);
 
     let role: ClubContext["role"] = null;
@@ -175,21 +176,19 @@ const resolveDatabaseContext = cache(
   },
 );
 
-type OnzioSchemaClient = ReturnType<
-  Awaited<ReturnType<typeof import("@/lib/supabase-server").createClient>>["schema"]
->;
-
 /**
  * The SQL decider's row for the signed-in caller (onzio.club_access, gated by
  * can_read_club). Never throws: an error or a missing row returns undefined so
  * callers fall back to what they did before. Copy and UI only, never a gate.
  */
 export async function readClubAccess(
-  onzio: OnzioSchemaClient,
   clubId: string,
 ): Promise<{ publicSite: unknown; admin: unknown; reason: unknown } | undefined> {
   try {
-    const { data, error } = await onzio.rpc("club_access", { p_club_id: clubId });
+    // Read-only decider lookup on a server-only client created here, carrying the
+    // signed-in caller's session (so can_read_club applies as before).
+    const supabase = await createClient();
+    const { data, error } = await supabase.schema("onzio").rpc("club_access", { p_club_id: clubId });
     if (error || !Array.isArray(data) || data.length === 0) return undefined;
     const row = data[0] as { public_site?: unknown; admin?: unknown; reason?: unknown };
     return { publicSite: row.public_site, admin: row.admin, reason: row.reason };
@@ -201,10 +200,9 @@ export async function readClubAccess(
 // An unexpected admin value leaves adminAccess undefined, and the admin falls
 // back to the stored publicAccess exactly as before.
 async function resolveDeciderAccess(
-  onzio: OnzioSchemaClient,
   clubId: string,
 ): Promise<{ adminAccess?: AdminAccess; accessReason?: string }> {
-  const row = await readClubAccess(onzio, clubId);
+  const row = await readClubAccess(clubId);
   if (!row) return {};
   const adminAccess = parseAdminAccess(row.admin);
   const accessReason = typeof row.reason === "string" && row.reason !== "" ? row.reason : undefined;
@@ -297,7 +295,7 @@ async function loadClubContextBySlug(slug: string, userId: string | null): Promi
               .then(({ data }) => data)
           : Promise.resolve(null),
         resolvePublishedPresentationTemplateKey(onzio, club.id),
-        userId ? resolveDeciderAccess(onzio, club.id) : Promise.resolve({}),
+        userId ? resolveDeciderAccess(club.id) : Promise.resolve({}),
       ]);
     if (primaryError) failQuery();
     if (!primary) failContract("PRIMARY_DOMAIN_REQUIRED");

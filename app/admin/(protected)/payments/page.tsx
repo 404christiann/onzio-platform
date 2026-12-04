@@ -66,7 +66,7 @@ async function PaymentsPageContent() {
   // operator grace extensions, which the subscription row does not show).
   // Copy only; on any failure siteOpen is undefined and the card uses the
   // subscription facts alone.
-  const access = await readClubAccess(supabase.schema("onzio"), club.id);
+  const access = await readClubAccess(club.id);
   const siteOpen = access === undefined ? undefined : access.publicSite === "open";
   const uiState = resolvePaymentsUiState(mirrorRow, new Date(), { siteOpen });
   const priceLabel = await getConfiguredStripePriceLabel(club.stripePriceId);
