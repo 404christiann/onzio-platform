@@ -29,14 +29,20 @@ export default function ClubLogoPageClient({
 
   useEffect(() => {
     if (!animate) return;
+    // Each tween runs only when its target is on the page: an empty logo page (no features) would otherwise make GSAP
+    // warn "target not found" for the empty rows list.
+    const diagram = diagramRef.current;
+    const rows = rowsRef.current;
+    const map = mapRef.current;
+    const colorCards = colorCardsRef.current;
     const ctx = gsap.context(() => {
-      gsap.fromTo(
-        diagramRef.current,
+      if (diagram) gsap.fromTo(
+        diagram,
         { y: 20, opacity: 0 },
         { y: 0, opacity: 1, duration: 0.9, ease: "power3.out" },
       );
-      gsap.fromTo(
-        rowsRef.current?.children ?? [],
+      if (rows && rows.children.length > 0) gsap.fromTo(
+        rows.children,
         { y: 30, opacity: 0 },
         {
           y: 0,
@@ -44,29 +50,29 @@ export default function ClubLogoPageClient({
           duration: 0.8,
           ease: "power3.out",
           stagger: 0.15,
-          scrollTrigger: { trigger: rowsRef.current, start: "top 85%" },
+          scrollTrigger: { trigger: rows, start: "top 85%" },
         },
       );
-      gsap.fromTo(
-        mapRef.current,
+      if (map) gsap.fromTo(
+        map,
         { y: 30, opacity: 0 },
         {
           y: 0,
           opacity: 1,
           duration: 0.9,
           ease: "power3.out",
-          scrollTrigger: { trigger: mapRef.current, start: "top 85%" },
+          scrollTrigger: { trigger: map, start: "top 85%" },
         },
       );
-      gsap.fromTo(
-        colorCardsRef.current,
+      if (colorCards) gsap.fromTo(
+        colorCards,
         { y: 30, opacity: 0 },
         {
           y: 0,
           opacity: 1,
           duration: 0.9,
           ease: "power3.out",
-          scrollTrigger: { trigger: colorCardsRef.current, start: "top 85%" },
+          scrollTrigger: { trigger: colorCards, start: "top 85%" },
         },
       );
     });

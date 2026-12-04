@@ -4,12 +4,14 @@ import { memo, startTransition, useEffect, useRef, useState, type CSSProperties 
 import { createPortal } from "react-dom";
 import CinematicAvenirFonts from "@/components/cinematic/CinematicAvenirFonts";
 import CinematicCrest from "@/components/cinematic/CinematicCrest";
+import { previewDocumentReady } from "@/components/admin/preview-frame-document";
 import { usePreviewLinkGuard } from "@/components/admin/ui/editor-kit/previewLinkGuard";
 import { RangeSlider, type SliderRange } from "@/components/admin/ui/editor-kit";
 import { prefersReducedMotion } from "@/components/admin/ui/editor-kit/editTargets";
 import { EMPTY_CLUB_LOGO_PAGE_CONTENT, type ClubLogoFeature } from "@/lib/about-content";
 import { CREST_ICON_SCALE, CREST_ICON_SIZE } from "@/lib/about-editor/crest-icon";
 import type { EditTargetId } from "@/lib/admin-edit-targets";
+import { useNearViewport } from "@/hooks/useNearViewport";
 import styles from "./CrestIconSizing.module.css";
 
 /**
@@ -39,21 +41,6 @@ export function crestPreviewContent(features: readonly PreviewFeature[], index: 
 
 const FRAME_CSS = `html{overflow:hidden}body{margin:0;background:#fff}*{animation:none!important;transition:none!important}a,button{pointer-events:none}`;
 
-/** Mounts the frame once its box is near the viewport, so a page of crest features does not start every frame at once. */
-function useNearViewport() {
-  const ref = useRef<HTMLDivElement>(null);
-  const [near, setNear] = useState(false);
-  useEffect(() => {
-    const node = ref.current;
-    if (!node || near) return;
-    if (typeof IntersectionObserver === "undefined") { setNear(true); return; }
-    const observer = new IntersectionObserver(entries => { if (entries.some(entry => entry.isIntersecting)) { setNear(true); observer.disconnect(); } }, { rootMargin: "400px" });
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, [near]);
-  return { ref, near };
-}
-
 /**
  * One crest feature card as a computer shows it, in a fixed frame. The frame's size never depends on the icon, and the
  * page is only ever scaled as a whole, so the icon keeps its size relative to the card and nothing around it moves.
@@ -61,7 +48,7 @@ function useNearViewport() {
 export const CrestIconPreview = memo(function CrestIconPreview({ features, index, sizing, label }: {
   features: readonly PreviewFeature[]; index: number; sizing: IconSizing; label: string;
 }) {
-  const { ref: box, near } = useNearViewport();
+  const { ref: box, near } = useNearViewport({ rootMargin: "400px" });
   const frame = useRef<HTMLIFrameElement>(null);
   usePreviewLinkGuard(frame, near);
   const root = useRef<HTMLDivElement>(null);
@@ -90,7 +77,7 @@ export const CrestIconPreview = memo(function CrestIconPreview({ features, index
     const mount = () => {
       observer?.disconnect();
       const doc = iframe.contentDocument;
-      if (!doc?.head || !doc.body) return;
+      if (!previewDocumentReady(doc)) return;
       // A card moved with Earlier/Later reloads its frame: hide it until the new document has its styles.
       setBody(current => current?.ownerDocument === doc ? current : null);
       doc.documentElement.lang = "en";

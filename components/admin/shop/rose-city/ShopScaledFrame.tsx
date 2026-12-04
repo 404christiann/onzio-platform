@@ -6,6 +6,7 @@ import { EDIT_TARGET_ATTRIBUTE, EDIT_TARGET_SELECTOR, resolveEditTarget, type Ed
 import { watchEditTargetStamps, type EditTargetStamp } from "@/components/admin/ui/editor-kit/editTargets";
 import { usePreviewLinkGuard } from "@/components/admin/ui/editor-kit/previewLinkGuard";
 import { previewDocumentReady } from "@/components/admin/preview-frame-document";
+import { useNearViewport } from "@/hooks/useNearViewport";
 import styles from "./ShopScaledFrame.module.css";
 
 export type ShopFrameTarget = "copy" | "cta" | "photos" | "photoRows" | "editions" | "purchase" | "details" | "attributes" | "sizeChart" | "map" | "sponsors" | string;
@@ -14,21 +15,6 @@ const LABELS: Record<string, string> = {
   copy: "Edit kit text", cta: "Edit kit text", photos: "Edit kit photos", photoRows: "Edit photo row", editions: "Edit jersey options",
   purchase: "Edit purchase details", details: "Edit jersey details", attributes: "Edit care line", sizeChart: "Edit size chart", map: "Edit route map", sponsors: "Edit partner strip",
 };
-
-/** Mounts the frame only once the box has been near the viewport, so five frames do not all load at once. */
-function useNearViewport() {
-  const ref = useRef<HTMLDivElement>(null);
-  const [near, setNear] = useState(false);
-  useEffect(() => {
-    const node = ref.current;
-    if (!node || near) return;
-    if (typeof IntersectionObserver === "undefined") { setNear(true); return; }
-    const observer = new IntersectionObserver(entries => { if (entries.some(entry => entry.isIntersecting)) { setNear(true); observer.disconnect(); } }, { rootMargin: "300px" });
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, [near]);
-  return { ref, near };
-}
 
 /**
  * A fixed-size box that shows part of the real public Shop page. The page is laid out in an
@@ -48,7 +34,7 @@ export function ShopScaledFrame({ naturalWidth, naturalHeight, css, onSelect, ch
   naturalWidth: number; naturalHeight: number; css: string; onSelect: (target: ShopFrameTarget, field?: EditTargetId) => void; children: ReactNode; label: string;
   stamps?: readonly EditTargetStamp[];
 }) {
-  const { ref: box, near } = useNearViewport();
+  const { ref: box, near } = useNearViewport({ rootMargin: "300px" });
   const frame = useRef<HTMLIFrameElement>(null);
   usePreviewLinkGuard(frame, near);
   const [scale, setScale] = useState<number | null>(null);
