@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { Client } from "pg";
 import WebSocket from "ws";
 import { CLUB_IDS, USER_IDS } from "../fixtures/entities";
 import { validTransparentPng } from "../fixtures/media";
 import { expectPostgrestError } from "../helpers/database-security";
+import { localPostgresConfig } from "../helpers/local-postgres";
 import { createFreshLocalClient } from "../helpers/mfa";
 import { reserveStagingPath } from "../helpers/staging-reservation";
 import {
@@ -10,6 +12,37 @@ import {
   requirePlannedDatabase,
   type LocalClients,
 } from "../helpers/supabase";
+
+async function setBravoOperatorHold(hold: "operator_suspend" | null) {
+  const db = new Client(localPostgresConfig());
+  await db.connect();
+  try {
+    // set_config(..., true) is transaction-local: without an explicit
+    // transaction each query autocommits and the service_role claim is gone
+    // before the hold call runs.
+    await db.query("begin");
+    try {
+      await db.query("select set_config('request.jwt.claims',$1,true)", [
+        JSON.stringify({ role: "service_role" }),
+      ]);
+      await db.query(
+        "select onzio_private.set_club_operator_hold($1, $2, $3, $4)",
+        [
+          CLUB_IDS.bravo,
+          hold,
+          hold ? "authenticated-rls close" : "authenticated-rls cleanup",
+          "authenticated-rls.test",
+        ],
+      );
+      await db.query("commit");
+    } catch (error) {
+      await db.query("rollback");
+      throw error;
+    }
+  } finally {
+    await db.end();
+  }
+}
 
 let clients: LocalClients;
 const STAGING_UPLOAD_PATHS = (brandingPath: string) => [
@@ -89,6 +122,7 @@ afterEach(async () => {
       stripe_price_id: null,
     })
     .eq("id", CLUB_IDS.bravo);
+  await setBravoOperatorHold(null);
 });
 
 describe("authenticated tenant RLS contract", () => {
@@ -217,6 +251,7 @@ describe("tier-free database and Storage contract", () => {
       .from("clubs")
       .update({ public_access: "suspended" })
       .eq("id", CLUB_IDS.bravo);
+    await setBravoOperatorHold("operator_suspend");
 
     const suspendedWrite = await session.client
       .from("site_social_links")

@@ -73,13 +73,12 @@ describe("one public-site visibility decider", () => {
   // review decision, not a way to add a second decider.
   const CAN_MUTATE = "admin editing capability (mirror of DB can_mutate_content: live and grace), not site visibility";
   const ALLOWLIST: Record<string, string> = {
-    "lib/club-access.ts": "the decider itself, plus resolvePublicAccess (TS mirror of the DB rule)",
+    "lib/club-access.ts": "the decider itself, plus resolvePublicAccess (TS mirror of the DB rule) and the admin canMutateContentFor / adminBillingBanner stored fallback (used by AdminShell)",
     "middleware.ts": "suspended admin/billing lockdown and redirect; public visibility goes through isPublicSiteOpen",
     "lib/billing-lifecycle.ts": "billing writer: decides whether a transition stores a suspended access",
     "lib/tenant-routing.ts": "tenant-resolution contract helper: SUSPENDED_TENANT error",
     "lib/admin-tab-page.ts": CAN_MUTATE,
     "app/admin/(protected)/page.tsx": CAN_MUTATE,
-    "components/AdminShell.tsx": "canMutateContent plus the admin grace and suspended banners",
   };
 
   const MAPPING =

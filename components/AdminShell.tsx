@@ -19,6 +19,7 @@ import {
 import Image from "@/components/ResilientImage";
 import { useClubBranding } from "@/components/ClubBrandingProvider";
 import { useClubContext } from "@/components/ClubContextProvider";
+import { adminBillingBanner, canMutateContentFor } from "@/lib/club-access";
 import { AdminAccountMenu } from "@/components/admin/AdminAccountMenu";
 import { useAdminPortal } from "@/components/admin/AdminPortalProvider";
 import {
@@ -66,13 +67,8 @@ function isPathActive(pathname: string, href: string) {
 export function useAdminRouteAccess(isBillingAuthorized = false): AdminRouteAccessContext {
   const club = useClubContext();
   const { flags: adminFlags } = useAdminPortal();
-  const canMutateContent =
-    club.lifecycle === "onboarding" ||
-    (club.lifecycle === "active" &&
-      (club.kind === "demo" ||
-        club.kind === "test" ||
-        club.publicAccess === "live" ||
-        club.publicAccess === "grace"));
+  // The decider's admin value when it was read; the stored latch otherwise.
+  const canMutateContent = canMutateContentFor(club);
   return useMemo<AdminRouteAccessContext>(
     () => ({
       role: club.role,
@@ -99,6 +95,7 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
   const menuTriggerRef = useRef<HTMLButtonElement>(null);
 
   const accessContext = useAdminRouteAccess(isBillingAuthorized);
+  const billingBanner = adminBillingBanner(club);
   const navigation = useMemo(
     () => getVisibleAdminNavigation(accessContext),
     [accessContext],
@@ -417,7 +414,7 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
         </header>
 
         <main className={"min-w-0 flex-1 overflow-x-clip bg-background p-4 sm:p-6 lg:p-8 " + guided.shellMain}>
-          {club.kind === "customer" && club.publicAccess === "grace" ? (
+          {billingBanner === "grace" ? (
             <div className="mx-auto mb-6 max-w-7xl rounded-lg border border-billing-warning bg-billing-warning-soft px-4 py-3 text-sm text-billing-warning-foreground">
               Billing needs attention. Content editing remains available during the grace period.
               {isBillingAuthorized ? (
@@ -431,7 +428,12 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
               ) : null}
             </div>
           ) : null}
-          {club.kind === "customer" && club.publicAccess === "suspended" ? (
+          {billingBanner === "operator_hold" ? (
+            <div className="mx-auto mb-6 max-w-7xl rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+              This site is paused by Onzio. Contact support to restore access.
+            </div>
+          ) : null}
+          {billingBanner === "suspended" ? (
             <div className="mx-auto mb-6 max-w-7xl rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
               Content changes are paused while billing is suspended.
               {isBillingAuthorized ? (

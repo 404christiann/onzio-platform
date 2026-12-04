@@ -581,8 +581,14 @@ Any of these blocks indexing and makes rollback assessment mandatory:
 
 - [ ] Record trigger, timestamp, evidence, decision owner, and exact approved
   rollback target.
-- [ ] Set Diverse City to preview/suspended before deeper recovery when public
-  integrity or security is uncertain.
+- [ ] Take Diverse City down before deeper recovery when public integrity or
+  security is uncertain: set the operator hold with
+  `onzio_private.set_club_operator_hold(<club id>, 'operator_suspend', <reason>, <actor>)`
+  (service_role; audited; beats billing state and grace extensions). Do not
+  write `clubs.public_access = 'suspended'` by hand: a stored suspended is only
+  a cache and never closes a customer club by itself, so it will not take down
+  a paying (or otherwise not-lapsed) club. Clear the hold afterwards with
+  `set_club_operator_hold(<club id>, null, <reason>, <actor>)`.
 - [ ] Restore prior deployment if release behavior is causal.
 - [ ] Restore prior presentation/content pointers and verify their digests.
 - [ ] Compensate only manifest-ledger-created unreferenced media objects; never

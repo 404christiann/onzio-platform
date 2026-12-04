@@ -34,6 +34,26 @@ function isHeldPublicSiteRequest(pathname: string, method: string, slug: string)
     (pathname === "/api/register" && method === "POST");
 }
 
+/** True only when club_access positively reports an operator hold. A failed or
+ * oddly shaped read (including the contract-test rpc mock that returns a
+ * string) is treated as not a hold, so billing-suspended clubs still redirect. */
+async function isOperatorHold(
+  onzio: { rpc: (fn: "club_access", args: { p_club_id: string }) => unknown },
+  clubId: string,
+): Promise<boolean> {
+  try {
+    const result = await (onzio.rpc("club_access", { p_club_id: clubId }) as PromiseLike<{
+      data: unknown;
+      error: unknown;
+    }>);
+    const { data, error } = result;
+    if (error || !Array.isArray(data) || data.length === 0) return false;
+    return (data[0] as { reason?: unknown }).reason === "operator_hold";
+  } catch {
+    return false;
+  }
+}
+
 /** Vercel cron routes (vercel.json `crons`): bearer-authenticated, not tenant-scoped. */
 export function isCronPath(pathname: string): boolean {
   return /^\/api\/cron\/[a-z0-9-]+$/.test(pathname);
@@ -354,12 +374,16 @@ async function handleTenantRequest(request: NextRequest, robotsState: RobotsStat
   // the DB's `can_mutate_content` allows `live` and `grace`; AdminShell shows
   // the grace banner). Suspension is the single enforcement boundary: only
   // then is the admin portal locked down to the payments/billing surface.
+  // An operator hold closes the public site the same way billing suspension
+  // does, but it is not a billing problem: the owner stays in admin (with a
+  // "paused by Onzio" banner) instead of being sent to Payments.
   if (
     isAdminRequest &&
     runtimeAccess === "suspended" &&
     !isBillingRequest &&
     request.nextUrl.pathname !== "/admin/login" &&
-    request.nextUrl.pathname !== "/admin/auth/callback"
+    request.nextUrl.pathname !== "/admin/auth/callback" &&
+    !(await isOperatorHold(onzio, tenant.id))
   ) {
     const target = request.nextUrl.clone();
     // Next may normalize this origin to localhost during local serving. Keep

@@ -257,7 +257,11 @@ describe("homepage content independent of current design", () => {
     const fresh = await request({ story: { ...story, heading: "Must not save" } });
     await db.query("reset role");
     if (state === "archived") await db.query("update onzio.clubs set lifecycle='archived',public_access='suspended',archived_at=now() where id=$1", [club]);
-    else await db.query("update onzio.clubs set kind='customer',public_access='suspended' where id=$1", [club]);
+    else {
+      await db.query("update onzio.clubs set kind='customer',public_access='suspended' where id=$1", [club]);
+      await db.query("select set_config('request.jwt.claims',$1,true)", [JSON.stringify({ role: "service_role" })]);
+      await db.query("select onzio_private.set_club_operator_hold($1, 'operator_suspend', 'test', 'test')", [club]);
+    }
     await actor();
     await denied(fresh, "NOT_AUTHORIZED");
     await denied(payload, "NOT_AUTHORIZED");

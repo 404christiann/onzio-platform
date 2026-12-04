@@ -1,6 +1,8 @@
 import { cache } from "react";
+import { parseAdminAccess, type AdminAccess } from "@/lib/club-access";
 import { failContract } from "@/lib/contract-error";
 import { cachedPublicClubRead } from "@/lib/public-club-cache";
+import { createClient } from "@/lib/supabase-server";
 import { normalizeHostname } from "@/lib/tenant";
 import {
   isActiveTemplateKey,
@@ -25,6 +27,12 @@ export type ClubContext = {
   presentationTemplateKey: ActiveTemplateKey | null;
   // Operator-only public-store toggle (onzio.clubs.store_enabled).
   storeEnabled: boolean;
+  // The decider's admin capability (onzio.club_access) for a signed-in member.
+  // Absent on public resolution or when the read fails; the admin then falls
+  // back to the stored publicAccess (lib/club-access.ts canMutateContentFor).
+  adminAccess?: AdminAccess;
+  // The decider's reason when it was read (e.g. operator_hold). Absent with adminAccess.
+  accessReason?: string;
 };
 
 // A query failure is not a miss: UNKNOWN_TENANT becomes a 404 that route-level ISR would cache for
@@ -118,7 +126,7 @@ const resolveDatabaseContext = cache(
       store_enabled: boolean;
     };
 
-    const [{ data: primary }, membership, presentationTemplateKey] =
+    const [{ data: primary }, membership, presentationTemplateKey, deciderAccess] =
       await Promise.all([
         onzio
           .from("club_domains")
@@ -140,6 +148,7 @@ const resolveDatabaseContext = cache(
               .then(({ data }) => data)
           : Promise.resolve(null),
         resolvePublishedPresentationTemplateKey(onzio, club.id),
+        userId ? resolveDeciderAccess(club.id) : Promise.resolve({}),
       ]);
 
     let role: ClubContext["role"] = null;
@@ -162,9 +171,46 @@ const resolveDatabaseContext = cache(
       secondaryColor: club.secondary_color,
       presentationTemplateKey,
       storeEnabled: club.store_enabled,
+      ...deciderAccess,
     };
   },
 );
+
+/**
+ * The SQL decider's row for the signed-in caller (onzio.club_access, gated by
+ * can_read_club). Never throws: an error or a missing row returns undefined so
+ * callers fall back to what they did before. Copy and UI only, never a gate.
+ */
+export async function readClubAccess(
+  clubId: string,
+): Promise<{ publicSite: unknown; admin: unknown; reason: unknown } | undefined> {
+  try {
+    // Read-only decider lookup on a server-only client created here, carrying the
+    // signed-in caller's session (so can_read_club applies as before).
+    const supabase = await createClient();
+    const { data, error } = await supabase.schema("onzio").rpc("club_access", { p_club_id: clubId });
+    if (error || !Array.isArray(data) || data.length === 0) return undefined;
+    const row = data[0] as { public_site?: unknown; admin?: unknown; reason?: unknown };
+    return { publicSite: row.public_site, admin: row.admin, reason: row.reason };
+  } catch {
+    return undefined;
+  }
+}
+
+// An unexpected admin value leaves adminAccess undefined, and the admin falls
+// back to the stored publicAccess exactly as before.
+async function resolveDeciderAccess(
+  clubId: string,
+): Promise<{ adminAccess?: AdminAccess; accessReason?: string }> {
+  const row = await readClubAccess(clubId);
+  if (!row) return {};
+  const adminAccess = parseAdminAccess(row.admin);
+  const accessReason = typeof row.reason === "string" && row.reason !== "" ? row.reason : undefined;
+  return {
+    ...(adminAccess ? { adminAccess } : {}),
+    ...(accessReason ? { accessReason } : {}),
+  };
+}
 
 async function resolvePublishedPresentationTemplateKey(
   onzio: ReturnType<Awaited<ReturnType<typeof import("@/lib/supabase-server").createClient>>["schema"]>,
@@ -227,7 +273,7 @@ async function loadClubContextBySlug(slug: string, userId: string | null): Promi
     if (error) failQuery();
     if (!club) failContract("UNKNOWN_TENANT");
 
-    const [{ data: primary, error: primaryError }, membership, presentationTemplateKey] =
+    const [{ data: primary, error: primaryError }, membership, presentationTemplateKey, deciderAccess] =
       await Promise.all([
         onzio
           .from("club_domains")
@@ -249,6 +295,7 @@ async function loadClubContextBySlug(slug: string, userId: string | null): Promi
               .then(({ data }) => data)
           : Promise.resolve(null),
         resolvePublishedPresentationTemplateKey(onzio, club.id),
+        userId ? resolveDeciderAccess(club.id) : Promise.resolve({}),
       ]);
     if (primaryError) failQuery();
     if (!primary) failContract("PRIMARY_DOMAIN_REQUIRED");
@@ -273,6 +320,7 @@ async function loadClubContextBySlug(slug: string, userId: string | null): Promi
       secondaryColor: club.secondary_color,
       presentationTemplateKey,
       storeEnabled: club.store_enabled,
+      ...deciderAccess,
     };
 }
 

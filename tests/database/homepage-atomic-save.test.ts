@@ -218,6 +218,8 @@ describe("atomic homepage database contract", () => {
     const payload = { ...await request({ hero: { intro: "Must not save" } }), operationId: randomUUID() };
     await db.query("reset role");
     await db.query("update onzio.clubs set public_access='suspended' where id=$1", [clubId]);
+    await db.query("select set_config('request.jwt.claims',$1,true)", [JSON.stringify({ role: "service_role" })]);
+    await db.query("select onzio_private.set_club_operator_hold($1, 'operator_suspend', 'test', 'test')", [clubId]);
     await actor();
     await rejects(() => save(payload), "NOT_AUTHORIZED");
     expect((await load()).content.hero.intro).toBe("Grace period content");
