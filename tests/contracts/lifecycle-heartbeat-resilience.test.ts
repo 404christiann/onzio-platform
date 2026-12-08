@@ -14,7 +14,7 @@ import { runBillingLifecycle } from "@/lib/billing-lifecycle";
 
 const BASE = "https://hc-ping.example.test/00000000-0000-4000-8000-000000000000";
 const fetchMock = vi.fn();
-const clean = { warnings: 0, suspensions: 0, divergences: 0 };
+const clean = { warnings: 0, suspensions: 0, divergences: 0, eligible: 0, overdue: [] as { clubId: string; reason: string }[] };
 
 function request(): Request {
   return new Request("https://onzio.example/api/cron/lifecycle", {

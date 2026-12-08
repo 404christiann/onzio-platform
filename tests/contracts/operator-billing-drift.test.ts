@@ -62,7 +62,7 @@ beforeEach(() => {
   vi.stubEnv("OPERATOR_NOTIFY_EMAIL", "operator@example.test");
   mocks.clubs = [];
   mocks.subs = [];
-  mocks.run.mockResolvedValue({ warnings: 0, suspensions: 0, divergences: 0 });
+  mocks.run.mockResolvedValue({ warnings: 0, suspensions: 0, divergences: 0, eligible: 0, overdue: [] });
   mocks.send.mockResolvedValue({ data: { id: "e" }, error: null });
   mocks.retrieve.mockResolvedValue({ status: "past_due" });
 });
@@ -114,7 +114,7 @@ describe("daily billing drift alert", () => {
     const response = await cron();
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({
-      data: { warnings: 0, suspensions: 0, divergences: 0 }, error: null,
+      data: { warnings: 0, suspensions: 0, divergences: 0, eligible: 0, overdue: [] }, error: null,
     });
   });
 });

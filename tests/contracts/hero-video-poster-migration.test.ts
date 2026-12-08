@@ -31,6 +31,7 @@ describe("the poster migration", () => {
       "20261127120000_link_destination_normalizer.sql",
       "20261201020000_club_access_decider.sql",
       "20261203140000_grace_by_clock_decider.sql",
+      "20261203150000_billing_lifecycle_overdue_alert.sql",
     ]);
   });
 
