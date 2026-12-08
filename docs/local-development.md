@@ -135,6 +135,57 @@ self-service signup).
 4. Enter the code. The session cookie is host-scoped, so log in on the
    tenant host you intend to browse.
 
+The code email (and `tests/database/platform-auth-email-code.test.ts`) needs
+the custom template that `supabase/config.toml` points Auth at
+(`content_path = "./supabase/templates/magic_link.html"`). Start the local stack
+from a checkout where `supabase/templates/magic_link.html` exists as a file. If
+the email body in Mailpit is an nginx "Index of /email/magic_link.html/"
+directory listing, the running Auth stack has the template mounted as an empty
+directory. Restart the local stack with `supabase stop` then `supabase start`
+from the repo root. Under Colima, restart the whole VM (`colima stop` /
+`colima start`), because a container restart keeps the stale mount (see
+`docs/homepage-editor-redesign-plan.md`, the Kong/`magic_link.html` note). Do
+not reset the database for this.
+
+### Leftover coordination proof clubs
+
+- A proof run that crashes, or whose cleanup fails, leaves its synthetic test
+  club (slug `coordination-proof-<32 hex>`; legacy runs used `pilot`, e.g. the
+  Dec 2 club 62c32eb8) and its `site_coordination_<32 hex>` schema behind. Its
+  recovery journal is ``<tmpdir>/onzio-academy-proof-<random>/recovery.json``,
+  where `<tmpdir>` is the real path of the OS temp directory
+  (`realpath(os.tmpdir())`: under `$TMPDIR` on macOS, where `/var` is a link to
+  `/private/var`; usually `/tmp` on Linux). Find it with
+  `node -p 'require("fs").realpathSync(require("os").tmpdir())'`. The
+  "coordination proof cleanup failed" warning prints the exact journal path,
+  already canonical, so you can paste that instead. DB
+  tests are unaffected: every later proof run creates its own tenant with a
+  slug derived from its random club id, so a leftover cannot collide on
+  `clubs_slug_key` (only the two browser proof scripts still use the legacy
+  `pilot` identity).
+- List leftovers read-only with psql against `127.0.0.1:54322`. The second
+  query lists every `site_coordination_%` schema with its owner comment
+  (`onzio-academy-proof:<club id>`); compare it with the first query to spot
+  schemas whose club is already gone:
+
+  ```sql
+  select c.id, c.slug, c.kind, n.nspname as proof_schema
+  from onzio.clubs c
+  left join pg_namespace n on obj_description(n.oid, 'pg_namespace') = 'onzio-academy-proof:' || c.id::text
+  where c.kind = 'test' and (c.slug like 'coordination-proof-%' or c.slug = 'pilot');
+
+  select nspname, obj_description(oid, 'pg_namespace') as owner
+  from pg_namespace where nspname like 'site_coordination_%';
+  ```
+
+- Try recovery first, after confirming the owner pid in the journal is dead:
+  `npx tsx scripts/recover-pilot-site-coordination.ts --recovery "$(node -p 'require("fs").realpathSync(require("os").tmpdir())')/onzio-academy-proof-<random>/recovery.json"`
+  (this runs `recoverCoordinationProof`).
+- If recovery refuses because of baseline drift ("... changed during ..." or
+  "Alpha/Bravo changed ..."), removal is a manual step on the local dev DB
+  only, never prod, done by someone who has checked the rows first. There is
+  no automatic sweep.
+
 Preview tenants (`public_access = "preview"`) are anonymous-404 by design;
 `/admin/login` still resolves through the `resolve_verified_tenant`
 fallback, which requires the tenant's verified `club_domains` row for

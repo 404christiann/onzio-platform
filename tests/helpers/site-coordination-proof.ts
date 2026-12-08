@@ -9,6 +9,7 @@ import { CLUB_IDS, USER_IDS } from "../fixtures/entities";
 import { academyTenantFingerprint, academySchemaFingerprint, populateAcademyContent, removeAcademyContent } from "./academy-coordination-content";
 import type { AcademyProofParameters } from "../../scripts/pilot-academy-documents";
 import { assertSafeTestEnvironment } from "./environment";
+import { coordinationProofTenant, ownedCoordinationProofTenant, type CoordinationProofIdentityKind } from "./coordination-proof-identity";
 
 const config = { host: "127.0.0.1", port: 54322, user: "postgres", password: "postgres", database: "postgres" };
 const bindingSchema = z.object({ key: z.string(), revision: z.number().int().positive() }).strict();
@@ -103,11 +104,22 @@ async function assertRecoveryBaseline(db: Client, record: RecoveryRecord) {
   }
 }
 
-async function cleanRecordedProof(file: string, input: RecoveryRecord, statementTimeoutMs = 60_000) {
-  const record = await writeRecovery(file, { ...input, stage: "cleaning" });
+function warnLeftoverProof(clubId: string, schema: string, file: string, slug?: string) {
+  const slugText = slug ? `slug ${slug}` : `slug ${coordinationProofTenant(clubId).slug} or ${coordinationProofTenant(clubId, "pilot").slug}`;
+  console.error(`coordination proof cleanup failed: club ${clubId} (${slugText}) and schema ${schema} may be left behind; recovery journal ${file}; see docs/local-development.md#leftover-coordination-proof-clubs`);
+}
+
+async function cleanRecordedProof(file: string, input: RecoveryRecord, statementTimeoutMs = 60_000, knownSlug?: string) {
+  let record = input;
   const db = new Client(config);
+  let started = false;
   const failures: unknown[] = [];
+  let observedSlug: string | undefined;
   try {
+    // Inside the guarded try so a failed journal write still reaches the single leftover warning below.
+    // A failed write skips the database work entirely, exactly as when it used to throw first.
+    record = await writeRecovery(file, { ...input, stage: "cleaning" });
+    started = true;
     await db.connect();
     await db.query("select set_config('statement_timeout',$1,false)", [`${statementTimeoutMs}ms`]);
     await db.query("begin");
@@ -115,12 +127,15 @@ async function cleanRecordedProof(file: string, input: RecoveryRecord, statement
       await db.query("lock table onzio.presentation_documents in access exclusive mode");
       assert.deepEqual((await db.query("select tgenabled from pg_trigger where tgrelid='onzio.presentation_documents'::regclass and tgname='presentation_documents_immutable'")).rows, [{ tgenabled: record.baseline.immutableTrigger }]);
       const clubs = (await db.query("select id,kind,slug from onzio.clubs where id=$1", [record.clubId])).rows;
+      observedSlug = clubs[0]?.slug;
       const schemas = (await db.query("select obj_description(oid,'pg_namespace') as owner from pg_namespace where nspname=$1", [record.schema])).rows;
       if (clubs.length || schemas.length) {
-        assert.deepEqual(clubs, [{ id: record.clubId, kind: "test", slug: "pilot" }], "Recovery target is not its disposable club");
+        // Only the club's derived identity or the legacy pilot identity counts as proof-owned.
+        const tenant = ownedCoordinationProofTenant(record.clubId, clubs[0]?.slug) ?? coordinationProofTenant(record.clubId);
+        assert.deepEqual(clubs, [{ id: record.clubId, kind: "test", slug: tenant.slug }], "Recovery target is not its disposable club");
         assert.deepEqual(schemas, [{ owner: schemaOwner(record.clubId) }], "Recovery schema does not belong to its club");
         assert.deepEqual((await db.query("select hostname,is_primary,active,environment,verified_at is not null as verified from onzio.club_domains where club_id=$1", [record.clubId])).rows,
-          [{ hostname: "pilot.localhost", is_primary: true, active: true, environment: "production", verified: true }], "Recovery domain differs from its owned fixture");
+          [{ hostname: tenant.hostname, is_primary: true, active: true, environment: "production", verified: true }], "Recovery domain differs from its owned fixture");
         assert.deepEqual((await db.query("select id from onzio.presentation_documents where club_id=$1 order by id", [record.clubId])).rows.map(row => row.id), Object.values(record.documents).sort(), "Recovery documents differ from its inventory");
         await db.query(`drop schema ${record.schema} cascade`);
         await removeAcademyContent(db, record.clubId);
@@ -143,9 +158,10 @@ async function cleanRecordedProof(file: string, input: RecoveryRecord, statement
     assert.equal((await db.query("select count(*)::int as n from onzio.club_domains where club_id=$1", [record.clubId])).rows[0].n, 0);
     assert.deepEqual((await db.query("select tgenabled from pg_trigger where tgrelid='onzio.presentation_documents'::regclass and tgname='presentation_documents_immutable'")).rows, [{ tgenabled: record.baseline.immutableTrigger }]);
   } catch (error) { failures.push(error); }
-  try { await db.end(); } catch (error) { failures.push(error); }
+  if (started) try { await db.end(); } catch (error) { failures.push(error); }
   if (failures.length) {
     try { await writeRecovery(file, { ...record, stage: "cleanup-failed" }); } catch (error) { failures.push(error); }
+    warnLeftoverProof(record.clubId, record.schema, file, observedSlug ?? knownSlug);
     if (failures.length === 1) throw failures[0];
     throw new AggregateError(failures, "Coordination recovery failed");
   }
@@ -177,7 +193,10 @@ export async function discardVerifiedCleanJournal(file: string): Promise<void> {
   if (record.stage === "verified-clean") await rm(dirname(file), { recursive: true, force: true });
 }
 
-export async function openCoordinationProof(options: { cleanupStatementTimeoutMs?: number } = {}) {
+// By default the proof tenant's slug and hostname are derived from its random club ID, so runs never
+// collide with each other or with a club a crashed run left behind. identity "pilot" keeps the legacy
+// slug "pilot" and host pilot.localhost for the browser proofs that must serve that host.
+export async function openCoordinationProof(options: { cleanupStatementTimeoutMs?: number; identity?: CoordinationProofIdentityKind } = {}) {
   assertSafeTestEnvironment();
   const db = new Client(config);
   await db.connect();
@@ -194,6 +213,7 @@ export async function openCoordinationProof(options: { cleanupStatementTimeoutMs
   }
   const schema = `site_coordination_${randomUUID().replaceAll("-", "")}`;
   const clubId = randomUUID();
+  const tenant = coordinationProofTenant(clubId, options.identity);
   const documents = { a: randomUUID(), b: randomUUID(), legacy: randomUUID() };
   const clients: Client[] = [];
   const journalDirectory = await mkdtemp(join(tmpdir(), "onzio-academy-proof-")).then(path => realpath(path)).catch(async error => { await db.end(); throw error; });
@@ -233,10 +253,11 @@ export async function openCoordinationProof(options: { cleanupStatementTimeoutMs
       }
       if (errors.length) {
         try { await journal("cleanup-failed"); } catch (error) { errors.push(error); }
+        warnLeftoverProof(clubId, schema, recoveryFile, tenant.slug);
         if (errors.length === 1) throw errors[0];
         throw new AggregateError(errors, "Coordination proof clients or journal failed to close");
       }
-      record = await cleanRecordedProof(recoveryFile, record, options.cleanupStatementTimeoutMs);
+      record = await cleanRecordedProof(recoveryFile, record, options.cleanupStatementTimeoutMs, tenant.slug);
       lifecycle = "closed";
     })().catch(error => { lifecycle = "cleanup-failed"; throw error; }).finally(() => { cleanup = undefined; });
     return cleanup;
@@ -245,10 +266,10 @@ export async function openCoordinationProof(options: { cleanupStatementTimeoutMs
     await db.query("begin");
     await db.query(`insert into onzio.clubs(id,slug,name,kind,lifecycle,public_access,tier,primary_color,secondary_color,store_enabled)
       select $1,$2,name,'test','active','live',tier,primary_color,secondary_color,store_enabled from onzio.clubs where id=$3`,
-    [clubId, "pilot", CLUB_IDS.alpha]);
+    [clubId, tenant.slug, CLUB_IDS.alpha]);
     await db.query("insert into onzio.club_members(club_id,user_id,role,status) values($1,$2,'owner','active')", [clubId, USER_IDS.ownerAal2]);
     await db.query(`insert into onzio.club_domains(club_id,hostname,is_primary,verified_at,environment,active)
-      values($1,'pilot.localhost',true,now(),'production',true)`, [clubId]);
+      values($1,$2,true,now(),'production',true)`, [clubId, tenant.hostname]);
     for (const [version, id] of Object.values(documents).entries()) {
       await db.query(`insert into onzio.presentation_documents
         (id,club_id,version,schema_version,template_id,template_version,configuration,configuration_digest,created_by)
@@ -317,9 +338,12 @@ export async function openCoordinationProof(options: { cleanupStatementTimeoutMs
       await db.query("update onzio.presentation_state set published_document_id=$2 where club_id=$1", [clubId, wrong]);
       return async () => { await db.query("update onzio.presentation_state set published_document_id=$2 where club_id=$1", [clubId, pointer]); };
     }
-    return { db, schema, clubId, documents, recoveryFile, connection, close, snapshot, registerRelease, registerWorker, replaceFleet, transition, populateAcademy, checkpoint, assertPreserved, assignmentAuthority, invalidAssignment };
+    return { db, schema, clubId, tenant, documents, recoveryFile, connection, close, snapshot, registerRelease, registerWorker, replaceFleet, transition, populateAcademy, checkpoint, assertPreserved, assignmentAuthority, invalidAssignment };
   } catch (error) {
-    try { await close(); } catch (cleanupError) { throw new AggregateError([error, cleanupError], "Coordination proof setup and cleanup failed"); }
+    try { await close(); } catch (cleanupError) {
+      // close() warns exactly once on every cleanup-failure path, so this stays silent.
+      throw new AggregateError([error, cleanupError], "Coordination proof setup and cleanup failed");
+    }
     throw error;
   }
 }

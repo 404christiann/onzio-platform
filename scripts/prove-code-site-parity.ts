@@ -56,7 +56,7 @@ async function run() {
   assertSource(roots.after, input.afterCommit);
   mkdirSync(resolve("test-results"), { recursive: true });
   const output = mkdtempSync(resolve("test-results/code-site-parity-"));
-  const proof = await openCoordinationProof();
+  const proof = await openCoordinationProof({ identity: "pilot" });
   let primaryFailure: unknown;
   let result: unknown;
   try {
