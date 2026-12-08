@@ -153,9 +153,12 @@ not reset the database for this.
   club (slug `coordination-proof-<32 hex>`; legacy runs used `pilot`, e.g. the
   Dec 2 club 62c32eb8) and its `site_coordination_<32 hex>` schema behind. Its
   recovery journal is ``<tmpdir>/onzio-academy-proof-<random>/recovery.json``,
-  where `<tmpdir>` is the OS temp directory (`os.tmpdir()`: `$TMPDIR` on
-  macOS, usually `/tmp` on Linux). Find it with
-  `node -p 'require("os").tmpdir()'`. DB
+  where `<tmpdir>` is the real path of the OS temp directory
+  (`realpath(os.tmpdir())`: under `$TMPDIR` on macOS, where `/var` is a link to
+  `/private/var`; usually `/tmp` on Linux). Find it with
+  `node -p 'require("fs").realpathSync(require("os").tmpdir())'`. The
+  "coordination proof cleanup failed" warning prints the exact journal path,
+  already canonical, so you can paste that instead. DB
   tests are unaffected: every later proof run creates its own tenant with a
   slug derived from its random club id, so a leftover cannot collide on
   `clubs_slug_key` (only the two browser proof scripts still use the legacy
@@ -176,7 +179,7 @@ not reset the database for this.
   ```
 
 - Try recovery first, after confirming the owner pid in the journal is dead:
-  `npx tsx scripts/recover-pilot-site-coordination.ts --recovery "$(node -p 'require("os").tmpdir()')/onzio-academy-proof-<random>/recovery.json"`
+  `npx tsx scripts/recover-pilot-site-coordination.ts --recovery "$(node -p 'require("fs").realpathSync(require("os").tmpdir())')/onzio-academy-proof-<random>/recovery.json"`
   (this runs `recoverCoordinationProof`).
 - If recovery refuses because of baseline drift ("... changed during ..." or
   "Alpha/Bravo changed ..."), removal is a manual step on the local dev DB

@@ -110,11 +110,16 @@ function warnLeftoverProof(clubId: string, schema: string, file: string, slug?: 
 }
 
 async function cleanRecordedProof(file: string, input: RecoveryRecord, statementTimeoutMs = 60_000, knownSlug?: string) {
-  const record = await writeRecovery(file, { ...input, stage: "cleaning" });
+  let record = input;
   const db = new Client(config);
+  let started = false;
   const failures: unknown[] = [];
   let observedSlug: string | undefined;
   try {
+    // Inside the guarded try so a failed journal write still reaches the single leftover warning below.
+    // A failed write skips the database work entirely, exactly as when it used to throw first.
+    record = await writeRecovery(file, { ...input, stage: "cleaning" });
+    started = true;
     await db.connect();
     await db.query("select set_config('statement_timeout',$1,false)", [`${statementTimeoutMs}ms`]);
     await db.query("begin");
@@ -153,7 +158,7 @@ async function cleanRecordedProof(file: string, input: RecoveryRecord, statement
     assert.equal((await db.query("select count(*)::int as n from onzio.club_domains where club_id=$1", [record.clubId])).rows[0].n, 0);
     assert.deepEqual((await db.query("select tgenabled from pg_trigger where tgrelid='onzio.presentation_documents'::regclass and tgname='presentation_documents_immutable'")).rows, [{ tgenabled: record.baseline.immutableTrigger }]);
   } catch (error) { failures.push(error); }
-  try { await db.end(); } catch (error) { failures.push(error); }
+  if (started) try { await db.end(); } catch (error) { failures.push(error); }
   if (failures.length) {
     try { await writeRecovery(file, { ...record, stage: "cleanup-failed" }); } catch (error) { failures.push(error); }
     warnLeftoverProof(record.clubId, record.schema, file, observedSlug ?? knownSlug);
@@ -336,7 +341,7 @@ export async function openCoordinationProof(options: { cleanupStatementTimeoutMs
     return { db, schema, clubId, tenant, documents, recoveryFile, connection, close, snapshot, registerRelease, registerWorker, replaceFleet, transition, populateAcademy, checkpoint, assertPreserved, assignmentAuthority, invalidAssignment };
   } catch (error) {
     try { await close(); } catch (cleanupError) {
-      // close() has already warned about the leftover club and schema.
+      // close() warns exactly once on every cleanup-failure path, so this stays silent.
       throw new AggregateError([error, cleanupError], "Coordination proof setup and cleanup failed");
     }
     throw error;
