@@ -46,18 +46,20 @@ beforeEach(() => {
 
 describe("runBillingLifecycle revalidation", () => {
   it("revalidates each club it just suspended, once, and keeps the return shape", async () => {
-    mocks.rpc.mockResolvedValue({ data: { warnings: 1, suspensions: 2, divergences: 0 }, error: null });
+    mocks.rpc.mockResolvedValue({ data: { warnings: 1, suspensions: 2, divergences: 0, eligible: 0, overdue: [] }, error: null });
     await expect(runBillingLifecycle(new Date("2026-11-29T09:00:00Z"))).resolves.toEqual({
       warnings: 1,
       suspensions: 2,
       divergences: 0,
+      eligible: 0,
+      overdue: [],
     });
     expect(mocks.audit).toHaveBeenCalledWith("audit_events", "operation", "billing_suspended");
     expect(mocks.revalidateClub.mock.calls.map(([id]) => id).sort()).toEqual([clubA, clubB]);
   });
 
   it("does not look anything up or revalidate when nothing was suspended", async () => {
-    mocks.rpc.mockResolvedValue({ data: { warnings: 3, suspensions: 0, divergences: 1 }, error: null });
+    mocks.rpc.mockResolvedValue({ data: { warnings: 3, suspensions: 0, divergences: 1, eligible: 0, overdue: [] }, error: null });
     await runBillingLifecycle(new Date("2026-11-29T09:00:00Z"));
     expect(mocks.audit).not.toHaveBeenCalled();
     expect(mocks.revalidateClub).not.toHaveBeenCalled();
@@ -70,7 +72,7 @@ describe("runBillingLifecycle revalidation", () => {
   });
 
   it("still succeeds when the club lookup fails", async () => {
-    mocks.rpc.mockResolvedValue({ data: { warnings: 0, suspensions: 1, divergences: 0 }, error: null });
+    mocks.rpc.mockResolvedValue({ data: { warnings: 0, suspensions: 1, divergences: 0, eligible: 0, overdue: [] }, error: null });
     state.rows = { data: null, error: { message: "lookup failed" } };
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     await expect(runBillingLifecycle()).resolves.toMatchObject({ suspensions: 1 });

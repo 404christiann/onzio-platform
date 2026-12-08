@@ -206,24 +206,28 @@ describe("club access decider: billing states on a customer club", () => {
 
     // past_due keeps the first stored deadline (now + 23d); move the clock past it.
     const after = new Date(+now + 24 * DAY);
+    // p_suspension_enabled is ignored: a run with it false converges the cache.
     await lifecycleRun(after, false);
     await expectStored(id, "grace", "active");
     await lifecycleRun(after, true);
-    // G1.5 round 1: the cron ran with p_now = now + 24d and latched 'suspended', but at the
-    // database's real now() this past_due club is still inside its stored grace (now + 23d),
-    // so the clock decider overrides the latch (basis clock_open).
-    expect(await stored(id)).toMatchObject({ lifecycle: "active", kind: "customer", public_access: "suspended" });
+    // The cron's cache follows the decider at the real now(), never at p_now: although the
+    // run passed p_now = now + 24d, at the database's real now() this past_due club is still
+    // inside its stored grace (now + 23d), so the decider has it open and the cache stays 'grace'.
+    expect(await stored(id)).toMatchObject({ lifecycle: "active", kind: "customer", public_access: "grace" });
     expect(await decision(id)).toEqual([{ public_site: "open", admin: "edit", reason: "grace" }]);
   });
 
-  it("tracks past_due after grace with suspension off, then on, on a fresh club", async () => {
+  it("tracks past_due after grace with p_suspension_enabled false, then true, on a fresh club", async () => {
+    // The cron converges only what the decider closed by the clock, and the
+    // clock never applies to an onboarding club (it stays prelaunch), so the
+    // latch is left as the projection wrote it either way.
     const id = await createClub({ kind: "customer" });
     const now = new Date();
     await project(id, { ...ids(), status: "past_due", paidThrough: new Date(+now - 30 * DAY), graceEndsAt: new Date(+now - DAY), access: "grace" });
     await lifecycleRun(now, false);
     await expectStored(id, "grace", "onboarding");
     await lifecycleRun(now, true);
-    await expectStored(id, "suspended", "onboarding");
+    await expectStored(id, "grace", "onboarding");
   });
 
   it.each(["canceled", "unpaid"])("tracks %s through terminal, in-grace and in-paid-through writes", async status => {
