@@ -147,6 +147,37 @@ from the repo root. Under Colima, restart the whole VM (`colima stop` /
 `docs/homepage-editor-redesign-plan.md`, the Kong/`magic_link.html` note). Do
 not reset the database for this.
 
+### Leftover coordination proof clubs
+
+- A proof run that crashes, or whose cleanup fails, leaves its synthetic test
+  club (slug `coordination-proof-<32 hex>`; legacy runs used `pilot`, e.g. the
+  Dec 2 club 62c32eb8) and its `site_coordination_<32 hex>` schema behind. Its
+  recovery journal is `/tmp/onzio-academy-proof-<random>/recovery.json`. DB
+  tests are unaffected: every later proof run creates its own tenant with a
+  slug derived from its random club id, so a leftover cannot collide on
+  `clubs_slug_key` (only the two browser proof scripts still use the legacy
+  `pilot` identity).
+- List leftovers read-only with psql against `127.0.0.1:54322`. The second
+  query lists proof schemas whose club is already gone:
+
+  ```sql
+  select c.id, c.slug, c.kind, n.nspname as proof_schema
+  from onzio.clubs c
+  left join pg_namespace n on obj_description(n.oid, 'pg_namespace') = 'onzio-academy-proof:' || c.id::text
+  where c.kind = 'test' and (c.slug like 'coordination-proof-%' or c.slug = 'pilot');
+
+  select nspname, obj_description(oid, 'pg_namespace') as owner
+  from pg_namespace where nspname like 'site_coordination_%';
+  ```
+
+- Try recovery first, after confirming the owner pid in the journal is dead:
+  `npx tsx scripts/recover-pilot-site-coordination.ts --recovery /tmp/onzio-academy-proof-<random>/recovery.json`
+  (this runs `recoverCoordinationProof`).
+- If recovery refuses because of baseline drift ("... changed during ..." or
+  "Alpha/Bravo changed ..."), removal is a manual step on the local dev DB
+  only, never prod, done by someone who has checked the rows first. There is
+  no automatic sweep.
+
 Preview tenants (`public_access = "preview"`) are anonymous-404 by design;
 `/admin/login` still resolves through the `resolve_verified_tenant`
 fallback, which requires the tenant's verified `club_domains` row for

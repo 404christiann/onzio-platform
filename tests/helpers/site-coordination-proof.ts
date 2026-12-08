@@ -104,6 +104,10 @@ async function assertRecoveryBaseline(db: Client, record: RecoveryRecord) {
   }
 }
 
+function warnLeftoverProof(clubId: string, schema: string, file: string) {
+  console.error(`coordination proof cleanup failed: club ${clubId} (slug ${coordinationProofTenant(clubId).slug}) and schema ${schema} may be left behind; recovery journal ${file}; see docs/local-development.md#leftover-coordination-proof-clubs`);
+}
+
 async function cleanRecordedProof(file: string, input: RecoveryRecord, statementTimeoutMs = 60_000) {
   const record = await writeRecovery(file, { ...input, stage: "cleaning" });
   const db = new Client(config);
@@ -149,6 +153,7 @@ async function cleanRecordedProof(file: string, input: RecoveryRecord, statement
   try { await db.end(); } catch (error) { failures.push(error); }
   if (failures.length) {
     try { await writeRecovery(file, { ...record, stage: "cleanup-failed" }); } catch (error) { failures.push(error); }
+    warnLeftoverProof(record.clubId, record.schema, file);
     if (failures.length === 1) throw failures[0];
     throw new AggregateError(failures, "Coordination recovery failed");
   }
@@ -326,7 +331,10 @@ export async function openCoordinationProof(options: { cleanupStatementTimeoutMs
     }
     return { db, schema, clubId, tenant, documents, recoveryFile, connection, close, snapshot, registerRelease, registerWorker, replaceFleet, transition, populateAcademy, checkpoint, assertPreserved, assignmentAuthority, invalidAssignment };
   } catch (error) {
-    try { await close(); } catch (cleanupError) { throw new AggregateError([error, cleanupError], "Coordination proof setup and cleanup failed"); }
+    try { await close(); } catch (cleanupError) {
+      warnLeftoverProof(clubId, schema, recoveryFile);
+      throw new AggregateError([error, cleanupError], "Coordination proof setup and cleanup failed");
+    }
     throw error;
   }
 }
