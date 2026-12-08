@@ -104,14 +104,16 @@ async function assertRecoveryBaseline(db: Client, record: RecoveryRecord) {
   }
 }
 
-function warnLeftoverProof(clubId: string, schema: string, file: string) {
-  console.error(`coordination proof cleanup failed: club ${clubId} (slug ${coordinationProofTenant(clubId).slug}) and schema ${schema} may be left behind; recovery journal ${file}; see docs/local-development.md#leftover-coordination-proof-clubs`);
+function warnLeftoverProof(clubId: string, schema: string, file: string, slug?: string) {
+  const slugText = slug ? `slug ${slug}` : `slug ${coordinationProofTenant(clubId).slug} or ${coordinationProofTenant(clubId, "pilot").slug}`;
+  console.error(`coordination proof cleanup failed: club ${clubId} (${slugText}) and schema ${schema} may be left behind; recovery journal ${file}; see docs/local-development.md#leftover-coordination-proof-clubs`);
 }
 
-async function cleanRecordedProof(file: string, input: RecoveryRecord, statementTimeoutMs = 60_000) {
+async function cleanRecordedProof(file: string, input: RecoveryRecord, statementTimeoutMs = 60_000, knownSlug?: string) {
   const record = await writeRecovery(file, { ...input, stage: "cleaning" });
   const db = new Client(config);
   const failures: unknown[] = [];
+  let observedSlug: string | undefined;
   try {
     await db.connect();
     await db.query("select set_config('statement_timeout',$1,false)", [`${statementTimeoutMs}ms`]);
@@ -120,6 +122,7 @@ async function cleanRecordedProof(file: string, input: RecoveryRecord, statement
       await db.query("lock table onzio.presentation_documents in access exclusive mode");
       assert.deepEqual((await db.query("select tgenabled from pg_trigger where tgrelid='onzio.presentation_documents'::regclass and tgname='presentation_documents_immutable'")).rows, [{ tgenabled: record.baseline.immutableTrigger }]);
       const clubs = (await db.query("select id,kind,slug from onzio.clubs where id=$1", [record.clubId])).rows;
+      observedSlug = clubs[0]?.slug;
       const schemas = (await db.query("select obj_description(oid,'pg_namespace') as owner from pg_namespace where nspname=$1", [record.schema])).rows;
       if (clubs.length || schemas.length) {
         // Only the club's derived identity or the legacy pilot identity counts as proof-owned.
@@ -153,7 +156,7 @@ async function cleanRecordedProof(file: string, input: RecoveryRecord, statement
   try { await db.end(); } catch (error) { failures.push(error); }
   if (failures.length) {
     try { await writeRecovery(file, { ...record, stage: "cleanup-failed" }); } catch (error) { failures.push(error); }
-    warnLeftoverProof(record.clubId, record.schema, file);
+    warnLeftoverProof(record.clubId, record.schema, file, observedSlug ?? knownSlug);
     if (failures.length === 1) throw failures[0];
     throw new AggregateError(failures, "Coordination recovery failed");
   }
@@ -245,10 +248,11 @@ export async function openCoordinationProof(options: { cleanupStatementTimeoutMs
       }
       if (errors.length) {
         try { await journal("cleanup-failed"); } catch (error) { errors.push(error); }
+        warnLeftoverProof(clubId, schema, recoveryFile, tenant.slug);
         if (errors.length === 1) throw errors[0];
         throw new AggregateError(errors, "Coordination proof clients or journal failed to close");
       }
-      record = await cleanRecordedProof(recoveryFile, record, options.cleanupStatementTimeoutMs);
+      record = await cleanRecordedProof(recoveryFile, record, options.cleanupStatementTimeoutMs, tenant.slug);
       lifecycle = "closed";
     })().catch(error => { lifecycle = "cleanup-failed"; throw error; }).finally(() => { cleanup = undefined; });
     return cleanup;
@@ -332,7 +336,7 @@ export async function openCoordinationProof(options: { cleanupStatementTimeoutMs
     return { db, schema, clubId, tenant, documents, recoveryFile, connection, close, snapshot, registerRelease, registerWorker, replaceFleet, transition, populateAcademy, checkpoint, assertPreserved, assignmentAuthority, invalidAssignment };
   } catch (error) {
     try { await close(); } catch (cleanupError) {
-      warnLeftoverProof(clubId, schema, recoveryFile);
+      // close() has already warned about the leftover club and schema.
       throw new AggregateError([error, cleanupError], "Coordination proof setup and cleanup failed");
     }
     throw error;

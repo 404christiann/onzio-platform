@@ -152,13 +152,18 @@ not reset the database for this.
 - A proof run that crashes, or whose cleanup fails, leaves its synthetic test
   club (slug `coordination-proof-<32 hex>`; legacy runs used `pilot`, e.g. the
   Dec 2 club 62c32eb8) and its `site_coordination_<32 hex>` schema behind. Its
-  recovery journal is `/tmp/onzio-academy-proof-<random>/recovery.json`. DB
+  recovery journal is ``<tmpdir>/onzio-academy-proof-<random>/recovery.json``,
+  where `<tmpdir>` is the OS temp directory (`os.tmpdir()`: `$TMPDIR` on
+  macOS, usually `/tmp` on Linux). Find it with
+  `node -p 'require("os").tmpdir()'`. DB
   tests are unaffected: every later proof run creates its own tenant with a
   slug derived from its random club id, so a leftover cannot collide on
   `clubs_slug_key` (only the two browser proof scripts still use the legacy
   `pilot` identity).
 - List leftovers read-only with psql against `127.0.0.1:54322`. The second
-  query lists proof schemas whose club is already gone:
+  query lists every `site_coordination_%` schema with its owner comment
+  (`onzio-academy-proof:<club id>`); compare it with the first query to spot
+  schemas whose club is already gone:
 
   ```sql
   select c.id, c.slug, c.kind, n.nspname as proof_schema
@@ -171,7 +176,7 @@ not reset the database for this.
   ```
 
 - Try recovery first, after confirming the owner pid in the journal is dead:
-  `npx tsx scripts/recover-pilot-site-coordination.ts --recovery /tmp/onzio-academy-proof-<random>/recovery.json`
+  `npx tsx scripts/recover-pilot-site-coordination.ts --recovery "$(node -p 'require("os").tmpdir()')/onzio-academy-proof-<random>/recovery.json"`
   (this runs `recoverCoordinationProof`).
 - If recovery refuses because of baseline drift ("... changed during ..." or
   "Alpha/Bravo changed ..."), removal is a manual step on the local dev DB
