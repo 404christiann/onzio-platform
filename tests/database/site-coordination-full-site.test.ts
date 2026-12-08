@@ -1,22 +1,26 @@
-import { execFile, fork } from "node:child_process";
+import { execFile, fork, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { createRequire } from "node:module";
-import { dirname, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { once } from "node:events";
 import { promisify } from "node:util";
 import { Client } from "pg";
 import { z } from "zod";
-import { chmod, readFile, stat, writeFile } from "node:fs/promises";
+import { chmod, mkdtemp, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { expect, it } from "vitest";
-import { academySchemaFingerprint } from "../helpers/academy-coordination-content";
-import { USER_IDS } from "../fixtures/entities";
+import { academySchemaFingerprint, academyTenantFingerprint } from "../helpers/academy-coordination-content";
+import { coordinationProofTenant } from "../helpers/coordination-proof-identity";
+import { CLUB_IDS, USER_IDS } from "../fixtures/entities";
 import { coordinationDigests, discardVerifiedCleanJournal, openCoordinationProof, recoverCoordinationProof } from "../helpers/site-coordination-proof";
 
-it("populates its own complete Academy, preserves current content and billing through rollback, and verifies cleanup", async () => {
+async function runFullSiteProof() {
   const proof = await openCoordinationProof();
   const failures: unknown[] = [];
   try {
+    expect(proof.tenant).toEqual(coordinationProofTenant(proof.clubId));
+    expect((await proof.db.query("select slug from onzio.clubs where id=$1", [proof.clubId])).rows).toEqual([{ slug: proof.tenant.slug }]);
+    expect((await proof.db.query("select hostname from onzio.club_domains where club_id=$1", [proof.clubId])).rows).toEqual([{ hostname: proof.tenant.hostname }]);
     const parameters = await proof.populateAcademy();
     expect(parameters.programSlug).toBe("proof-academy-program");
     expect((await stat(proof.recoveryFile)).mode & 0o777).toBe(0o600);
@@ -69,7 +73,9 @@ it("populates its own complete Academy, preserves current content and billing th
   expect(JSON.parse(await readFile(proof.recoveryFile, "utf8")).stage).toBe("verified-clean");
   await expect(proof.close()).resolves.toBeUndefined();
   await discardVerifiedCleanJournal(proof.recoveryFile);
-}, 60_000);
+}
+
+it("populates its own complete Academy, preserves current content and billing through rollback, and verifies cleanup", runFullSiteProof, 60_000);
 
 it("recovers the original baselines after a cleanup failure and owner exit", async () => {
   const control = `academy_recovery_control_${randomUUID().replaceAll("-", "")}`;
@@ -233,3 +239,224 @@ it("closes live connections after a journal failure and retries from the unchang
   if (failures.length === 1) throw failures[0];
   if (failures.length > 1) throw new AggregateError(failures, "Journal-failure regression and cleanup both failed");
 }, 30_000);
+
+const localDatabase = { host: "127.0.0.1", port: 54322, user: "postgres", password: "postgres", database: "postgres" };
+const childOpened = z.object({ kind: z.literal("opened"), recoveryFile: z.string(), clubId: z.uuid(), schema: z.string().regex(/^site_coordination_[a-f0-9]{32}$/) }).strict();
+type ChildProof = z.infer<typeof childOpened>;
+
+// Runs the same owner fixture as the cleanup-failure test, so a test can kill a real proof owner at a chosen stage.
+function startProofChild() {
+  const child = fork(resolve("tests/fixtures/site-coordination/recovery-child.ts"), [], {
+    execArgv: ["--import", createRequire(import.meta.url).resolve("tsx")], detached: true,
+    stdio: ["ignore", "ignore", "ignore", "ipc"],
+  });
+  const exited = once(child, "exit");
+  // Messages are queued from the start, so one sent before a test starts waiting is not lost.
+  const queued: unknown[] = [];
+  const waiting: ((value: unknown) => void)[] = [];
+  child.on("message", value => { const next = waiting.shift(); if (next) next(value); else queued.push(value); });
+  const nextMessage = () => queued.length ? Promise.resolve(queued.shift()) : new Promise<unknown>(resolve => { waiting.push(resolve); });
+  async function receive(phase: string) {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      return await Promise.race([
+        nextMessage(),
+        exited.then(() => { throw new Error(`Proof child exited before its ${phase} message`); }),
+        new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error(`Proof child ${phase} message timed out`)), 30_000); }),
+      ]);
+    } finally { if (timer) clearTimeout(timer); }
+  }
+  return {
+    child, exited,
+    async open() { return childOpened.parse(await receive("opened")); },
+    async populate() {
+      const populated = receive("populated");
+      child.send({ action: "populate" });
+      expect(await populated).toEqual({ kind: "populated" });
+    },
+    async kill() {
+      if (child.exitCode !== null || child.signalCode !== null || !child.pid) return;
+      try { process.kill(-child.pid, "SIGKILL"); } catch (error) {
+        if (!(typeof error === "object" && error !== null && "code" in error && error.code === "ESRCH")) throw error;
+      }
+      await exited;
+    },
+  };
+}
+
+async function deadPid() {
+  const child = spawn(process.execPath, ["-e", ""], { stdio: "ignore" });
+  await once(child, "exit");
+  return z.number().int().positive().parse(child.pid);
+}
+
+async function journalStage(file: string) {
+  return z.object({ stage: z.string(), ownerPid: z.number() }).passthrough().parse(JSON.parse(await readFile(file, "utf8")));
+}
+
+async function expectProofGone(db: Client, target: ChildProof) {
+  expect((await db.query("select count(*)::int as n from onzio.clubs where id=$1", [target.clubId])).rows[0].n).toBe(0);
+  expect((await db.query("select count(*)::int as n from pg_namespace where nspname=$1", [target.schema])).rows[0].n).toBe(0);
+  for (const table of ["club_domains", "club_members", "presentation_documents", "presentation_state"]) {
+    expect((await db.query(`select count(*)::int as n from onzio.${table} where club_id=$1`, [target.clubId])).rows[0].n).toBe(0);
+  }
+}
+
+async function databaseState(db: Client, proofSchema: string) {
+  const clubs = z.array(z.object({ id: z.uuid() })).parse((await db.query("select id from onzio.clubs order by id")).rows).map(row => row.id);
+  return {
+    clubs,
+    tenants: await academyTenantFingerprint(db, clubs, true),
+    schema: await academySchemaFingerprint(db, proofSchema),
+    proofSchema: (await db.query("select count(*)::int as n from pg_namespace where nspname=$1", [proofSchema])).rows[0].n,
+    trigger: (await db.query("select tgenabled from pg_trigger where tgrelid='onzio.presentation_documents'::regclass and tgname='presentation_documents_immutable'")).rows,
+  };
+}
+
+function settle(failures: unknown[], label: string) {
+  if (failures.length === 1) throw failures[0];
+  if (failures.length > 1) throw new AggregateError(failures, label);
+}
+
+it("finishes a proof club whose owner died while cleaning, then a second recovery is a verified-clean no-op", async () => {
+  const db = new Client(localDatabase);
+  await db.connect();
+  // Separate connection: pg_stat_activity is snapshotted per transaction, so polling it on `db` inside its open transaction would never change.
+  const observer = new Client(localDatabase);
+  await observer.connect();
+  const owner = startProofChild();
+  const failures: unknown[] = [];
+  let target: ChildProof | undefined;
+  let recovered = false;
+  try {
+    await db.query("set statement_timeout='8s'");
+    target = await owner.open();
+    const tenant = coordinationProofTenant(target.clubId);
+    expect((await db.query("select kind,slug from onzio.clubs where id=$1", [target.clubId])).rows).toEqual([{ kind: "test", slug: tenant.slug }]);
+    expect((await db.query("select hostname from onzio.club_domains where club_id=$1", [target.clubId])).rows).toEqual([{ hostname: tenant.hostname }]);
+    await owner.populate();
+    await db.query("begin");
+    await db.query("lock table onzio.presentation_documents in access share mode");
+    owner.child.send({ action: "close" });
+    // The owner is blocked inside its offline cleanup, after recording the cleaning stage.
+    await expect.poll(async () => (await observer.query(`select count(*)::int as n from pg_stat_activity
+      where pid<>pg_backend_pid() and wait_event_type='Lock' and query like 'lock table onzio.presentation_documents%'`)).rows[0].n, { timeout: 15_000, interval: 20 }).toBe(1);
+    expect((await journalStage(target.recoveryFile)).stage).toBe("cleaning");
+    await owner.kill();
+    expect(await owner.exited).toEqual([null, "SIGKILL"]);
+    await db.query("rollback");
+    expect(await journalStage(target.recoveryFile)).toMatchObject({ stage: "cleaning", ownerPid: owner.child.pid });
+    expect((await db.query("select count(*)::int as n from onzio.clubs where id=$1", [target.clubId])).rows[0].n).toBe(1);
+    await recoverCoordinationProof(target.recoveryFile);
+    expect((await journalStage(target.recoveryFile)).stage).toBe("verified-clean");
+    expect((await stat(target.recoveryFile)).mode & 0o777).toBe(0o600);
+    await expectProofGone(db, target);
+    const before = await databaseState(db, target.schema);
+    await recoverCoordinationProof(target.recoveryFile);
+    expect((await journalStage(target.recoveryFile)).stage).toBe("verified-clean");
+    expect(await databaseState(db, target.schema)).toEqual(before);
+    recovered = true;
+  } catch (error) { failures.push(error); }
+  try {
+    await db.query("rollback");
+    await owner.kill();
+    if (target && !recovered) await recoverCoordinationProof(target.recoveryFile);
+    if (target) await discardVerifiedCleanJournal(target.recoveryFile);
+  } catch (error) { failures.push(error); }
+  try { await db.end(); } catch (error) { failures.push(error); }
+  try { await observer.end(); } catch (error) { failures.push(error); }
+  settle(failures,"Cleaning-stage recovery regression and cleanup both failed");
+}, 90_000);
+
+it.each(["seeded Alpha club", "test club whose slug is derived from another club ID"] as const)("refuses to recover a %s and leaves its rows unchanged", async kind => {
+  const db = new Client(localDatabase);
+  await db.connect();
+  const failures: unknown[] = [];
+  const peerId = randomUUID();
+  const schema = `site_coordination_${randomUUID().replaceAll("-", "")}`;
+  const clubId = kind === "seeded Alpha club" ? CLUB_IDS.alpha : peerId;
+  let peerCreated = false;
+  let journalDirectory: string | undefined;
+  try {
+    await db.query("set statement_timeout='8s'");
+    if (clubId === peerId) {
+      // Everything matches a proof club except the slug and hostname, which belong to a different club ID.
+      const imposter = coordinationProofTenant(randomUUID());
+      await db.query("begin");
+      try {
+        await db.query(`insert into onzio.clubs(id,slug,name,kind,lifecycle,public_access,tier,primary_color,secondary_color,store_enabled)
+          select $1,$2,'Recovery imposter','test','active','live',tier,primary_color,secondary_color,store_enabled from onzio.clubs where id=$3`,
+        [peerId, imposter.slug, CLUB_IDS.alpha]);
+        await db.query("insert into onzio.club_members(club_id,user_id,role,status) values($1,$2,'owner','active')", [peerId, USER_IDS.ownerAal2]);
+        await db.query(`insert into onzio.club_domains(club_id,hostname,is_primary,verified_at,environment,active)
+          values($1,$2,true,now(),'production',true)`, [peerId, imposter.hostname]);
+        await db.query(`create schema ${schema}`);
+        await db.query(`comment on schema ${schema} is 'onzio-academy-proof:${peerId}'`);
+        await db.query("commit");
+        peerCreated = true;
+      } catch (error) { await db.query("rollback"); throw error; }
+    }
+    const owned = async () => ({
+      tenant: await academyTenantFingerprint(db, [clubId], true),
+      schema: (await db.query("select obj_description(oid,'pg_namespace') as owner from pg_namespace where nspname=$1", [schema])).rows,
+    });
+    const before = await owned();
+    journalDirectory = await realpath(await mkdtemp(join(tmpdir(), "onzio-academy-proof-")));
+    const recoveryFile = join(journalDirectory, "recovery.json");
+    await writeFile(recoveryFile, JSON.stringify({
+      version: 2, ownerPid: await deadPid(), clubId, schema, documents: { a: randomUUID(), b: randomUUID(), legacy: randomUUID() }, stage: "cleanup-failed",
+      // Deliberately not the real baseline: even a broken ownership check could not commit a deletion.
+      baseline: { scope: "base", protectedSha256: "0".repeat(64), immutableTrigger: "O" },
+    }), { mode: 0o600 });
+    await expect(recoverCoordinationProof(recoveryFile)).rejects.toThrow("Recovery target is not its disposable club");
+    expect(await owned()).toEqual(before);
+    expect((await journalStage(recoveryFile)).stage).toBe("cleanup-failed");
+  } catch (error) { failures.push(error); }
+  try {
+    if (peerCreated) {
+      await db.query("begin");
+      try {
+        await db.query(`drop schema ${schema}`);
+        for (const table of ["club_domains", "club_members", "audit_events"]) await db.query(`delete from onzio.${table} where club_id=$1`, [peerId]);
+        await db.query("delete from onzio.clubs where id=$1", [peerId]);
+        await db.query("commit");
+      } catch (error) { await db.query("rollback"); throw error; }
+    }
+    if (journalDirectory) await rm(journalDirectory, { recursive: true, force: true });
+  } catch (error) { failures.push(error); }
+  try { await db.end(); } catch (error) { failures.push(error); }
+  settle(failures,"Non-proof recovery regression and cleanup both failed");
+}, 30_000);
+
+it("runs a complete full-site proof beside a proof club a crashed run left behind, then recovers the leftover", async () => {
+  const db = new Client(localDatabase);
+  await db.connect();
+  const leftover = startProofChild();
+  const failures: unknown[] = [];
+  let target: ChildProof | undefined;
+  let recovered = false;
+  try {
+    await db.query("set statement_timeout='8s'");
+    target = await leftover.open();
+    await leftover.populate();
+    await leftover.kill();
+    expect(await leftover.exited).toEqual([null, "SIGKILL"]);
+    expect(await journalStage(target.recoveryFile)).toMatchObject({ stage: "populated", ownerPid: leftover.child.pid });
+    expect((await db.query("select kind,slug from onzio.clubs where id=$1", [target.clubId])).rows).toEqual([{ kind: "test", slug: coordinationProofTenant(target.clubId).slug }]);
+    // The Academy baseline records the club inventory when it is populated, so the leftover is
+    // recovered only after the second proof has closed.
+    await runFullSiteProof();
+    expect((await db.query("select count(*)::int as n from onzio.clubs where id=$1", [target.clubId])).rows[0].n).toBe(1);
+    await recoverCoordinationProof(target.recoveryFile);
+    expect((await journalStage(target.recoveryFile)).stage).toBe("verified-clean");
+    await expectProofGone(db, target);
+    recovered = true;
+  } catch (error) { failures.push(error); }
+  try {
+    await leftover.kill();
+    if (target && !recovered) await recoverCoordinationProof(target.recoveryFile);
+    if (target) await discardVerifiedCleanJournal(target.recoveryFile);
+  } catch (error) { failures.push(error); }
+  try { await db.end(); } catch (error) { failures.push(error); }
+  settle(failures,"Leftover-club regression and cleanup both failed");
+}, 120_000);

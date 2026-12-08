@@ -135,6 +135,18 @@ self-service signup).
 4. Enter the code. The session cookie is host-scoped, so log in on the
    tenant host you intend to browse.
 
+The code email (and `tests/database/platform-auth-email-code.test.ts`) needs
+the custom template that `supabase/config.toml` points Auth at
+(`content_path = "./supabase/templates/magic_link.html"`). Start the local stack
+from a checkout where `supabase/templates/magic_link.html` exists as a file. If
+the email body in Mailpit is an nginx "Index of /email/magic_link.html/"
+directory listing, the running Auth stack has the template mounted as an empty
+directory. Restart the local stack with `supabase stop` then `supabase start`
+from the repo root. Under Colima, restart the whole VM (`colima stop` /
+`colima start`), because a container restart keeps the stale mount (see
+`docs/homepage-editor-redesign-plan.md`, the Kong/`magic_link.html` note). Do
+not reset the database for this.
+
 Preview tenants (`public_access = "preview"`) are anonymous-404 by design;
 `/admin/login` still resolves through the `resolve_verified_tenant`
 fallback, which requires the tenant's verified `club_domains` row for
