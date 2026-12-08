@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// A healthy lifecycle ping must mean every lapsed club has a deadline and every customer club's
-// stored public_access agrees with the decider. The route turns any overdue club into a 500 and a
+// A healthy lifecycle ping must mean no club is publicly reachable while it should be closed. The route turns any overdue club into a 500 and a
 // /fail ping. The result contract requires eligible and overdue; there is no kill-switch count.
 vi.mock("@/lib/billing-drift", () => ({ runBillingDriftAlert: vi.fn() }));
 vi.mock("@/lib/billing-lifecycle", async (importActual) => ({
@@ -34,7 +33,7 @@ const overdue = {
   eligible: 2,
   suspensions: 1,
   overdue: [
-    { clubId: clubA, reason: "lapsed with no deadline" },
+    { clubId: clubA, reason: "decider open past deadline" },
     { clubId: clubB, reason: "not converged" },
   ],
 };
@@ -95,6 +94,32 @@ describe("lifecycle cron overdue alert", () => {
     expect(heartbeat).toHaveBeenCalledWith("success", "BILLING_LIFECYCLE_CLEAN");
   });
 
+  it("returns 200 and only the success ping for eligible clubs with nothing overdue", async () => {
+    const closed = { ...clean, eligible: 1 };
+    run.mockResolvedValue(closed);
+    const response = await GET(request());
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ data: closed, error: null });
+    expect(heartbeat).toHaveBeenCalledTimes(1);
+    expect(heartbeat).toHaveBeenCalledWith("success", "BILLING_LIFECYCLE_CLEAN");
+  });
+
+  it.each(["not converged", "decider open past deadline"])(
+    "returns 500 PAST_GRACE_STILL_PUBLIC and a failure ping for a lone %s entry",
+    async (reason) => {
+      const only = { ...clean, eligible: 1, overdue: [{ clubId: clubA, reason }] };
+      run.mockResolvedValue(only);
+      const response = await GET(request());
+      expect(response.status).toBe(500);
+      expect(await response.json()).toEqual({
+        data: only,
+        error: { code: "PAST_GRACE_STILL_PUBLIC", clubs: only.overdue },
+      });
+      expect(heartbeat).toHaveBeenCalledTimes(1);
+      expect(heartbeat).toHaveBeenCalledWith("failure", `OVERDUE_STILL_PUBLIC:${clubA}:${reason}`);
+    },
+  );
+
   it("returns 500 LIFECYCLE_RESULT_SHAPE_MISMATCH when the run throws that code", async () => {
     run.mockRejectedValue(new Error("LIFECYCLE_RESULT_SHAPE_MISMATCH"));
     const response = await GET(request());
@@ -114,13 +139,13 @@ describe("lifecycle cron overdue alert", () => {
     expect(heartbeat).toHaveBeenCalledTimes(1);
     expect(heartbeat).toHaveBeenCalledWith(
       "failure",
-      `OVERDUE_STILL_PUBLIC:${clubA}:lapsed with no deadline;OVERDUE_STILL_PUBLIC:${clubB}:not converged`,
+      `OVERDUE_STILL_PUBLIC:${clubA}:decider open past deadline;OVERDUE_STILL_PUBLIC:${clubB}:not converged`,
     );
     const logged = vi.mocked(console.error).mock.calls.map((call) => String(call[0])).join("\n");
     expect(logged).toContain("billing.lifecycle_past_grace_still_public");
     expect(logged).toContain(clubA);
     expect(logged).toContain(clubB);
-    expect(logged).toContain("lapsed with no deadline");
+    expect(logged).toContain("decider open past deadline");
     expect(logged).toContain("not converged");
     expect(logged).not.toContain("local-cron-secret");
   });
@@ -139,7 +164,7 @@ describe("lifecycle cron overdue alert", () => {
   it("caps the heartbeat detail and says how many clubs were left out", async () => {
     const many = Array.from({ length: 100 }, (_, index) => ({
       clubId: `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`,
-      reason: "lapsed with no deadline",
+      reason: "decider open past deadline",
     }));
     run.mockResolvedValue({ ...clean, eligible: 100, overdue: many, divergences: 1 });
     const response = await GET(request());
@@ -158,7 +183,7 @@ describe("parseBillingLifecycleResult", () => {
     divergences: 0,
     eligible: 1,
     reopened: 0,
-    overdue: [{ club_id: clubA, reason: "lapsed with no deadline" }],
+    overdue: [{ club_id: clubA, reason: "decider open past deadline" }],
   };
 
   it("maps the overdue fields to camelCase and drops the informational reopened count", () => {
@@ -167,7 +192,7 @@ describe("parseBillingLifecycleResult", () => {
       suspensions: 0,
       divergences: 0,
       eligible: 1,
-      overdue: [{ clubId: clubA, reason: "lapsed with no deadline" }],
+      overdue: [{ clubId: clubA, reason: "decider open past deadline" }],
     });
   });
 

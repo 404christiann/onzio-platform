@@ -51,15 +51,19 @@
 --    run finds the cache already agreeing, converges nothing and writes no
 --    second per-club row.
 -- 4. Reconciliation: unchanged.
--- 5. Overdue clubs, each with one reason:
---    'lapsed with no deadline': basis 'unresolved' (lapsed, with no
---       paid_through, grace_ends_at or valid extension). The cache is closed as
---       in 3a while it is still 'live'/'grace', and the club is reported on
---       every run whatever its cache (the decider ignores a stored
---       'suspended', so it stays unresolved) because a human must set a
---       deadline. Counted in unresolved.
+-- 5. Overdue clubs: only a club that is publicly reachable while it should be
+--    closed, each with one reason:
 --    'not converged': the cache, re-read after the write, still disagrees
---       with the decider among the billing states.
+--       with the decider among the billing states (still 'live'/'grace' after
+--       a close, or still 'suspended' after a reopen).
+--    'decider open past deadline': the decider says public_site 'open' for a
+--       lapsed club (past_due, canceled, unpaid, incomplete_expired) that is
+--       lifecycle 'active' and whose closes_at (greatest of paid_through,
+--       grace_ends_at and the matching extensions' granted_until) is non-null
+--       and before now(). That is a decider bug.
+--    A club the decider has closed is never overdue, including an 'unresolved'
+--    lapsed club with no deadline: its cache is closed as in 3a and it is only
+--    counted in unresolved in the run audit row.
 --    Any overdue club makes the cron return 500 and ping /fail.
 -- 6. One 'billing_lifecycle_run' audit row per run (club_id null) with eligible,
 --    suspended, converged (= suspended), reopened, unresolved, warnings,
@@ -107,6 +111,7 @@ declare
   target_access text;
   stored_after text;
   overdue_reason text;
+  deadline_at timestamptz;
 begin
   if auth.role() <> 'service_role' then
     raise exception 'service role required' using errcode = '42501';
@@ -263,10 +268,32 @@ begin
     end if;
 
     if decision_basis = 'unresolved' then
-      -- No deadline at all: whatever the cache, a human must set one. Reported
-      -- on every run, not only on the run that closed the cache.
+      -- No deadline at all: counted in the run audit row on every run, but not
+      -- overdue: the decider has the club closed, so it is not publicly reachable.
       unresolved_count := unresolved_count + 1;
-      overdue_reason := 'lapsed with no deadline';
+    end if;
+
+    -- Decider bug check: the decider says open for a lapsed, active club that is
+    -- past its deadline (closes_at as the decider computes it), at the real now().
+    if overdue_reason is null
+      and decision_site = 'open'
+      and candidate.lifecycle = 'active'
+      and candidate.status in ('past_due', 'canceled', 'unpaid', 'incomplete_expired')
+    then
+      select greatest(
+        candidate.paid_through,
+        candidate.grace_ends_at,
+        (
+          select max(grace.granted_until)
+          from onzio_private.club_grace_extensions grace
+          where grace.club_id = candidate.club_id
+            and grace.paid_through_at_grant is not distinct from candidate.paid_through
+        )
+      ) into deadline_at;
+
+      if deadline_at is not null and now() > deadline_at then
+        overdue_reason := 'decider open past deadline';
+      end if;
     end if;
 
     if overdue_reason is not null then

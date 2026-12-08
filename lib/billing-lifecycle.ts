@@ -114,9 +114,10 @@ function requiredFlag(name: string): boolean {
 }
 
 /**
- * A customer club the run could not settle: lapsed with no deadline at all (a human must set one;
- * reason "lapsed with no deadline"), or its stored public_access still disagrees with the
- * database decider after the run's write (reason "not converged").
+ * A customer club that is publicly reachable while it should be closed: its stored public_access
+ * still disagrees with the database decider after the run's write (reason "not converged"), or the
+ * decider itself says open for a lapsed, active club past its deadline (reason "decider open past
+ * deadline"). A club the decider has closed is never overdue, even with no deadline.
  */
 export type OverdueClub = { clubId: string; reason: string };
 

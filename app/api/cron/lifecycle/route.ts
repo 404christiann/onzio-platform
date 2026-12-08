@@ -68,8 +68,9 @@ export async function GET(request: Request) {
     }
     const overdue = result.overdue;
     if (overdue.length > 0) {
-      // A healthy ping must mean no lapsed club is unresolved and every club's stored
-      // public_access has converged to the decider.
+      // An alert means a club is publicly reachable but should be closed (its cache did not
+      // converge to the decider, or the decider itself is open past the deadline). A healthy
+      // ping means no such club.
       const clubs = overdue.map(({ clubId, reason }) => ({ clubId, reason }));
       console.error(
         JSON.stringify({ ...event, event: "billing.lifecycle_past_grace_still_public", clubs }),
