@@ -33,8 +33,8 @@ const overdue = {
   eligible: 2,
   suspensions: 1,
   overdue: [
-    { clubId: clubA, reason: "decider open past deadline" },
-    { clubId: clubB, reason: "not converged" },
+    { clubId: clubA, reason: "unresolved" },
+    { clubId: clubB, reason: "not_converged" },
   ],
 };
 
@@ -104,21 +104,56 @@ describe("lifecycle cron overdue alert", () => {
     expect(heartbeat).toHaveBeenCalledWith("success", "BILLING_LIFECYCLE_CLEAN");
   });
 
-  it.each(["not converged", "decider open past deadline"])(
-    "returns 500 PAST_GRACE_STILL_PUBLIC and a failure ping for a lone %s entry",
-    async (reason) => {
-      const only = { ...clean, eligible: 1, overdue: [{ clubId: clubA, reason }] };
-      run.mockResolvedValue(only);
+  it("returns 500 LIFECYCLE_NOT_CONVERGED, with no fixes, for a lone not_converged entry", async () => {
+    const only = {
+      ...clean,
+      eligible: 1,
+      overdue: [{ clubId: clubA, reason: "not_converged" }],
+    };
+    run.mockResolvedValue(only);
+    const response = await GET(request());
+    expect(response.status).toBe(500);
+    const body = await response.json();
+    expect(body).toEqual({
+      data: only,
+      error: { code: "LIFECYCLE_NOT_CONVERGED", clubs: only.overdue },
+    });
+    expect(body.error).not.toHaveProperty("fixes");
+    expect(heartbeat).toHaveBeenCalledTimes(1);
+    expect(heartbeat).toHaveBeenCalledWith("failure", `LIFECYCLE_ALERT:${clubA}:not_converged`);
+  });
+
+  it("alerts on every run for an unresolved club, then goes green once it has an overdue-free result", async () => {
+    const unresolved = {
+      ...clean,
+      eligible: 1,
+      overdue: [{ clubId: clubA, reason: "unresolved" }],
+    };
+    run.mockResolvedValue(unresolved);
+    const expected = {
+      data: unresolved,
+      error: {
+        code: "LIFECYCLE_UNRESOLVED",
+        clubs: unresolved.overdue,
+        fixes: ["extend_club_grace", "operator_hold", "archive_club"],
+      },
+    };
+    const failure = `LIFECYCLE_ALERT:${clubA}:unresolved;FIX:extend_club_grace|operator_hold|archive_club`;
+    for (let attempt = 1; attempt <= 2; attempt += 1) {
       const response = await GET(request());
       expect(response.status).toBe(500);
-      expect(await response.json()).toEqual({
-        data: only,
-        error: { code: "PAST_GRACE_STILL_PUBLIC", clubs: only.overdue },
-      });
-      expect(heartbeat).toHaveBeenCalledTimes(1);
-      expect(heartbeat).toHaveBeenCalledWith("failure", `OVERDUE_STILL_PUBLIC:${clubA}:${reason}`);
-    },
-  );
+      expect(await response.json()).toEqual(expected);
+      expect(heartbeat).toHaveBeenCalledTimes(attempt);
+      expect(heartbeat).toHaveBeenLastCalledWith("failure", failure);
+    }
+
+    // After a hold or an extension the decider no longer reports the club.
+    run.mockResolvedValue({ ...clean, eligible: 1 });
+    const resolved = await GET(request());
+    expect(resolved.status).toBe(200);
+    expect(heartbeat).toHaveBeenCalledTimes(3);
+    expect(heartbeat).toHaveBeenLastCalledWith("success", "BILLING_LIFECYCLE_CLEAN");
+  });
 
   it("returns 500 LIFECYCLE_RESULT_SHAPE_MISMATCH when the run throws that code", async () => {
     run.mockRejectedValue(new Error("LIFECYCLE_RESULT_SHAPE_MISMATCH"));
@@ -134,19 +169,24 @@ describe("lifecycle cron overdue alert", () => {
     expect(response.status).toBe(500);
     expect(await response.json()).toEqual({
       data: overdue,
-      error: { code: "PAST_GRACE_STILL_PUBLIC", clubs: overdue.overdue },
+      error: {
+        code: "LIFECYCLE_UNRESOLVED",
+        clubs: overdue.overdue,
+        fixes: ["extend_club_grace", "operator_hold", "archive_club"],
+      },
     });
     expect(heartbeat).toHaveBeenCalledTimes(1);
     expect(heartbeat).toHaveBeenCalledWith(
       "failure",
-      `OVERDUE_STILL_PUBLIC:${clubA}:decider open past deadline;OVERDUE_STILL_PUBLIC:${clubB}:not converged`,
+      `LIFECYCLE_ALERT:${clubA}:unresolved;LIFECYCLE_ALERT:${clubB}:not_converged;FIX:extend_club_grace|operator_hold|archive_club`,
     );
     const logged = vi.mocked(console.error).mock.calls.map((call) => String(call[0])).join("\n");
-    expect(logged).toContain("billing.lifecycle_past_grace_still_public");
+    expect(logged).toContain("billing.lifecycle_alert");
     expect(logged).toContain(clubA);
     expect(logged).toContain(clubB);
-    expect(logged).toContain("decider open past deadline");
-    expect(logged).toContain("not converged");
+    expect(logged).toContain("unresolved");
+    expect(logged).toContain("not_converged");
+    expect(logged).toContain("extend_club_grace");
     expect(logged).not.toContain("local-cron-secret");
   });
 
@@ -154,24 +194,26 @@ describe("lifecycle cron overdue alert", () => {
     run.mockResolvedValue({ ...overdue, divergences: 1 });
     const response = await GET(request());
     expect(response.status).toBe(500);
-    expect(await response.json()).toMatchObject({ error: { code: "PAST_GRACE_STILL_PUBLIC" } });
+    expect(await response.json()).toMatchObject({ error: { code: "LIFECYCLE_UNRESOLVED" } });
     const [status, detail] = heartbeat.mock.calls[0];
     expect(status).toBe("failure");
-    expect(detail).toMatch(/;RECONCILIATION_DIVERGENCE$/);
+    expect(detail).toMatch(/;FIX:extend_club_grace\|operator_hold\|archive_club;RECONCILIATION_DIVERGENCE$/);
     expect(detail).toContain(clubA);
   });
 
   it("caps the heartbeat detail and says how many clubs were left out", async () => {
     const many = Array.from({ length: 100 }, (_, index) => ({
       clubId: `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`,
-      reason: "decider open past deadline",
+      reason: "unresolved",
     }));
     run.mockResolvedValue({ ...clean, eligible: 100, overdue: many, divergences: 1 });
     const response = await GET(request());
     expect(response.status).toBe(500);
     const detail = heartbeat.mock.calls[0][1];
     expect(detail.length).toBeLessThanOrEqual(2000);
-    expect(detail).toMatch(/;\+\d+ more;RECONCILIATION_DIVERGENCE$/);
+    expect(detail).toMatch(
+      /;\+\d+ more;FIX:extend_club_grace\|operator_hold\|archive_club;RECONCILIATION_DIVERGENCE$/,
+    );
     expect((await response.json()).error.clubs).toHaveLength(100);
   });
 });
@@ -183,7 +225,7 @@ describe("parseBillingLifecycleResult", () => {
     divergences: 0,
     eligible: 1,
     reopened: 0,
-    overdue: [{ club_id: clubA, reason: "decider open past deadline" }],
+    overdue: [{ club_id: clubA, reason: "unresolved" }],
   };
 
   it("maps the overdue fields to camelCase and drops the informational reopened count", () => {
@@ -192,7 +234,7 @@ describe("parseBillingLifecycleResult", () => {
       suspensions: 0,
       divergences: 0,
       eligible: 1,
-      overdue: [{ clubId: clubA, reason: "decider open past deadline" }],
+      overdue: [{ clubId: clubA, reason: "unresolved" }],
     });
   });
 
@@ -224,7 +266,7 @@ describe("parseBillingLifecycleResult", () => {
     ["a fractional count", { ...raw, eligible: 0.5 }],
     ["a null eligible", { ...raw, eligible: null }],
     ["a non-array overdue", { ...raw, overdue: {} }],
-    ["a non-uuid club id", { ...raw, overdue: [{ club_id: "x", reason: "not converged" }] }],
+    ["a non-uuid club id", { ...raw, overdue: [{ club_id: "x", reason: "not_converged" }] }],
     ["an empty reason", { ...raw, overdue: [{ club_id: clubA, reason: "" }] }],
     ["a null entry", { ...raw, overdue: [null] }],
   ])("rejects %s", (_label, value) => {

@@ -8,7 +8,8 @@ import { localPostgresConfig } from "../helpers/local-postgres";
 // plans/grace-by-clock-2026-12-03.md sections 7 and 10 step 7): the stored
 // public_access is a cache of the decider and converges every run, whatever
 // p_suspension_enabled says (that parameter is ignored); unresolved clubs are
-// converged and always reported; one audit row per run. Every test runs in a
+// converged AND reported overdue every run; 'not_converged' is reported when a
+// write does not take effect; one audit row per run. Every test runs in a
 // transaction that is rolled back. The shared local database may hold other
 // clubs, so assertions are on this test's own clubs, never on totals.
 
@@ -293,15 +294,14 @@ describe("run_billing_lifecycle convergence on the decider", () => {
   });
 
   it.each(["past_due", "canceled"])(
-    "converges a %s club with no deadline to suspended, counts it as unresolved and does not report it as overdue",
+    "converges a %s club with no deadline to suspended, counts it as unresolved and reports it overdue every run",
     async (status) => {
       const pNow = distinctNow(9_551);
       const id = await customerClub({ access: "grace", status, paidThrough: null, graceEndsAt: null });
       expect(await accessAt(id, pNow)).toEqual([{ public_site: "closed", basis: "unresolved" }]);
 
       const result = await run(pNow, false);
-      expect(entriesFor(result, id)).toEqual([]);
-      expect(result.overdue.map((entry) => entry.club_id)).not.toContain(id);
+      expect(entriesFor(result, id)).toEqual([{ club_id: id, reason: "unresolved" }]);
       expect(result.eligible).toBeGreaterThanOrEqual(1);
       expect(await stored(id)).toBe("suspended");
 
@@ -314,36 +314,25 @@ describe("run_billing_lifecycle convergence on the decider", () => {
       const runs = await runRows(pNow);
       expect(runs).toHaveLength(1);
       expect(runs[0].payload.unresolved).toBeGreaterThanOrEqual(1);
-      expect(runs[0].payload.overdue_club_ids).not.toContain(id);
+      expect(runs[0].payload.overdue_club_ids).toContain(id);
       expect(runs[0].payload.converged_club_ids).toContain(id);
 
       // The decider ignores the stored 'suspended', so the club is still
-      // unresolved and a second run counts it again without writing anything.
+      // unresolved and a second run reports it again without writing anything.
       expect(await accessAt(id, pNow)).toEqual([{ public_site: "closed", basis: "unresolved" }]);
       const second = await run(pNow, true);
-      expect(entriesFor(second, id)).toEqual([]);
+      expect(entriesFor(second, id)).toEqual([{ club_id: id, reason: "unresolved" }]);
       expect(await stored(id)).toBe("suspended");
       expect(await auditRows(id, "billing_suspended")).toHaveLength(1);
       expect(await auditRows(id, "billing_access_cache_reopened")).toEqual([]);
       const secondRuns = await runRows(pNow);
       expect(secondRuns).toHaveLength(2);
       expect(secondRuns[1].payload.unresolved).toBeGreaterThanOrEqual(1);
-      expect(secondRuns[1].payload.overdue_club_ids).not.toContain(id);
+      expect(secondRuns[1].payload.overdue_club_ids).toContain(id);
       expect(secondRuns[1].payload.converged_club_ids).not.toContain(id);
       expect(secondRuns[1].payload.reopened_club_ids).not.toContain(id);
     },
   );
-
-  // Stubs the decider as table owner for this transaction only (DDL rolls back).
-  async function stubDeciderOpen() {
-    await asOwner();
-    await db.query(
-      `create or replace function onzio_private.club_access_at(p_club_id uuid, p_at timestamptz)
-       returns table (public_site text, admin text, reason text, basis text)
-       language sql security definer set search_path = ''
-       as $$ select 'open'::text, 'edit'::text, 'grace'::text, 'stored'::text $$`,
-    );
-  }
 
   // A BEFORE UPDATE trigger that silently skips every update of one club's row.
   async function skipUpdatesOf(clubId: string) {
@@ -359,38 +348,70 @@ describe("run_billing_lifecycle convergence on the decider", () => {
     );
   }
 
-  it("reports 'decider open past deadline' when the decider is open for a lapsed club past its deadline", async () => {
+  it("reports an unresolved club on two consecutive runs, then not once it has an operator hold", async () => {
     const pNow = distinctNow(14_113);
-    const pastDeadline = await pastGraceClub(pNow);
-    const inGrace = await customerClub({
-      access: "grace", status: "past_due",
-      paidThrough: new Date(pNow.getTime() - 5 * DAY), graceEndsAt: new Date(pNow.getTime() + 10 * DAY),
-    });
-    await stubDeciderOpen();
+    const id = await customerClub({ access: "grace", status: "past_due", paidThrough: null, graceEndsAt: null });
 
-    const result = await run(pNow, true);
-    expect(entriesFor(result, pastDeadline)).toEqual([
-      { club_id: pastDeadline, reason: "decider open past deadline" },
-    ]);
-    expect(entriesFor(result, inGrace)).toEqual([]);
-    expect(await stored(pastDeadline)).toBe("grace");
+    for (const suspensionEnabled of [true, false]) {
+      const result = await run(pNow, suspensionEnabled);
+      expect(entriesFor(result, id)).toEqual([{ club_id: id, reason: "unresolved" }]);
+      expect(await stored(id)).toBe("suspended");
+    }
     const runs = await runRows(pNow);
-    expect(runs[0].payload.overdue_club_ids).toContain(pastDeadline);
-    expect(runs[0].payload.overdue_club_ids).not.toContain(inGrace);
+    expect(runs).toHaveLength(2);
+    for (const row of runs) expect(row.payload.overdue_club_ids).toContain(id);
+
+    await setHold(id, "operator_suspend");
+    expect(await accessAt(id, pNow)).toEqual([{ public_site: "closed", basis: "hold" }]);
+    const afterHold = await run(pNow, true);
+    expect(entriesFor(afterHold, id)).toEqual([]);
+    expect((await runRows(pNow))[2].payload.overdue_club_ids).not.toContain(id);
   });
 
-  it("reports 'not converged' when a close write does not take effect", async () => {
+  it("stops reporting an unresolved club once extend_club_grace gives it a deadline", async () => {
+    const pNow = distinctNow(14_227);
+    const id = await customerClub({ access: "grace", status: "canceled", paidThrough: null, graceEndsAt: null });
+
+    const before = await run(pNow, true);
+    expect(entriesFor(before, id)).toEqual([{ club_id: id, reason: "unresolved" }]);
+
+    await extend(id, new Date(startedAt.getTime() + 3 * DAY));
+    expect((await accessAt(id, startedAt))[0].basis).not.toBe("unresolved");
+    const after = await run(pNow, true);
+    expect(entriesFor(after, id)).toEqual([]);
+    expect((await runRows(pNow))[1].payload.overdue_club_ids).not.toContain(id);
+  });
+
+  it("never reports a converged closed club, whether closed by the clock or by an operator hold", async () => {
+    const pNow = distinctNow(14_339);
+    const byClock = await pastGraceClub(pNow);
+    const byHold = await pastGraceClub(pNow);
+    await setHold(byHold, "operator_suspend");
+
+    for (const suspensionEnabled of [true, false]) {
+      const result = await run(pNow, suspensionEnabled);
+      expect(entriesFor(result, byClock)).toEqual([]);
+      expect(entriesFor(result, byHold)).toEqual([]);
+    }
+    expect(await stored(byClock)).toBe("suspended");
+    for (const row of await runRows(pNow)) {
+      expect(row.payload.overdue_club_ids).not.toContain(byClock);
+      expect(row.payload.overdue_club_ids).not.toContain(byHold);
+    }
+  });
+
+  it("reports 'not_converged' when a close write does not take effect", async () => {
     const pNow = distinctNow(15_227);
     const id = await pastGraceClub(pNow);
     await skipUpdatesOf(id);
 
     const result = await run(pNow, true);
-    expect(entriesFor(result, id)).toEqual([{ club_id: id, reason: "not converged" }]);
+    expect(entriesFor(result, id)).toEqual([{ club_id: id, reason: "not_converged" }]);
     expect(await stored(id)).toBe("grace");
     expect(await auditRows(id, "billing_suspended")).toEqual([]);
   });
 
-  it("reports 'not converged' when a reopen write does not take effect", async () => {
+  it("reports 'not_converged' when a reopen write does not take effect", async () => {
     const pNow = distinctNow(16_339);
     const id = await customerClub({
       access: "suspended", status: "canceled",
@@ -399,7 +420,7 @@ describe("run_billing_lifecycle convergence on the decider", () => {
     await skipUpdatesOf(id);
 
     const result = await run(pNow, true);
-    expect(entriesFor(result, id)).toEqual([{ club_id: id, reason: "not converged" }]);
+    expect(entriesFor(result, id)).toEqual([{ club_id: id, reason: "not_converged" }]);
     expect(await stored(id)).toBe("suspended");
     expect(await auditRows(id, "billing_access_cache_reopened")).toEqual([]);
   });

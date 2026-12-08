@@ -51,19 +51,17 @@
 --    run finds the cache already agreeing, converges nothing and writes no
 --    second per-club row.
 -- 4. Reconciliation: unchanged.
--- 5. Overdue clubs: only a club that is publicly reachable while it should be
---    closed, each with one reason:
---    'not converged': the cache, re-read after the write, still disagrees
---       with the decider among the billing states (still 'live'/'grace' after
---       a close, or still 'suspended' after a reopen).
---    'decider open past deadline': the decider says public_site 'open' for a
---       lapsed club (past_due, canceled, unpaid, incomplete_expired) that is
---       lifecycle 'active' and whose closes_at (greatest of paid_through,
---       grace_ends_at and the matching extensions' granted_until) is non-null
---       and before now(). That is a decider bug.
---    A club the decider has closed is never overdue, including an 'unresolved'
---    lapsed club with no deadline: its cache is closed as in 3a and it is only
---    counted in unresolved in the run audit row.
+-- 5. Overdue clubs: the alert asks only club_access_at's output (decision and
+--    basis) and the stored latch; it holds no copy of the deadline rule. Each
+--    overdue club has one entry with one reason:
+--    'unresolved': decision basis 'unresolved' (lapsed customer club with no
+--       deadline). Reported overdue on every run until an operator resolves it
+--       (extend_club_grace to give a deadline, an operator hold, or archive
+--       the club). Overrides 'not_converged' for the same club.
+--    'not_converged': the cache, re-read after this run's write, still
+--       disagrees with the decider (still 'live'/'grace' after a close, or
+--       still 'suspended' after a reopen).
+--    A converged club closed with basis 'clock' or 'hold' never alerts.
 --    Any overdue club makes the cron return 500 and ping /fail.
 -- 6. One 'billing_lifecycle_run' audit row per run (club_id null) with eligible,
 --    suspended, converged (= suspended), reopened, unresolved, warnings,
@@ -111,7 +109,6 @@ declare
   target_access text;
   stored_after text;
   overdue_reason text;
-  deadline_at timestamptz;
 begin
   if auth.role() <> 'service_role' then
     raise exception 'service role required' using errcode = '42501';
@@ -221,7 +218,7 @@ begin
         suspension_count := suspension_count + 1;
         converged_ids := converged_ids || to_jsonb(candidate.club_id);
       elsif stored_after in ('live', 'grace') then
-        overdue_reason := 'not converged';
+        overdue_reason := 'not_converged';
       end if;
     elsif decision_site = 'open'
       and decision_basis = 'clock_open'
@@ -259,7 +256,7 @@ begin
         reopened_count := reopened_count + 1;
         reopened_ids := reopened_ids || to_jsonb(candidate.club_id);
       elsif stored_after = 'suspended' then
-        overdue_reason := 'not converged';
+        overdue_reason := 'not_converged';
       end if;
     elsif decision_basis = 'unresolved' then
       -- Unresolved with a cache that needs no write (already 'suspended'):
@@ -268,32 +265,12 @@ begin
     end if;
 
     if decision_basis = 'unresolved' then
-      -- No deadline at all: counted in the run audit row on every run, but not
-      -- overdue: the decider has the club closed, so it is not publicly reachable.
+      -- Lapsed customer club with no deadline: counted in the run audit row and
+      -- reported overdue on EVERY run (whatever the cache) until an operator
+      -- resolves it (extend_club_grace, an operator hold, or archive the club).
+      -- Overrides 'not_converged': one entry per club.
       unresolved_count := unresolved_count + 1;
-    end if;
-
-    -- Decider bug check: the decider says open for a lapsed, active club that is
-    -- past its deadline (closes_at as the decider computes it), at the real now().
-    if overdue_reason is null
-      and decision_site = 'open'
-      and candidate.lifecycle = 'active'
-      and candidate.status in ('past_due', 'canceled', 'unpaid', 'incomplete_expired')
-    then
-      select greatest(
-        candidate.paid_through,
-        candidate.grace_ends_at,
-        (
-          select max(grace.granted_until)
-          from onzio_private.club_grace_extensions grace
-          where grace.club_id = candidate.club_id
-            and grace.paid_through_at_grant is not distinct from candidate.paid_through
-        )
-      ) into deadline_at;
-
-      if deadline_at is not null and now() > deadline_at then
-        overdue_reason := 'decider open past deadline';
-      end if;
+      overdue_reason := 'unresolved';
     end if;
 
     if overdue_reason is not null then

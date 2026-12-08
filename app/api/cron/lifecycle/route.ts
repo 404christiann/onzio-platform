@@ -19,14 +19,19 @@ function unauthorized() {
 // cron-heartbeat sets no limit, but keep the monitor's ping body small; the full list is in the log.
 const MAX_HEARTBEAT_DETAIL_LENGTH = 2000;
 
-function overdueHeartbeatDetail(
+const UNRESOLVED_FIXES = ["extend_club_grace", "operator_hold", "archive_club"];
+
+function lifecycleAlertHeartbeatDetail(
   clubs: readonly { clubId: string; reason: string }[],
+  unresolved: boolean,
   divergent: boolean,
 ): string {
-  const parts = clubs.map(({ clubId, reason }) => `OVERDUE_STILL_PUBLIC:${clubId}:${reason}`);
-  if (parts.length === 0) parts.push("OVERDUE_STILL_PUBLIC");
-  const tail = divergent ? ";RECONCILIATION_DIVERGENCE" : "";
-  // Reserve room for the tail and a ";+N more" marker so neither is ever cut off.
+  const parts = clubs.map(({ clubId, reason }) => `LIFECYCLE_ALERT:${clubId}:${reason}`);
+  if (parts.length === 0) parts.push("LIFECYCLE_ALERT");
+  const tail =
+    (unresolved ? `;FIX:${UNRESOLVED_FIXES.join("|")}` : "") +
+    (divergent ? ";RECONCILIATION_DIVERGENCE" : "");
+  // Reserve room for the tails and a ";+N more" marker so neither is ever cut off.
   const budget = MAX_HEARTBEAT_DETAIL_LENGTH - tail.length - 16;
   let detail = parts[0].slice(0, budget);
   let kept = 1;
@@ -68,19 +73,28 @@ export async function GET(request: Request) {
     }
     const overdue = result.overdue;
     if (overdue.length > 0) {
-      // An alert means a club is publicly reachable but should be closed (its cache did not
-      // converge to the decider, or the decider itself is open past the deadline). A healthy
-      // ping means no such club.
+      // An alert means a club is 'unresolved' (lapsed, no deadline; reported every run until an
+      // operator resolves it) or its cache did not converge to the decider ('not_converged').
+      // A healthy ping means neither.
       const clubs = overdue.map(({ clubId, reason }) => ({ clubId, reason }));
+      const unresolved = clubs.some(({ reason }) => reason === "unresolved");
+      const fixes = unresolved ? UNRESOLVED_FIXES : undefined;
       console.error(
-        JSON.stringify({ ...event, event: "billing.lifecycle_past_grace_still_public", clubs }),
+        JSON.stringify({ ...event, event: "billing.lifecycle_alert", clubs, fixes }),
       );
       await signalLifecycleHeartbeat(
         "failure",
-        overdueHeartbeatDetail(clubs, result.divergences > 0),
+        lifecycleAlertHeartbeatDetail(clubs, unresolved, result.divergences > 0),
       );
       return NextResponse.json(
-        { data: result, error: { code: "PAST_GRACE_STILL_PUBLIC", clubs } },
+        {
+          data: result,
+          error: {
+            code: unresolved ? "LIFECYCLE_UNRESOLVED" : "LIFECYCLE_NOT_CONVERGED",
+            clubs,
+            ...(fixes ? { fixes } : {}),
+          },
+        },
         { status: 500 },
       );
     }
