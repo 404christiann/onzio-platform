@@ -169,34 +169,49 @@ describe("PLAT-102 Stripe billing database contract", () => {
 
   it("emits idempotent day-7/day-17 warnings and converges the cache past grace whatever p_suspension_enabled says", async () => {
     // The decider closes the club past grace (basis 'clock'); the cron mirrors
-    // that into the stored public_access every run. p_suspension_enabled is
-    // ignored by the SQL, so false here still converges.
+    // that into the stored public_access every run. The cache follows the
+    // decider at the database's real now(), never p_now (p_now only drives the
+    // day-7/day-17 warnings), so the deadlines are relative to the real clock.
+    // p_suspension_enabled is ignored by the SQL, so false here still converges.
     const clubId = await createClub({ lifecycle: "active" });
+    const paidThroughMs = Date.now() - 18 * 86_400_000;
     const args = projectionArgs(clubId, {
       p_status: "past_due",
-      p_paid_through: "2026-08-01T00:00:00.000Z",
-      p_grace_ends_at: "2026-08-21T00:00:00.000Z",
+      p_paid_through: new Date(paidThroughMs).toISOString(),
+      // Still in grace at the real now(): the decider keeps the club open.
+      p_grace_ends_at: new Date(Date.now() + 2 * 86_400_000).toISOString(),
       p_public_access: "grace",
     });
     expect((await clients.service.rpc("apply_stripe_projection", args)).error).toBeNull();
 
+    // paid_through + 18 days: past both the day-7 and the day-17 thresholds.
+    const warningNow = new Date(paidThroughMs + 18 * 86_400_000).toISOString();
     const first = await clients.service.rpc("run_billing_lifecycle", {
-      p_now: "2026-08-18T00:00:00.000Z",
+      p_now: warningNow,
       p_suspension_enabled: false,
       p_reconciliation_enabled: true,
     });
     expect(first.data).toMatchObject({ warnings: 2, suspensions: 0, divergences: 0 });
     const repeat = await clients.service.rpc("run_billing_lifecycle", {
-      p_now: "2026-08-18T00:00:00.000Z",
+      p_now: warningNow,
       p_suspension_enabled: false,
       p_reconciliation_enabled: true,
     });
     expect(repeat.data).toMatchObject({ warnings: 0, suspensions: 0, divergences: 0 });
+    expect(
+      (await clients.service.from("clubs").select("public_access").eq("id", clubId).single()).data,
+    ).toEqual({ public_access: "grace" });
+
+    // Grace runs out: move this club's deadline before the real now() (the run
+    // cannot be handed a future clock, since p_now no longer drives the cache).
+    const graceEndsAt = new Date(Date.now() - 86_400_000).toISOString();
+    expect((await clients.service.from("club_subscriptions")
+      .update({ grace_ends_at: graceEndsAt }).eq("club_id", clubId)).error).toBeNull();
 
     // Other past-grace clubs in the shared local database may converge in the
     // same run, so assert on this club rather than on exact totals.
     const pastGrace = await clients.service.rpc("run_billing_lifecycle", {
-      p_now: "2026-08-22T00:00:00.000Z",
+      p_now: new Date().toISOString(),
       p_suspension_enabled: false,
       p_reconciliation_enabled: true,
     });
@@ -210,7 +225,7 @@ describe("PLAT-102 Stripe billing database contract", () => {
     ).toEqual({ public_access: "suspended" });
 
     const repeatPastGrace = await clients.service.rpc("run_billing_lifecycle", {
-      p_now: "2026-08-22T00:00:00.000Z",
+      p_now: new Date().toISOString(),
       p_suspension_enabled: true,
       p_reconciliation_enabled: true,
     });

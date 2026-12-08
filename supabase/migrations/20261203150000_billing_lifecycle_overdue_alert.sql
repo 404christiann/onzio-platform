@@ -16,8 +16,19 @@
 --
 -- What a run does, for each non-archived customer club (row-locked, by id):
 -- 1. Day-7 and day-17 grace warnings: unchanged, idempotent per paid_through.
--- 2. Asks onzio_private.club_access_at(club_id, p_now). The run does no grace
---    math of its own; the decider is the only place the rules live.
+--    These are the ONLY thing p_now drives; it is still recorded in every
+--    audit payload below.
+-- 2. Asks onzio_private.club_access_at(club_id, now()), the real current
+--    instant, never p_now: the stored public_access is a cache of the decider
+--    as the site resolves it right now, so a caller's p_now (a test's future
+--    instant, say) must not move it. In production the cron passes
+--    p_now = now(), so behavior there is unchanged. The run does no grace
+--    math of its own; the decider is the only place the rules live. The write
+--    target comes only from club_access_at(club_id, now()):
+--      open, basis clock_open        -> the decider's reason (grace or live)
+--      open and paid (basis stored)  -> live (already cached, no write)
+--      closed by clock or unresolved -> suspended
+--    so the cron never writes 'suspended' for a club the decider has open.
 -- 3. Convergence, both ways, only among the billing cache states live, grace
 --    and suspended. A cache 'preview' is never written, and nothing is ever
 --    written to 'preview'.
@@ -159,18 +170,19 @@ begin
       end if;
     end if;
 
-    -- The decider, at the run's instant. Exactly one row per existing club.
+    -- The decider at the real now(), never p_now: the cache must match what
+    -- the site resolves right now. p_now only drives the warnings above and
+    -- is recorded in the audit payloads. Exactly one row per existing club.
     select access.public_site, access.reason, access.basis
     into decision_site, decision_reason, decision_basis
-    from onzio_private.club_access_at(candidate.club_id, p_now) access;
+    from onzio_private.club_access_at(candidate.club_id, now()) access;
 
     overdue_reason := null;
 
     -- Neither write branch touches a club with an operator hold: the decider
     -- returns public_site 'closed' with basis 'hold' for it, which matches
     -- neither the close branch (basis clock/unresolved) nor the reopen branch
-    -- (basis clock_open). This function never reads, writes or clears
-    -- onzio_private.club_operator_holds.
+    -- (basis clock_open). This function never reads or writes operator holds.
     if decision_site = 'closed'
       and decision_basis in ('clock', 'unresolved')
       and candidate.public_access in ('live', 'grace')

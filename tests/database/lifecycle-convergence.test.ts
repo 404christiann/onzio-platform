@@ -540,4 +540,63 @@ describe("run_billing_lifecycle convergence on the decider", () => {
     expect(await auditRows(id, "club_operator_hold_set")).toHaveLength(1);
     expect(await auditRows(id, "club_operator_hold_cleared")).toEqual([]);
   });
+
+  it("leaves the cache equal to the decider at now() for every non-hold non-preview club, whatever p_now says", async () => {
+    // A p_now 30 days ahead of the real now(): it may only drive warnings.
+    const pNow = distinctNow(30 * DAY + 17_443);
+    const now = startedAt;
+    // (a) Lapsed, still in grace at now(), cache 'suspended': clock_open, reason grace.
+    const clockOpen = await customerClub({
+      access: "suspended", status: "canceled",
+      paidThrough: new Date(now.getTime() - 5 * DAY), graceEndsAt: new Date(now.getTime() + 10 * DAY),
+    });
+    // (b) Paid into the future, cache 'live'.
+    const paid = await customerClub({
+      access: "live", status: "active",
+      paidThrough: new Date(now.getTime() + 20 * DAY), graceEndsAt: null,
+    });
+    // (c) Lapsed and past its deadline at now(), cache still public.
+    const pastCanceled = await customerClub({
+      access: "live", status: "canceled",
+      paidThrough: new Date(now.getTime() - 30 * DAY), graceEndsAt: new Date(now.getTime() - DAY),
+    });
+    const pastDue = await customerClub({
+      access: "grace", status: "past_due",
+      paidThrough: new Date(now.getTime() - 30 * DAY), graceEndsAt: new Date(now.getTime() - DAY),
+    });
+    // At the future p_now the decider would close (a) by the clock; the run must not follow it.
+    expect(await accessAt(clockOpen, pNow)).toEqual([{ public_site: "closed", basis: "clock" }]);
+
+    const cacheFromDecider = async (id: string) => {
+      await asService();
+      const rows = (await db.query(
+        "select public_site, reason from onzio_private.club_access_at($1, now())",
+        [id],
+      )).rows as Array<{ public_site: string; reason: string }>;
+      await asOwner();
+      expect(rows).toHaveLength(1);
+      const [{ public_site, reason }] = rows;
+      if (public_site === "closed") return "suspended";
+      expect(["live", "grace"]).toContain(reason);
+      return reason;
+    };
+    const want = { [clockOpen]: "grace", [paid]: "live", [pastCanceled]: "suspended", [pastDue]: "suspended" };
+
+    for (const suspensionEnabled of [false, true]) {
+      const result = await run(pNow, suspensionEnabled);
+      for (const [id, access] of Object.entries(want)) {
+        expect(entriesFor(result, id)).toEqual([]);
+        expect(await stored(id)).toBe(access);
+        expect(await stored(id)).toBe(await cacheFromDecider(id));
+      }
+    }
+    // Each club converged at most once, toward the decider at now().
+    expect(await auditRows(clockOpen, "billing_access_cache_reopened")).toHaveLength(1);
+    expect(await auditRows(clockOpen, "billing_suspended")).toEqual([]);
+    expect(await convergenceRows(paid)).toEqual([]);
+    for (const id of [pastCanceled, pastDue]) {
+      expect(await auditRows(id, "billing_suspended")).toHaveLength(1);
+      expect(await auditRows(id, "billing_access_cache_reopened")).toEqual([]);
+    }
+  });
 });

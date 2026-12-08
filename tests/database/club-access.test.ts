@@ -208,12 +208,12 @@ describe("club access decider: billing states on a customer club", () => {
     const after = new Date(+now + 24 * DAY);
     // p_suspension_enabled is ignored: a run with it false converges the cache.
     await lifecycleRun(after, false);
-    await expectStored(id, "suspended", "active");
+    await expectStored(id, "grace", "active");
     await lifecycleRun(after, true);
-    // G1.5 round 1: the cron ran with p_now = now + 24d and latched 'suspended', but at the
-    // database's real now() this past_due club is still inside its stored grace (now + 23d),
-    // so the clock decider overrides the latch (basis clock_open).
-    expect(await stored(id)).toMatchObject({ lifecycle: "active", kind: "customer", public_access: "suspended" });
+    // The cron's cache follows the decider at the real now(), never at p_now: although the
+    // run passed p_now = now + 24d, at the database's real now() this past_due club is still
+    // inside its stored grace (now + 23d), so the decider has it open and the cache stays 'grace'.
+    expect(await stored(id)).toMatchObject({ lifecycle: "active", kind: "customer", public_access: "grace" });
     expect(await decision(id)).toEqual([{ public_site: "open", admin: "edit", reason: "grace" }]);
   });
 
