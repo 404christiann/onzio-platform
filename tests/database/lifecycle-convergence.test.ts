@@ -411,6 +411,18 @@ describe("run_billing_lifecycle convergence on the decider", () => {
     expect(await auditRows(id, "billing_suspended")).toEqual([]);
   });
 
+  it("reports 'not_converged', not 'unresolved', for an unresolved club whose close write does not take effect", async () => {
+    const pNow = distinctNow(15_331);
+    const id = await customerClub({ access: "grace", status: "canceled", paidThrough: null, graceEndsAt: null });
+    expect(await accessAt(id, pNow)).toEqual([{ public_site: "closed", basis: "unresolved" }]);
+    await skipUpdatesOf(id);
+
+    const result = await run(pNow, true);
+    expect(entriesFor(result, id)).toEqual([{ club_id: id, reason: "not_converged" }]);
+    expect(await stored(id)).toBe("grace");
+    expect(await auditRows(id, "billing_suspended")).toEqual([]);
+  });
+
   it("reports 'not_converged' when a reopen write does not take effect", async () => {
     const pNow = distinctNow(16_339);
     const id = await customerClub({

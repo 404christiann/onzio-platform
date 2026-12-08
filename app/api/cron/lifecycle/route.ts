@@ -78,6 +78,7 @@ export async function GET(request: Request) {
       // A healthy ping means neither.
       const clubs = overdue.map(({ clubId, reason }) => ({ clubId, reason }));
       const unresolved = clubs.some(({ reason }) => reason === "unresolved");
+      const notConverged = clubs.some(({ reason }) => reason === "not_converged");
       const fixes = unresolved ? UNRESOLVED_FIXES : undefined;
       console.error(
         JSON.stringify({ ...event, event: "billing.lifecycle_alert", clubs, fixes }),
@@ -90,7 +91,8 @@ export async function GET(request: Request) {
         {
           data: result,
           error: {
-            code: unresolved ? "LIFECYCLE_UNRESOLVED" : "LIFECYCLE_NOT_CONVERGED",
+            // A failed cache write is never hidden behind 'unresolved'.
+            code: unresolved && !notConverged ? "LIFECYCLE_UNRESOLVED" : "LIFECYCLE_NOT_CONVERGED",
             clubs,
             ...(fixes ? { fixes } : {}),
           },

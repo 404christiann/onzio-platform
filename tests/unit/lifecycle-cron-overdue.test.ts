@@ -170,7 +170,7 @@ describe("lifecycle cron overdue alert", () => {
     expect(await response.json()).toEqual({
       data: overdue,
       error: {
-        code: "LIFECYCLE_UNRESOLVED",
+        code: "LIFECYCLE_NOT_CONVERGED",
         clubs: overdue.overdue,
         fixes: ["extend_club_grace", "operator_hold", "archive_club"],
       },
@@ -190,11 +190,35 @@ describe("lifecycle cron overdue alert", () => {
     expect(logged).not.toContain("local-cron-secret");
   });
 
+  it.each([
+    ["unresolved first", [{ clubId: clubA, reason: "unresolved" }, { clubId: clubB, reason: "not_converged" }]],
+    ["not_converged first", [{ clubId: clubB, reason: "not_converged" }, { clubId: clubA, reason: "unresolved" }]],
+  ])("reports LIFECYCLE_NOT_CONVERGED, keeping the fixes, when unresolved and not_converged mix (%s)", async (_label, entries) => {
+    const mixed = { ...clean, eligible: 2, overdue: entries };
+    run.mockResolvedValue(mixed);
+    const response = await GET(request());
+    expect(response.status).toBe(500);
+    const body = await response.json();
+    expect(body.error.code).toBe("LIFECYCLE_NOT_CONVERGED");
+    expect(body.error.clubs).toEqual(entries);
+    expect(body.error.fixes).toEqual(["extend_club_grace", "operator_hold", "archive_club"]);
+    const logged = vi.mocked(console.error).mock.calls.map((call) => String(call[0])).join("\n");
+    expect(logged).toContain("billing.lifecycle_alert");
+    expect(logged).toContain("extend_club_grace");
+  });
+
+  it("reports LIFECYCLE_UNRESOLVED when only unresolved clubs are overdue", async () => {
+    run.mockResolvedValue({ ...clean, eligible: 2, overdue: [{ clubId: clubA, reason: "unresolved" }, { clubId: clubB, reason: "unresolved" }] });
+    const response = await GET(request());
+    expect(response.status).toBe(500);
+    expect((await response.json()).error.code).toBe("LIFECYCLE_UNRESOLVED");
+  });
+
   it("still fails, and names the divergence, when overdue and drift happen together", async () => {
     run.mockResolvedValue({ ...overdue, divergences: 1 });
     const response = await GET(request());
     expect(response.status).toBe(500);
-    expect(await response.json()).toMatchObject({ error: { code: "LIFECYCLE_UNRESOLVED" } });
+    expect(await response.json()).toMatchObject({ error: { code: "LIFECYCLE_NOT_CONVERGED" } });
     const [status, detail] = heartbeat.mock.calls[0];
     expect(status).toBe("failure");
     expect(detail).toMatch(/;FIX:extend_club_grace\|operator_hold\|archive_club;RECONCILIATION_DIVERGENCE$/);

@@ -57,10 +57,12 @@
 --    'unresolved': decision basis 'unresolved' (lapsed customer club with no
 --       deadline). Reported overdue on every run until an operator resolves it
 --       (extend_club_grace to give a deadline, an operator hold, or archive
---       the club). Overrides 'not_converged' for the same club.
+--       the club).
 --    'not_converged': the cache, re-read after this run's write, still
 --       disagrees with the decider (still 'live'/'grace' after a close, or
---       still 'suspended' after a reopen).
+--       still 'suspended' after a reopen). It takes precedence over
+--       'unresolved' for the same club, so a failed cache write is never
+--       hidden behind 'unresolved' (the club is still counted in unresolved).
 --    A converged club closed with basis 'clock' or 'hold' never alerts.
 --    Any overdue club makes the cron return 500 and ping /fail.
 -- 6. One 'billing_lifecycle_run' audit row per run (club_id null) with eligible,
@@ -268,9 +270,12 @@ begin
       -- Lapsed customer club with no deadline: counted in the run audit row and
       -- reported overdue on EVERY run (whatever the cache) until an operator
       -- resolves it (extend_club_grace, an operator hold, or archive the club).
-      -- Overrides 'not_converged': one entry per club.
+      -- 'not_converged' (set above) takes precedence: a failed cache write is
+      -- never hidden behind 'unresolved'. One entry per club.
       unresolved_count := unresolved_count + 1;
-      overdue_reason := 'unresolved';
+      if overdue_reason is null then
+        overdue_reason := 'unresolved';
+      end if;
     end if;
 
     if overdue_reason is not null then
