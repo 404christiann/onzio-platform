@@ -564,6 +564,8 @@ describe("cross-club isolation", () => {
 
 describe("record-table immutability", () => {
   it("never updates or deletes waiver versions, waiver signatures or payment events", async () => {
+    // Fire the deferred FK checks now so no pending trigger events make TRUNCATE fail with 55006.
+    await q("set constraints all immediate");
     const rows: Array<[string, string, unknown[]]> = [
       ["waiver_versions", "body = body || ' edited'", [alpha.club, alpha.version]],
       ["waiver_signatures", "typed_name = 'Someone Else'", [alpha.club, alpha.signature]],
@@ -664,6 +666,8 @@ describe("record-table immutability", () => {
   });
 
   it("refuses deletes of signups, payments and payment attempts outside the purge", async () => {
+    // Fire the deferred FK checks now so no pending trigger events make TRUNCATE fail with 55006.
+    await q("set constraints all immediate");
     for (const [table, id] of [
       ["signups", alpha.signup],
       ["signup_payments", alpha.payment],
