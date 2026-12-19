@@ -47,6 +47,19 @@ function telemetryPurgeDefinition(): string {
   if (start < 0) throw new Error("TELEMETRY-02 migration lost its purge definition");
   return sql.slice(start);
 }
+// SIGNUPS P1 redefines it once more with the sign-up tables first and the
+// onzio.purging flag; it is the latest definition and must win over all of the
+// above. As with TELEMETRY-02, only its purge part is applied here.
+const SIGNUPS_MIGRATION = resolve(
+  __dirname,
+  "../../supabase/migrations/20261218120000_signups_expand_schema.sql",
+);
+function signupsPurgeDefinition(): string {
+  const sql = readFileSync(SIGNUPS_MIGRATION, "utf8");
+  const start = sql.indexOf("create or replace function onzio_private.purge_archived_club");
+  if (start < 0) throw new Error("SIGNUPS P1 migration lost its purge definition");
+  return sql.slice(start);
+}
 const OPERATOR = USER_IDS.ownerAal2;
 const LEDGERS = ["onzio.audit_events", "onzio.stripe_events", "onzio.club_exports"];
 
@@ -88,6 +101,17 @@ declare
   doc uuid := gen_random_uuid();
   digest text := repeat('d', 64);
   homepage_asset uuid := gen_random_uuid();
+  su_form uuid := gen_random_uuid();
+  su_price uuid := gen_random_uuid();
+  su_method uuid := gen_random_uuid();
+  su_waiver uuid := gen_random_uuid();
+  su_version uuid := gen_random_uuid();
+  su_signup uuid := gen_random_uuid();
+  su_request uuid := gen_random_uuid();
+  su_payment uuid := gen_random_uuid();
+  su_attempt uuid := gen_random_uuid();
+  su_body_digest text := encode(sha256(convert_to('Waiver body', 'UTF8')), 'hex');
+  su_key text := replace(c::text, '-', '');
 begin
   insert into onzio.clubs (id, slug, name, lifecycle, public_access, tier, archived_at)
   values (c, 'purge-' || left(c::text, 8), 'Purge Target', 'archived', 'suspended', 'starter', now());
@@ -228,6 +252,35 @@ begin
   insert into onzio_private.club_grace_extensions (club_id, granted_until, reason, granted_by) values (c, now() + interval '1 day', 'fixture', 'fixture');
   -- G1.5 round 1 operator hold: the club delete's cascade removes it.
   insert into onzio_private.club_operator_holds (club_id, kind, reason, held_by) values (c, 'operator_suspend', 'fixture', 'fixture');
+  -- SIGNUPS P1 settings and records, with both circular references
+  -- (waivers.current_version_id, signup_payments.paid_attempt_id) set.
+  insert into onzio.forms (club_id, id, slug, title) values (c, su_form, 'join', 'Join');
+  insert into onzio.form_fields (club_id, form_id, field_key, label, field_type) values (c, su_form, 'name', 'Name', 'name');
+  insert into onzio.form_prices (club_id, id, form_id, label, amount_cents) values (c, su_price, su_form, 'Full', 1000);
+  insert into onzio.club_payment_methods (club_id, id, kind, label, instructions) values (c, su_method, 'manual', 'Cash', 'Pay at the field');
+  insert into onzio.form_payment_methods (club_id, form_id, method_id) values (c, su_form, su_method);
+  insert into onzio.waivers (club_id, id, title) values (c, su_waiver, 'Waiver');
+  insert into onzio.waiver_versions (club_id, id, waiver_id, version_number, body, content_sha256)
+    values (c, su_version, su_waiver, 1, 'Waiver body', su_body_digest);
+  update onzio.waivers set current_version_id = su_version where club_id = c and id = su_waiver;
+  insert into onzio.form_waivers (club_id, form_id, waiver_id) values (c, su_form, su_waiver);
+  insert into onzio.signups (club_id, id, form_id, submission_id, participant_type, answers, contact_email, price_option_id, price_label, amount_cents, status_token_hash)
+    values (c, su_signup, su_form, gen_random_uuid(), 'adult', '{}'::jsonb, 'parent@example.com', su_price, 'Full', 1000, encode(sha256(convert_to(su_key || ':status', 'UTF8')), 'hex'));
+  insert into onzio.waiver_requests (club_id, id, waiver_id, signup_id, recipient_email, token_hash, expires_at)
+    values (c, su_request, su_waiver, su_signup, 'parent@example.com', encode(sha256(convert_to(su_key || ':request', 'UTF8')), 'hex'), now() + interval '7 days');
+  insert into onzio.waiver_signatures (club_id, waiver_id, waiver_version_id, content_sha256, signer_email, typed_name, signup_id, request_id)
+    values (c, su_waiver, su_version, su_body_digest, 'parent@example.com', 'Pat Parent', su_signup, su_request);
+  insert into onzio.signup_payments (club_id, id, signup_id, amount_cents, status, method_kind, provider, provider_payment_id, confirmed_at, confirmed_via)
+    values (c, su_payment, su_signup, 1000, 'paid', 'provider', 'stripe', 'pi_' || su_key, now(), 'provider_event');
+  insert into onzio.signup_payment_attempts (club_id, id, payment_id, provider, environment, provider_checkout_id, expires_at, outcome)
+    values (c, su_attempt, su_payment, 'stripe', 'test', 'cs_' || su_key, now() + interval '1 hour', 'captured');
+  update onzio.signup_payments set paid_attempt_id = su_attempt where club_id = c and id = su_payment;
+  insert into onzio.signup_payment_events (club_id, payment_id, from_status, to_status, amount_cents, actor_type)
+    values (c, su_payment, 'unpaid', 'paid', 1000, 'provider');
+  insert into onzio_private.payment_provider_events (provider, event_id, club_id, environment, event_type, payload_digest)
+    values ('stripe', 'evt_signup_' || su_key, c, 'test', 'checkout.session.completed', repeat('a', 64));
+  insert into onzio_private.signup_action_receipts (club_id, operation_id, action, response)
+    values (c, gen_random_uuid(), 'submit', '{}'::jsonb);
 end
 $fixture$;
 `;
@@ -315,6 +368,7 @@ beforeEach(async () => {
   await db.query(readFileSync(MIGRATION, "utf8"));
   await db.query(readFileSync(ROSE_CITY_MIGRATION, "utf8"));
   await db.query(telemetryPurgeDefinition());
+  await db.query(signupsPurgeDefinition());
   club = randomUUID();
   slug = `purge-${club.slice(0, 8)}`;
   exportId = `export_${club}`;

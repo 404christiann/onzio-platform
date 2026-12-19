@@ -1249,6 +1249,56 @@ export type Database = {
           },
         ]
       }
+      club_payment_methods: {
+        Row: {
+          club_id: string
+          created_at: string
+          enabled: boolean
+          id: string
+          instructions: string | null
+          kind: string
+          label: string
+          link_url: string | null
+          position: number
+          provider: string | null
+          updated_at: string
+        }
+        Insert: {
+          club_id: string
+          created_at?: string
+          enabled?: boolean
+          id?: string
+          instructions?: string | null
+          kind: string
+          label: string
+          link_url?: string | null
+          position?: number
+          provider?: string | null
+          updated_at?: string
+        }
+        Update: {
+          club_id?: string
+          created_at?: string
+          enabled?: boolean
+          id?: string
+          instructions?: string | null
+          kind?: string
+          label?: string
+          link_url?: string | null
+          position?: number
+          provider?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "club_payment_methods_club_id_fkey"
+            columns: ["club_id"]
+            isOneToOne: false
+            referencedRelation: "clubs"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       club_stripe_connect: {
         Row: {
           charges_enabled: boolean
@@ -1518,6 +1568,268 @@ export type Database = {
           provider_email_id?: string
         }
         Relationships: []
+      }
+      form_fields: {
+        Row: {
+          club_id: string
+          created_at: string
+          field_key: string
+          field_type: string
+          form_id: string
+          id: string
+          is_core: boolean
+          label: string
+          options: Json
+          participant_scope: string
+          position: number
+          required: boolean
+          updated_at: string
+        }
+        Insert: {
+          club_id: string
+          created_at?: string
+          field_key: string
+          field_type: string
+          form_id: string
+          id?: string
+          is_core?: boolean
+          label: string
+          options?: Json
+          participant_scope?: string
+          position?: number
+          required?: boolean
+          updated_at?: string
+        }
+        Update: {
+          club_id?: string
+          created_at?: string
+          field_key?: string
+          field_type?: string
+          form_id?: string
+          id?: string
+          is_core?: boolean
+          label?: string
+          options?: Json
+          participant_scope?: string
+          position?: number
+          required?: boolean
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "form_fields_club_id_fkey"
+            columns: ["club_id"]
+            isOneToOne: false
+            referencedRelation: "clubs"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "form_fields_club_id_form_id_fkey"
+            columns: ["club_id", "form_id"]
+            isOneToOne: false
+            referencedRelation: "forms"
+            referencedColumns: ["club_id", "id"]
+          },
+        ]
+      }
+      form_payment_methods: {
+        Row: {
+          club_id: string
+          form_id: string
+          method_id: string
+        }
+        Insert: {
+          club_id: string
+          form_id: string
+          method_id: string
+        }
+        Update: {
+          club_id?: string
+          form_id?: string
+          method_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "form_payment_methods_club_id_fkey"
+            columns: ["club_id"]
+            isOneToOne: false
+            referencedRelation: "clubs"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "form_payment_methods_club_id_form_id_fkey"
+            columns: ["club_id", "form_id"]
+            isOneToOne: false
+            referencedRelation: "forms"
+            referencedColumns: ["club_id", "id"]
+          },
+          {
+            foreignKeyName: "form_payment_methods_club_id_method_id_fkey"
+            columns: ["club_id", "method_id"]
+            isOneToOne: false
+            referencedRelation: "club_payment_methods"
+            referencedColumns: ["club_id", "id"]
+          },
+        ]
+      }
+      form_prices: {
+        Row: {
+          active: boolean
+          amount_cents: number
+          club_id: string
+          created_at: string
+          form_id: string
+          id: string
+          label: string
+          position: number
+          updated_at: string
+        }
+        Insert: {
+          active?: boolean
+          amount_cents: number
+          club_id: string
+          created_at?: string
+          form_id: string
+          id?: string
+          label: string
+          position?: number
+          updated_at?: string
+        }
+        Update: {
+          active?: boolean
+          amount_cents?: number
+          club_id?: string
+          created_at?: string
+          form_id?: string
+          id?: string
+          label?: string
+          position?: number
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "form_prices_club_id_fkey"
+            columns: ["club_id"]
+            isOneToOne: false
+            referencedRelation: "clubs"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "form_prices_club_id_form_id_fkey"
+            columns: ["club_id", "form_id"]
+            isOneToOne: false
+            referencedRelation: "forms"
+            referencedColumns: ["club_id", "id"]
+          },
+        ]
+      }
+      form_waivers: {
+        Row: {
+          club_id: string
+          form_id: string
+          position: number
+          waiver_id: string
+        }
+        Insert: {
+          club_id: string
+          form_id: string
+          position?: number
+          waiver_id: string
+        }
+        Update: {
+          club_id?: string
+          form_id?: string
+          position?: number
+          waiver_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "form_waivers_club_id_fkey"
+            columns: ["club_id"]
+            isOneToOne: false
+            referencedRelation: "clubs"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "form_waivers_club_id_form_id_fkey"
+            columns: ["club_id", "form_id"]
+            isOneToOne: false
+            referencedRelation: "forms"
+            referencedColumns: ["club_id", "id"]
+          },
+          {
+            foreignKeyName: "form_waivers_club_id_waiver_id_fkey"
+            columns: ["club_id", "waiver_id"]
+            isOneToOne: false
+            referencedRelation: "waivers"
+            referencedColumns: ["club_id", "id"]
+          },
+        ]
+      }
+      forms: {
+        Row: {
+          archived_at: string | null
+          capacity: number | null
+          closed_at: string | null
+          club_id: string
+          collect_payment: boolean
+          created_at: string
+          currency: string
+          description: string
+          id: string
+          kind: string
+          participant_mode: string
+          revision: number
+          slug: string
+          status: string
+          title: string
+          updated_at: string
+        }
+        Insert: {
+          archived_at?: string | null
+          capacity?: number | null
+          closed_at?: string | null
+          club_id: string
+          collect_payment?: boolean
+          created_at?: string
+          currency?: string
+          description?: string
+          id?: string
+          kind?: string
+          participant_mode?: string
+          revision?: number
+          slug: string
+          status?: string
+          title: string
+          updated_at?: string
+        }
+        Update: {
+          archived_at?: string | null
+          capacity?: number | null
+          closed_at?: string | null
+          club_id?: string
+          collect_payment?: boolean
+          created_at?: string
+          currency?: string
+          description?: string
+          id?: string
+          kind?: string
+          participant_mode?: string
+          revision?: number
+          slug?: string
+          status?: string
+          title?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "forms_club_id_fkey"
+            columns: ["club_id"]
+            isOneToOne: false
+            referencedRelation: "clubs"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       goalkeeper_match_stats: {
         Row: {
@@ -3794,6 +4106,288 @@ export type Database = {
           },
         ]
       }
+      signup_payment_attempts: {
+        Row: {
+          capture_before: string | null
+          capture_mode: string
+          club_id: string
+          created_at: string
+          environment: string
+          expires_at: string
+          id: string
+          outcome: string
+          payment_id: string
+          provider: string
+          provider_checkout_id: string
+          provider_payment_intent_id: string | null
+        }
+        Insert: {
+          capture_before?: string | null
+          capture_mode?: string
+          club_id: string
+          created_at?: string
+          environment: string
+          expires_at: string
+          id?: string
+          outcome?: string
+          payment_id: string
+          provider: string
+          provider_checkout_id: string
+          provider_payment_intent_id?: string | null
+        }
+        Update: {
+          capture_before?: string | null
+          capture_mode?: string
+          club_id?: string
+          created_at?: string
+          environment?: string
+          expires_at?: string
+          id?: string
+          outcome?: string
+          payment_id?: string
+          provider?: string
+          provider_checkout_id?: string
+          provider_payment_intent_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "signup_payment_attempts_club_id_fkey"
+            columns: ["club_id"]
+            isOneToOne: false
+            referencedRelation: "clubs"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "signup_payment_attempts_club_id_payment_id_fkey"
+            columns: ["club_id", "payment_id"]
+            isOneToOne: false
+            referencedRelation: "signup_payments"
+            referencedColumns: ["club_id", "id"]
+          },
+        ]
+      }
+      signup_payment_events: {
+        Row: {
+          actor_type: string
+          actor_user_id: string | null
+          amount_cents: number | null
+          club_id: string
+          created_at: string
+          from_status: string | null
+          id: number
+          payment_id: string
+          provider_event_id: string | null
+          reason: string | null
+          to_status: string
+        }
+        Insert: {
+          actor_type: string
+          actor_user_id?: string | null
+          amount_cents?: number | null
+          club_id: string
+          created_at?: string
+          from_status?: string | null
+          id?: never
+          payment_id: string
+          provider_event_id?: string | null
+          reason?: string | null
+          to_status: string
+        }
+        Update: {
+          actor_type?: string
+          actor_user_id?: string | null
+          amount_cents?: number | null
+          club_id?: string
+          created_at?: string
+          from_status?: string | null
+          id?: never
+          payment_id?: string
+          provider_event_id?: string | null
+          reason?: string | null
+          to_status?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "signup_payment_events_club_id_fkey"
+            columns: ["club_id"]
+            isOneToOne: false
+            referencedRelation: "clubs"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "signup_payment_events_club_id_payment_id_fkey"
+            columns: ["club_id", "payment_id"]
+            isOneToOne: false
+            referencedRelation: "signup_payments"
+            referencedColumns: ["club_id", "id"]
+          },
+        ]
+      }
+      signup_payments: {
+        Row: {
+          amount_cents: number
+          amount_refunded_cents: number
+          club_id: string
+          confirmed_at: string | null
+          confirmed_by: string | null
+          confirmed_via: string | null
+          created_at: string
+          currency: string
+          id: string
+          method_id: string | null
+          method_kind: string | null
+          paid_attempt_id: string | null
+          provider: string | null
+          provider_payment_id: string | null
+          signup_id: string
+          status: string
+        }
+        Insert: {
+          amount_cents: number
+          amount_refunded_cents?: number
+          club_id: string
+          confirmed_at?: string | null
+          confirmed_by?: string | null
+          confirmed_via?: string | null
+          created_at?: string
+          currency?: string
+          id?: string
+          method_id?: string | null
+          method_kind?: string | null
+          paid_attempt_id?: string | null
+          provider?: string | null
+          provider_payment_id?: string | null
+          signup_id: string
+          status?: string
+        }
+        Update: {
+          amount_cents?: number
+          amount_refunded_cents?: number
+          club_id?: string
+          confirmed_at?: string | null
+          confirmed_by?: string | null
+          confirmed_via?: string | null
+          created_at?: string
+          currency?: string
+          id?: string
+          method_id?: string | null
+          method_kind?: string | null
+          paid_attempt_id?: string | null
+          provider?: string | null
+          provider_payment_id?: string | null
+          signup_id?: string
+          status?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "signup_payments_club_id_fkey"
+            columns: ["club_id"]
+            isOneToOne: false
+            referencedRelation: "clubs"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "signup_payments_club_id_method_id_fkey"
+            columns: ["club_id", "method_id"]
+            isOneToOne: false
+            referencedRelation: "club_payment_methods"
+            referencedColumns: ["club_id", "id"]
+          },
+          {
+            foreignKeyName: "signup_payments_club_id_paid_attempt_id_fkey"
+            columns: ["club_id", "paid_attempt_id"]
+            isOneToOne: false
+            referencedRelation: "signup_payment_attempts"
+            referencedColumns: ["club_id", "id"]
+          },
+          {
+            foreignKeyName: "signup_payments_club_id_signup_id_fkey"
+            columns: ["club_id", "signup_id"]
+            isOneToOne: false
+            referencedRelation: "signups"
+            referencedColumns: ["club_id", "id"]
+          },
+        ]
+      }
+      signups: {
+        Row: {
+          amount_cents: number | null
+          answers: Json
+          cancelled_at: string | null
+          cancelled_by: string | null
+          club_id: string
+          contact_email: string
+          contact_email_normalized: string | null
+          form_id: string
+          id: string
+          participant_type: string
+          price_label: string | null
+          price_option_id: string | null
+          spot_confirmed_at: string | null
+          status_token_hash: string
+          submission_id: string
+          submitted_at: string
+        }
+        Insert: {
+          amount_cents?: number | null
+          answers: Json
+          cancelled_at?: string | null
+          cancelled_by?: string | null
+          club_id: string
+          contact_email: string
+          contact_email_normalized?: string | null
+          form_id: string
+          id?: string
+          participant_type: string
+          price_label?: string | null
+          price_option_id?: string | null
+          spot_confirmed_at?: string | null
+          status_token_hash: string
+          submission_id: string
+          submitted_at?: string
+        }
+        Update: {
+          amount_cents?: number | null
+          answers?: Json
+          cancelled_at?: string | null
+          cancelled_by?: string | null
+          club_id?: string
+          contact_email?: string
+          contact_email_normalized?: string | null
+          form_id?: string
+          id?: string
+          participant_type?: string
+          price_label?: string | null
+          price_option_id?: string | null
+          spot_confirmed_at?: string | null
+          status_token_hash?: string
+          submission_id?: string
+          submitted_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "signups_club_id_fkey"
+            columns: ["club_id"]
+            isOneToOne: false
+            referencedRelation: "clubs"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "signups_club_id_form_id_fkey"
+            columns: ["club_id", "form_id"]
+            isOneToOne: false
+            referencedRelation: "forms"
+            referencedColumns: ["club_id", "id"]
+          },
+          {
+            foreignKeyName: "signups_club_id_price_option_id_fkey"
+            columns: ["club_id", "price_option_id"]
+            isOneToOne: false
+            referencedRelation: "form_prices"
+            referencedColumns: ["club_id", "id"]
+          },
+        ]
+      }
       site_branding: {
         Row: {
           club_id: string
@@ -4220,6 +4814,250 @@ export type Database = {
             foreignKeyName: "tryouts_page_content_club_id_fkey"
             columns: ["club_id"]
             isOneToOne: true
+            referencedRelation: "clubs"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      waiver_requests: {
+        Row: {
+          club_id: string
+          expires_at: string
+          id: string
+          last_reminded_at: string | null
+          recipient_email: string
+          recipient_email_normalized: string | null
+          reminder_count: number
+          revoked_at: string | null
+          sent_at: string
+          sent_by: string | null
+          signup_id: string | null
+          token_hash: string
+          waiver_id: string
+        }
+        Insert: {
+          club_id: string
+          expires_at: string
+          id?: string
+          last_reminded_at?: string | null
+          recipient_email: string
+          recipient_email_normalized?: string | null
+          reminder_count?: number
+          revoked_at?: string | null
+          sent_at?: string
+          sent_by?: string | null
+          signup_id?: string | null
+          token_hash: string
+          waiver_id: string
+        }
+        Update: {
+          club_id?: string
+          expires_at?: string
+          id?: string
+          last_reminded_at?: string | null
+          recipient_email?: string
+          recipient_email_normalized?: string | null
+          reminder_count?: number
+          revoked_at?: string | null
+          sent_at?: string
+          sent_by?: string | null
+          signup_id?: string | null
+          token_hash?: string
+          waiver_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "waiver_requests_club_id_fkey"
+            columns: ["club_id"]
+            isOneToOne: false
+            referencedRelation: "clubs"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "waiver_requests_club_id_signup_id_fkey"
+            columns: ["club_id", "signup_id"]
+            isOneToOne: false
+            referencedRelation: "signups"
+            referencedColumns: ["club_id", "id"]
+          },
+          {
+            foreignKeyName: "waiver_requests_club_id_waiver_id_fkey"
+            columns: ["club_id", "waiver_id"]
+            isOneToOne: false
+            referencedRelation: "waivers"
+            referencedColumns: ["club_id", "id"]
+          },
+        ]
+      }
+      waiver_signatures: {
+        Row: {
+          club_id: string
+          content_sha256: string
+          id: string
+          request_id: string | null
+          signed_at: string
+          signed_for_name: string | null
+          signer_email: string
+          signer_email_normalized: string | null
+          signup_id: string | null
+          typed_name: string
+          waiver_id: string
+          waiver_version_id: string
+        }
+        Insert: {
+          club_id: string
+          content_sha256: string
+          id?: string
+          request_id?: string | null
+          signed_at?: string
+          signed_for_name?: string | null
+          signer_email: string
+          signer_email_normalized?: string | null
+          signup_id?: string | null
+          typed_name: string
+          waiver_id: string
+          waiver_version_id: string
+        }
+        Update: {
+          club_id?: string
+          content_sha256?: string
+          id?: string
+          request_id?: string | null
+          signed_at?: string
+          signed_for_name?: string | null
+          signer_email?: string
+          signer_email_normalized?: string | null
+          signup_id?: string | null
+          typed_name?: string
+          waiver_id?: string
+          waiver_version_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "waiver_signatures_club_id_fkey"
+            columns: ["club_id"]
+            isOneToOne: false
+            referencedRelation: "clubs"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "waiver_signatures_club_id_request_id_fkey"
+            columns: ["club_id", "request_id"]
+            isOneToOne: false
+            referencedRelation: "waiver_requests"
+            referencedColumns: ["club_id", "id"]
+          },
+          {
+            foreignKeyName: "waiver_signatures_club_id_signup_id_fkey"
+            columns: ["club_id", "signup_id"]
+            isOneToOne: false
+            referencedRelation: "signups"
+            referencedColumns: ["club_id", "id"]
+          },
+          {
+            foreignKeyName: "waiver_signatures_club_id_waiver_id_fkey"
+            columns: ["club_id", "waiver_id"]
+            isOneToOne: false
+            referencedRelation: "waivers"
+            referencedColumns: ["club_id", "id"]
+          },
+          {
+            foreignKeyName: "waiver_signatures_club_id_waiver_version_id_fkey"
+            columns: ["club_id", "waiver_version_id"]
+            isOneToOne: false
+            referencedRelation: "waiver_versions"
+            referencedColumns: ["club_id", "id"]
+          },
+        ]
+      }
+      waiver_versions: {
+        Row: {
+          body: string
+          club_id: string
+          content_sha256: string
+          id: string
+          published_at: string
+          published_by: string | null
+          version_number: number
+          waiver_id: string
+        }
+        Insert: {
+          body: string
+          club_id: string
+          content_sha256: string
+          id?: string
+          published_at?: string
+          published_by?: string | null
+          version_number: number
+          waiver_id: string
+        }
+        Update: {
+          body?: string
+          club_id?: string
+          content_sha256?: string
+          id?: string
+          published_at?: string
+          published_by?: string | null
+          version_number?: number
+          waiver_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "waiver_versions_club_id_fkey"
+            columns: ["club_id"]
+            isOneToOne: false
+            referencedRelation: "clubs"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "waiver_versions_club_id_waiver_id_fkey"
+            columns: ["club_id", "waiver_id"]
+            isOneToOne: false
+            referencedRelation: "waivers"
+            referencedColumns: ["club_id", "id"]
+          },
+        ]
+      }
+      waivers: {
+        Row: {
+          archived_at: string | null
+          club_id: string
+          created_at: string
+          current_version_id: string | null
+          id: string
+          title: string
+          updated_at: string
+        }
+        Insert: {
+          archived_at?: string | null
+          club_id: string
+          created_at?: string
+          current_version_id?: string | null
+          id?: string
+          title: string
+          updated_at?: string
+        }
+        Update: {
+          archived_at?: string | null
+          club_id?: string
+          created_at?: string
+          current_version_id?: string | null
+          id?: string
+          title?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "waivers_club_id_current_version_id_fkey"
+            columns: ["club_id", "current_version_id"]
+            isOneToOne: false
+            referencedRelation: "waiver_versions"
+            referencedColumns: ["club_id", "id"]
+          },
+          {
+            foreignKeyName: "waivers_club_id_fkey"
+            columns: ["club_id"]
+            isOneToOne: false
             referencedRelation: "clubs"
             referencedColumns: ["id"]
           },

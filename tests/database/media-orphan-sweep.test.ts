@@ -411,8 +411,11 @@ const NOT_MEDIA: Record<string, string> = {
   "onzio.presentation_documents.configuration": "presentation tokens, no media",
   "onzio.presentation_publications.validation_result": "validation output",
   "onzio.programs.highlights": "text",
+  "onzio.form_fields.options": "form choices",
   "onzio.registration_form_fields.options": "form choices",
   "onzio.registrations.answers": "visitor form answers",
+  "onzio.signups.answers": "visitor form answers",
+  "onzio_private.signup_action_receipts.response": "idempotent action receipts",
   "onzio.shop_kit_section.bullet_points": "text",
   "onzio.shop_purchase_details.cards": "text cards, no images",
 };
