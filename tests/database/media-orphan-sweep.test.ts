@@ -416,6 +416,7 @@ const NOT_MEDIA: Record<string, string> = {
   "onzio.registrations.answers": "visitor form answers",
   "onzio.signups.answers": "visitor form answers",
   "onzio_private.signup_action_receipts.response": "idempotent action receipts",
+  "onzio_private.form_snapshots.snapshot": "form settings history (text, prices, ids), no media",
   "onzio.shop_kit_section.bullet_points": "text",
   "onzio.shop_purchase_details.cards": "text cards, no images",
 };
