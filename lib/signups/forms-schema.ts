@@ -472,6 +472,12 @@ export function parseDollarsToCents(value: string): number | null {
   return Number.isSafeInteger(cents) ? cents : null;
 }
 
+/** The amount input's text: what is being typed while the field is focused, else the draft's amount. */
+export function priceAmountText(editingText: string | null, cents: number): string {
+  if (editingText !== null) return editingText;
+  return cents > 0 ? (cents / 100).toFixed(2) : "";
+}
+
 export function formatCents(cents: number): string {
   return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(cents / 100);
 }

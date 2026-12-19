@@ -10,15 +10,12 @@ import {
   isPriceReferenced,
   parseDollarsToCents,
   partitionPrices,
+  priceAmountText,
   removePriceFromDraft,
   type FormPriceDraft,
 } from "@/lib/signups/forms-schema";
 
 import { BuilderSection, ICON_BUTTON_CLASS, Pill } from "./builder-ui";
-
-function centsText(cents: number): string {
-  return cents > 0 ? (cents / 100).toFixed(2) : "";
-}
 
 function PriceRow({
   price,
@@ -33,8 +30,10 @@ function PriceRow({
   onChange: (price: FormPriceDraft) => void;
   onRemove: () => void;
 }) {
-  // The typed amount stays as typed; the draft holds cents (0 while the text is not an amount).
-  const [amountText, setAmountText] = useState(() => centsText(price.amount_cents));
+  // The typed text is kept only while the field is focused; otherwise the input shows the draft's
+  // amount, so Discard, Reload latest and Restore always display what the draft holds.
+  const [editingText, setEditingText] = useState<string | null>(null);
+  const amountText = priceAmountText(editingText, price.amount_cents);
   const invalidAmount = amountText.trim() !== "" && parseDollarsToCents(amountText) === null;
   return (
     <li className="rounded-xl border border-border p-4" data-signups-price={price.id ?? "new"}>
@@ -67,8 +66,9 @@ function PriceRow({
             disabled={disabled}
             placeholder="0.00"
             aria-invalid={invalidAmount || undefined}
+            onBlur={() => setEditingText(null)}
             onChange={(event) => {
-              setAmountText(event.target.value);
+              setEditingText(event.target.value);
               onChange({ ...price, amount_cents: parseDollarsToCents(event.target.value) ?? 0 });
             }}
           />

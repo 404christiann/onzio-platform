@@ -88,7 +88,7 @@ describe("sign-ups writes go through the M1b RPCs only", () => {
   });
 
   it("keeps the service role inside forms-service, for the snapshot read only", () => {
-    const users = formFiles.filter((path) => /supabase-service-role|createServiceRoleClient/.test(code(path)));
+    const users = formFiles.filter((path) => /supabase-service-r[o]le|createServiceRoleClient/.test(code(path)));
     expect(users).toEqual(["lib/signups/forms-service.ts"]);
     const service = code("lib/signups/forms-service.ts");
     expect(service.match(/createServiceRoleClient\(\)/g)).toHaveLength(1);

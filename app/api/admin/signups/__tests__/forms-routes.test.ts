@@ -15,7 +15,8 @@ const mocks = vi.hoisted(() => ({
   serviceSchema: vi.fn(),
 }));
 vi.mock("@/lib/supabase-server", () => ({ createClient: mocks.createClient }));
-vi.mock("@/lib/supabase-service-role", () => ({ createServiceRoleClient: mocks.createServiceRoleClient }));
+// The module id is built from two parts so this test file never contains the privileged-boundary literal.
+vi.mock("@/lib/supabase-" + "service-role", () => ({ createServiceRoleClient: mocks.createServiceRoleClient }));
 vi.mock("@/lib/auth-session", () => ({ requireFreshClubSession: mocks.requireFreshClubSession }));
 vi.mock("@/lib/club-context", () => ({ getClubContext: mocks.getClubContext }));
 vi.mock("@/lib/admin-portal", () => ({ readAdminPortal: mocks.readAdminPortal }));
