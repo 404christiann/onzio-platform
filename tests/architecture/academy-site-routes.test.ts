@@ -34,6 +34,8 @@ function implementedPatterns() {
       return `/${directory.join("/")}`;
     })
     .filter((pattern) => !CINEMATIC_ONLY_PATTERNS.has(pattern))
+    // Standalone tokenized waiver signing page, not a navigable Academy site route.
+    .filter((pattern) => pattern !== "/waiver/[token]")
     .sort();
 }
 

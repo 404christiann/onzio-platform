@@ -786,8 +786,21 @@ describe("waivers and signup_list waiver statuses", () => {
        values ($1, $2, 'parent@example.com', $3, now() - interval '2 days', now() - interval '1 day')`,
       [ALPHA, waiver.waiver_id, expiredToken],
     );
+    const revokedToken = hex64();
+    await q(
+      `insert into onzio.waiver_requests (club_id, waiver_id, recipient_email, token_hash, sent_at, expires_at, revoked_at)
+       values ($1, $2, 'parent@example.com', $3, now(), now() + interval '1 day', now())`,
+      [ALPHA, waiver.waiver_id, revokedToken],
+    );
     await asService();
-    await expectRpcFailure("55000", "sign_waiver", sign({ p_request_token_hash: token }), "WAIVER_REQUEST_REVOKED");
+    // A link that was already signed keeps returning its stored receipt, even after revocation.
+    const repeat = await rpc("sign_waiver", sign({ p_request_token_hash: token }));
+    expect(repeat).toMatchObject({ signature_id: signed.signature_id, already_signed: true });
+    expect(
+      (await row("select count(*)::int as n from onzio.waiver_signatures where club_id = $1 and request_id = $2", [ALPHA, request.request_id])).n,
+    ).toBe(1);
+    // An unsigned revoked link is still refused.
+    await expectRpcFailure("55000", "sign_waiver", sign({ p_request_token_hash: revokedToken }), "WAIVER_REQUEST_REVOKED");
     await expectRpcFailure("55000", "sign_waiver", sign({ p_request_token_hash: expiredToken }), "WAIVER_REQUEST_EXPIRED");
 
     await asOwner();

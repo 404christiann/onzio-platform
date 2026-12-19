@@ -626,7 +626,7 @@ describe("record-table immutability", () => {
       "WAIVER_SIGNATURE_REQUEST_MISMATCH",
     );
     await expectFailure("23514", insert.replace("'Pat Parent'", "' P '"), [alpha.club, alpha.waiver, alpha.version, alpha.digest, null]);
-    const ok = await q(insert, [alpha.club, alpha.waiver, alpha.version, alpha.digest, alpha.request]);
+    const ok = await q(insert, [alpha.club, alpha.waiver, alpha.version, alpha.digest, null]);
     expect(ok.rowCount).toBe(1);
   });
 

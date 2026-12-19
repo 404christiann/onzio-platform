@@ -1,0 +1,438 @@
+"use client";
+
+import { useId, useRef, useState, useTransition, type FormEvent } from "react";
+
+import { AdminPage, AdminPageHeader, AdminPanel } from "@/components/admin/AdminPage";
+import { AdminConfirmDialog } from "@/components/admin/ui/AdminConfirmDialog";
+import { AdminDialog, AdminDialogFooter } from "@/components/admin/ui/AdminDialog";
+import { Button } from "@/components/ui/button";
+import {
+  WAIVER_BODY_MAX,
+  WAIVER_TITLE_MAX,
+  type PublishWaiverResult,
+  type WaiverListItem,
+  type WaiverRequestItem,
+  type WaiverSignatureItem,
+  type WaiverVersionItem,
+} from "@/lib/waiver-contracts";
+
+import { WaiverVersionHistoryDialog } from "./WaiverVersionHistoryDialog";
+import {
+  WaiverRequestDialog,
+  errorMessage,
+  formatWaiverDate,
+  shortSha,
+  waiverApi,
+  type WaiverRequestDialogTab,
+} from "./WaiverRequestDialog";
+
+export type WaiversManagerClientProps = {
+  clubName: string;
+  initialWaivers: WaiverListItem[];
+  starterBody: string;
+  legalHint: string;
+  loadError?: string | null;
+};
+
+type Filter = "active" | "archived";
+
+type EditorState = {
+  waiverId: string | null;
+  nextVersion: number;
+  title: string;
+  body: string;
+};
+
+type HistoryState = {
+  title: string;
+  versions: WaiverVersionItem[];
+  loading: boolean;
+  error: string | null;
+};
+
+type RequestsState = {
+  key: number;
+  waiver: { id: string; title: string; archived: boolean };
+  requests: WaiverRequestItem[];
+  signatures: WaiverSignatureItem[];
+  error: string | null;
+  tab: WaiverRequestDialogTab;
+};
+
+const inputClass =
+  "w-full rounded-md border border-input bg-background px-3 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50";
+
+const versionsUrl = (waiverId: string) => `/api/admin/waivers/${encodeURIComponent(waiverId)}/versions`;
+
+export function WaiversManagerClient({
+  clubName,
+  initialWaivers,
+  starterBody,
+  legalHint,
+  loadError = null,
+}: WaiversManagerClientProps) {
+  const ids = useId();
+  const titleId = `${ids}-title`;
+  const bodyId = `${ids}-body`;
+  const bodyCountId = `${ids}-body-count`;
+
+  const [waivers, setWaivers] = useState(initialWaivers);
+  const [filter, setFilter] = useState<Filter>("active");
+  const [message, setMessage] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+
+  const [editor, setEditor] = useState<EditorState | null>(null);
+  const [editorError, setEditorError] = useState<string | null>(null);
+  const [publishing, startPublish] = useTransition();
+  const publishOperation = useRef<string>("");
+
+  const [history, setHistory] = useState<HistoryState | null>(null);
+  const [requests, setRequests] = useState<RequestsState | null>(null);
+  const requestKey = useRef(0);
+
+  const [archiveTarget, setArchiveTarget] = useState<WaiverListItem | null>(null);
+  const [archiving, startArchive] = useTransition();
+
+  const [loadingAction, setLoadingAction] = useState<string | null>(null);
+  const [, startLoading] = useTransition();
+
+  const active = waivers.filter((waiver) => !waiver.archivedAt);
+  const archived = waivers.filter((waiver) => waiver.archivedAt);
+  const visible = filter === "active" ? active : archived;
+
+  function openEditor(next: EditorState) {
+    publishOperation.current = crypto.randomUUID();
+    setEditorError(null);
+    setMessage(null);
+    setEditor(next);
+  }
+
+  function openCreate() {
+    openEditor({ waiverId: null, nextVersion: 1, title: "", body: starterBody });
+  }
+
+  function openNewVersion(waiver: WaiverListItem) {
+    const actionKey = `publish:${waiver.id}`;
+    setLoadingAction(actionKey);
+    setActionError(null);
+    startLoading(async () => {
+      try {
+        const { versions } = await waiverApi<{ versions: WaiverVersionItem[] }>(versionsUrl(waiver.id));
+        const current = versions.find((version) => version.isCurrent) ?? versions[0];
+        openEditor({
+          waiverId: waiver.id,
+          nextVersion: (current?.versionNumber ?? waiver.currentVersion?.versionNumber ?? 0) + 1,
+          title: waiver.title,
+          body: current?.body ?? "",
+        });
+      } catch (error) {
+        setActionError(`Could not load the current version: ${errorMessage(error)}`);
+      } finally {
+        setLoadingAction(null);
+      }
+    });
+  }
+
+  function openHistory(waiver: WaiverListItem) {
+    setHistory({ title: waiver.title, versions: [], loading: true, error: null });
+    startLoading(async () => {
+      try {
+        const { versions } = await waiverApi<{ versions: WaiverVersionItem[] }>(versionsUrl(waiver.id));
+        setHistory({ title: waiver.title, versions, loading: false, error: null });
+      } catch (error) {
+        setHistory({ title: waiver.title, versions: [], loading: false, error: errorMessage(error) });
+      }
+    });
+  }
+
+  function openRequests(waiver: WaiverListItem, tab: WaiverRequestDialogTab) {
+    const actionKey = `requests:${tab}:${waiver.id}`;
+    const base = `/api/admin/waivers/${encodeURIComponent(waiver.id)}`;
+    setLoadingAction(actionKey);
+    setActionError(null);
+    startLoading(async () => {
+      const [requestResult, signatureResult] = await Promise.allSettled([
+        waiverApi<{ requests: WaiverRequestItem[] }>(`${base}/requests`),
+        waiverApi<{ signatures: WaiverSignatureItem[] }>(`${base}/signatures`),
+      ]);
+      const errors = [requestResult, signatureResult]
+        .filter((result): result is PromiseRejectedResult => result.status === "rejected")
+        .map((result) => errorMessage(result.reason));
+      requestKey.current += 1;
+      setRequests({
+        key: requestKey.current,
+        waiver: { id: waiver.id, title: waiver.title, archived: Boolean(waiver.archivedAt) },
+        requests: requestResult.status === "fulfilled" ? requestResult.value.requests : [],
+        signatures: signatureResult.status === "fulfilled" ? signatureResult.value.signatures : [],
+        error: errors.length ? `Some records could not be loaded: ${[...new Set(errors)].join(" ")}` : null,
+        tab,
+      });
+      setLoadingAction(null);
+    });
+  }
+
+  function onRequestsChanged(waiverId: string, next: WaiverRequestItem[]) {
+    setWaivers((current) =>
+      current.map((waiver) => (waiver.id === waiverId ? { ...waiver, requestCount: next.length } : waiver)),
+    );
+  }
+
+  function closeEditor() {
+    if (publishing) return;
+    setEditor(null);
+  }
+
+  function publish(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!editor || publishing) return;
+    const title = editor.title.trim();
+    if (!title) return setEditorError("Enter a waiver title.");
+    if (!editor.body.trim()) return setEditorError("Enter the waiver text.");
+    const body = {
+      action: "publish" as const,
+      ...(editor.waiverId ? { waiverId: editor.waiverId } : {}),
+      title,
+      body: editor.body,
+      operationId: publishOperation.current,
+    };
+    setEditorError(null);
+    startPublish(async () => {
+      try {
+        const result = await waiverApi<{ version: PublishWaiverResult; waivers: WaiverListItem[] }>(
+          "/api/admin/waivers",
+          { method: "POST", body },
+        );
+        publishOperation.current = crypto.randomUUID();
+        setWaivers(result.waivers);
+        setFilter("active");
+        setEditor(null);
+        setMessage(`Published "${title}" as v${result.version.versionNumber}.`);
+      } catch (error) {
+        setEditorError(errorMessage(error));
+      }
+    });
+  }
+
+  function archive() {
+    const target = archiveTarget;
+    if (!target || archiving) return;
+    startArchive(async () => {
+      try {
+        const result = await waiverApi<{ waivers: WaiverListItem[] }>("/api/admin/waivers", {
+          method: "POST",
+          body: { action: "archive", waiverId: target.id },
+        });
+        setWaivers(result.waivers);
+        setArchiveTarget(null);
+        setMessage(`Archived "${target.title}".`);
+      } catch (error) {
+        setArchiveTarget(null);
+        setActionError(errorMessage(error));
+      }
+    });
+  }
+
+  return (
+    <AdminPage>
+      <AdminPageHeader
+        eyebrow={clubName}
+        title="Waivers"
+        description="Publish waiver text as immutable versions and send standalone signing links. Every signature stays tied to the exact version and fingerprint it was signed against."
+        actions={(
+          <Button type="button" variant="brand" onClick={openCreate}>Create waiver</Button>
+        )}
+      />
+
+      {loadError && (
+        <p role="alert" className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">{loadError}</p>
+      )}
+      {actionError && (
+        <p role="alert" className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">{actionError}</p>
+      )}
+      <p role="status" className={message ? "text-sm text-muted-foreground" : "sr-only"}>{message ?? ""}</p>
+
+      <AdminPanel>
+        <div role="group" aria-label="Filter waivers" className="inline-flex rounded-lg border border-border p-0.5">
+          {(["active", "archived"] as const).map((value) => (
+            <button
+              key={value}
+              type="button"
+              aria-pressed={filter === value}
+              className={`admin-press rounded-md px-3 py-1.5 text-sm font-medium ${filter === value ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground"}`}
+              onClick={() => setFilter(value)}
+            >
+              {value === "active" ? `Active (${active.length})` : `Archived (${archived.length})`}
+            </button>
+          ))}
+        </div>
+
+        {visible.length === 0 ? (
+          <p className="mt-4 text-sm text-muted-foreground">
+            {filter === "active" ? "No active waivers yet. Create one to start collecting signatures." : "No archived waivers."}
+          </p>
+        ) : (
+          <ul className="mt-4 grid gap-3">
+            {visible.map((waiver) => {
+              const isArchived = Boolean(waiver.archivedAt);
+              const busyKey = loadingAction;
+              return (
+                <li key={waiver.id} className="grid gap-3 rounded-lg border border-border bg-card p-4">
+                  <div className="flex flex-wrap items-start gap-2">
+                    <h2 className="min-w-0 flex-1 text-base font-semibold [overflow-wrap:anywhere]">{waiver.title}</h2>
+                    {waiver.currentVersion ? (
+                      <span className="rounded-md bg-muted px-2 py-0.5 text-sm font-semibold">v{waiver.currentVersion.versionNumber}</span>
+                    ) : (
+                      <span className="rounded-md bg-amber-100 px-2 py-0.5 text-sm font-medium text-amber-900 dark:bg-amber-900/40 dark:text-amber-200">Not published</span>
+                    )}
+                  </div>
+                  <dl className="flex flex-wrap gap-x-6 gap-y-1 text-sm">
+                    {waiver.currentVersion && (
+                      <div className="flex gap-1">
+                        <dt className="text-muted-foreground">SHA-256</dt>
+                        <dd className="font-mono" title={waiver.currentVersion.contentSha256}>{shortSha(waiver.currentVersion.contentSha256)}</dd>
+                      </div>
+                    )}
+                    <div className="flex gap-1">
+                      <dt className="text-muted-foreground">Requests</dt>
+                      <dd>{waiver.requestCount}</dd>
+                    </div>
+                    <div className="flex gap-1">
+                      <dt className="text-muted-foreground">Signatures</dt>
+                      <dd>{waiver.signatureCount}</dd>
+                    </div>
+                    {waiver.archivedAt && (
+                      <div className="flex gap-1">
+                        <dt className="text-muted-foreground">Archived</dt>
+                        <dd>{formatWaiverDate(waiver.archivedAt)}</dd>
+                      </div>
+                    )}
+                  </dl>
+                  <div className="flex flex-wrap gap-2">
+                    {!isArchived && waiver.currentVersion && (
+                      <Button type="button" size="sm" variant="brand" disabled={busyKey !== null} onClick={() => openRequests(waiver, "requests")}>
+                        {busyKey === `requests:requests:${waiver.id}` ? "Loading…" : "Send standalone link"}
+                      </Button>
+                    )}
+                    <Button type="button" size="sm" variant="outline" onClick={() => openHistory(waiver)}>Version history</Button>
+                    <Button type="button" size="sm" variant="outline" disabled={busyKey !== null} onClick={() => openRequests(waiver, "signatures")}>
+                      {busyKey === `requests:signatures:${waiver.id}` ? "Loading…" : "Requests & signatures"}
+                    </Button>
+                    {!isArchived && (
+                      <>
+                        <Button type="button" size="sm" variant="outline" disabled={busyKey !== null} onClick={() => openNewVersion(waiver)}>
+                          {busyKey === `publish:${waiver.id}` ? "Loading…" : "Publish new version"}
+                        </Button>
+                        <Button type="button" size="sm" variant="ghost" className="text-destructive" onClick={() => setArchiveTarget(waiver)}>
+                          Archive
+                        </Button>
+                      </>
+                    )}
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </AdminPanel>
+
+      <AdminDialog
+        open={editor !== null}
+        onClose={closeEditor}
+        size="lg"
+        busy={publishing}
+        eyebrow={editor?.waiverId ? "Publish new version" : "Create waiver"}
+        title={editor?.waiverId ? editor.title || "Waiver" : "New waiver"}
+        analyticsName="waivers:editor"
+        footer={(
+          <AdminDialogFooter
+            primary={(
+              <Button type="submit" form={`${ids}-editor`} variant="brand" disabled={publishing} focusableWhenDisabled>
+                {publishing ? "Publishing…" : `Publish v${editor?.nextVersion ?? 1}`}
+              </Button>
+            )}
+            status={editorError ? <span role="alert" className="text-sm text-destructive">{editorError}</span> : null}
+          >
+            <Button type="button" variant="outline" disabled={publishing} onClick={closeEditor}>Cancel</Button>
+          </AdminDialogFooter>
+        )}
+      >
+        {editor && (
+          <form id={`${ids}-editor`} className="grid gap-4" onSubmit={publish}>
+            <p className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-950 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-100">
+              Publishing creates an immutable version v{editor.nextVersion}. Existing signatures stay tied to the version they signed.
+            </p>
+            {legalHint && (
+              <p className="rounded-md border border-border bg-muted/50 px-3 py-2 text-sm text-muted-foreground">{legalHint}</p>
+            )}
+            <div className="grid gap-1">
+              <label htmlFor={titleId} className="text-sm font-medium">Title</label>
+              <input
+                id={titleId}
+                required
+                maxLength={WAIVER_TITLE_MAX}
+                className={`${inputClass} h-9`}
+                value={editor.title}
+                disabled={publishing}
+                onChange={(event) => setEditor({ ...editor, title: event.target.value })}
+              />
+            </div>
+            <div className="grid gap-1">
+              <label htmlFor={bodyId} className="text-sm font-medium">Waiver text</label>
+              <textarea
+                id={bodyId}
+                required
+                maxLength={WAIVER_BODY_MAX}
+                rows={18}
+                aria-describedby={bodyCountId}
+                className={`${inputClass} min-h-80 py-2 font-mono text-[13px] leading-relaxed`}
+                value={editor.body}
+                disabled={publishing}
+                onChange={(event) => setEditor({ ...editor, body: event.target.value })}
+              />
+              <p id={bodyCountId} className="text-right text-xs text-muted-foreground">
+                {editor.body.length.toLocaleString()} / {WAIVER_BODY_MAX.toLocaleString()} characters
+              </p>
+            </div>
+          </form>
+        )}
+      </AdminDialog>
+
+      <WaiverVersionHistoryDialog
+        open={history !== null}
+        onClose={() => setHistory(null)}
+        waiverTitle={history?.title ?? ""}
+        versions={history?.versions ?? []}
+        loading={history?.loading ?? false}
+        error={history?.error ?? null}
+      />
+
+      {requests && (
+        <WaiverRequestDialog
+          key={requests.key}
+          open
+          onClose={() => setRequests(null)}
+          waiver={requests.waiver}
+          initialRequests={requests.requests}
+          initialSignatures={requests.signatures}
+          loadError={requests.error}
+          initialTab={requests.tab}
+          onRequestsChanged={(next) => onRequestsChanged(requests.waiver.id, next)}
+        />
+      )}
+
+      <AdminConfirmDialog
+        open={archiveTarget !== null}
+        title={`Archive "${archiveTarget?.title ?? ""}"?`}
+        confirmLabel={archiving ? "Archiving…" : "Archive waiver"}
+        destructive
+        busy={archiving}
+        onCancel={() => setArchiveTarget(null)}
+        onConfirm={archive}
+      >
+        Pending signing links for this waiver stop working immediately. Signed records and version history are kept and stay viewable under Archived.
+      </AdminConfirmDialog>
+    </AdminPage>
+  );
+}
+
+export default WaiversManagerClient;
