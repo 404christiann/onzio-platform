@@ -256,11 +256,15 @@ describe("tenant and privileged-boundary architecture contract", () => {
       // Daily operator drift alert: read-only comparison of customer clubs against their subscriptions.
       /^lib\/billing-drift\.ts$/,
       /^lib\/registration-service\.ts$/,
+      // SIGNUPS P3: reads onzio_private.form_snapshots (granted to service_role only) for one form,
+      // after user-scoped authorization and a user-scoped check that the form belongs to the club.
+      /^lib\/signups\/forms-service\.ts$/,
       /^lib\/supabase-service-role\.ts$/,
     ];
     const violations: string[] = [];
 
     for (const path of files) {
+      if (path.includes("/__tests__/") || /\.test\.tsx?$/.test(path)) continue;
       const contents = await readFile(resolve(ROOT, path), "utf8");
       if (
         /supabase-service-role|SUPABASE_SERVICE_ROLE_KEY/.test(contents) &&

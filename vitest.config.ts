@@ -1,7 +1,14 @@
 import { configDefaults, defineConfig } from "vitest/config";
 
 // `unit` is the catch-all, so a test file added in a new directory still runs.
-const ALL_TESTS = ["tests/**/*.test.ts", "tests/**/*.test.tsx", "lib/__tests__/**/*.test.ts"];
+const ALL_TESTS = [
+  "tests/**/*.test.ts",
+  "tests/**/*.test.tsx",
+  "lib/__tests__/**/*.test.ts",
+  // Sign-ups v2 keeps its tests next to its modules and routes.
+  "lib/signups/__tests__/**/*.test.ts",
+  "app/api/admin/signups/__tests__/**/*.test.ts",
+];
 // Database files share deterministic tenant singleton fixtures. Running them
 // in parallel lets one file restore a singleton while another asserts it.
 const DATABASE_TESTS = ["tests/database/**/*.test.ts"];
