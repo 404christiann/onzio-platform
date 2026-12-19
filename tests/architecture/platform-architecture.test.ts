@@ -258,6 +258,8 @@ describe("tenant and privileged-boundary architecture contract", () => {
       /^lib\/registration-service\.ts$/,
       // P4: public waiver signing; onzio.sign_waiver is granted to service_role only.
       /^lib\/waiver-service\.ts$/,
+      // P5: public sign-up submit; onzio.submit_signup is granted to service_role only.
+      /^lib\/signup-public-service\.ts$/,
       /^lib\/supabase-service-role\.ts$/,
     ];
     const violations: string[] = [];

@@ -36,6 +36,8 @@ function implementedPatterns() {
     .filter((pattern) => !CINEMATIC_ONLY_PATTERNS.has(pattern))
     // Standalone tokenized waiver signing page, not a navigable Academy site route.
     .filter((pattern) => pattern !== "/waiver/[token]")
+    // Public sign-up form and tokenized status pages, not navigable Academy site routes.
+    .filter((pattern) => pattern !== "/signup/[formSlug]" && pattern !== "/signup/status/[token]")
     .sort();
 }
 
