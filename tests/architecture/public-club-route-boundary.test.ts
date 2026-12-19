@@ -19,6 +19,7 @@ const EXCEPTIONS = [
   "app/%5Fclubs/[slug]/register/[formSlug]/page.tsx",
   "app/%5Fclubs/[slug]/register/[formSlug]/confirmation/page.tsx",
   "app/%5Fclubs/[slug]/r/[sponsor]/route.ts",
+  "app/%5Fclubs/[slug]/waiver/[token]/page.tsx",
 ];
 
 // Force-dynamic for cache-cardinality reasons only: a random valid UUID renders 200, so ISR would write one

@@ -31,7 +31,8 @@ function isInternalClubPath(pathname: string, slug: string): boolean {
 function isHeldPublicSiteRequest(pathname: string, method: string, slug: string): boolean {
   return isPublicTenantPath(pathname) ||
     isInternalClubPath(pathname, slug) ||
-    (pathname === "/api/register" && method === "POST");
+    (pathname === "/api/register" && method === "POST") ||
+    (pathname === "/api/waivers/sign" && method === "POST");
 }
 
 /** True only when club_access positively reports an operator hold. A failed or
@@ -66,7 +67,8 @@ export function requiresTenantFallback(pathname: string): boolean {
     pathname === "/api/stripe/portal" ||
     pathname === "/api/stripe/connect" ||
     pathname === "/api/stripe/billing-admin" ||
-    pathname.startsWith("/api/admin/registrations/");
+    pathname.startsWith("/api/admin/registrations/") ||
+    pathname.startsWith("/api/admin/waivers");
 }
 
 type ResolvedTenant = {

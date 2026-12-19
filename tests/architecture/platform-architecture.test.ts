@@ -256,6 +256,8 @@ describe("tenant and privileged-boundary architecture contract", () => {
       // Daily operator drift alert: read-only comparison of customer clubs against their subscriptions.
       /^lib\/billing-drift\.ts$/,
       /^lib\/registration-service\.ts$/,
+      // P4: public waiver signing; onzio.sign_waiver is granted to service_role only.
+      /^lib\/waiver-service\.ts$/,
       /^lib\/supabase-service-role\.ts$/,
     ];
     const violations: string[] = [];
