@@ -394,6 +394,49 @@ describe("submitStandaloneWaiverSignature", () => {
     expect(serialized).not.toContain(TOKEN);
   });
 
+  it("returns the stored receipt without auditing when the RPC reports an already-signed request (race loser)", async () => {
+    seed({
+      signatures: [{
+        id: SIGNATURE,
+        club_id: CLUB_A,
+        waiver_id: WAIVER,
+        waiver_version_id: VERSION,
+        // Not the request id, so the read-only pre-check sees nothing; only the id lookup finds it.
+        request_id: "99999999-9999-4999-8999-999999999999",
+        content_sha256: DIGEST,
+        signer_email: "first.signer@example.com",
+        typed_name: "First Signer",
+        signed_for_name: null,
+        signed_at: "2026-12-19T12:00:00.500Z",
+      }],
+    });
+    db.rpc.mockResolvedValue({
+      data: {
+        signature_id: SIGNATURE,
+        waiver_id: WAIVER,
+        waiver_version_id: VERSION,
+        content_sha256: DIGEST,
+        signup_id: null,
+        request_id: REQUEST,
+        signed_at: "2026-12-19T12:00:00.500Z",
+        already_signed: true,
+      },
+      error: null,
+    });
+    const result = await submitStandaloneWaiverSignature({ clubId: CLUB_A, input: signInput(), now: NOW });
+    expect(db.rpc).toHaveBeenCalledTimes(1);
+    expect(result).toEqual({
+      alreadySigned: true,
+      receipt: expect.objectContaining({
+        signatureId: SIGNATURE,
+        typedName: "First Signer",
+        signerEmail: "first.signer@example.com",
+        signedForName: null,
+      }),
+    });
+    expect(db.inserts.audit_events ?? []).toHaveLength(0);
+  });
+
   it.each(["error", "throw"] as const)("keeps a committed signature when the audit insert %ss", async (behavior) => {
     rpcSuccess();
     db.insertBehavior.audit_events = behavior;

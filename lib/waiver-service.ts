@@ -64,6 +64,7 @@ type SignWaiverRpcResult = {
   signup_id: string | null;
   request_id: string | null;
   signed_at: string;
+  already_signed?: boolean;
 };
 
 export type WaiverAuditContext = {
@@ -110,6 +111,17 @@ async function loadRequestSignature(onzio: Onzio, clubId: string, requestId: str
       .eq("request_id", requestId)
       .order("signed_at", { ascending: true })
       .limit(1)
+      .maybeSingle(),
+  );
+}
+
+async function loadSignatureById(onzio: Onzio, clubId: string, signatureId: string) {
+  return read<SignatureRow>(
+    await onzio
+      .from("waiver_signatures")
+      .select("id,waiver_id,waiver_version_id,content_sha256,signer_email,typed_name,signed_for_name,signed_at")
+      .eq("club_id", clubId)
+      .eq("id", signatureId)
       .maybeSingle(),
   );
 }
@@ -303,6 +315,14 @@ export async function submitStandaloneWaiverSignature(input: {
   if (rpc.error) throw waiverErrorFromDatabase(rpc.error);
   const signature = rpc.data as SignWaiverRpcResult | null;
   if (!signature?.signature_id) failWaiver("WAIVER_OPERATION_FAILED");
+
+  if (signature.already_signed === true) {
+    // Lost a race (or repeated the link): the database returned the stored signature. Report what
+    // was actually stored, and do not audit a second signing.
+    const stored = await loadSignatureById(onzio, clubId, signature.signature_id);
+    if (!stored) failWaiver("WAIVER_OPERATION_FAILED");
+    return { alreadySigned: true, receipt: await receiptForSignature(onzio, clubId, stored) };
+  }
 
   await recordSignatureAudit(onzio, clubId, signature, input.auditContext ?? {});
 
