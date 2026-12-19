@@ -4304,6 +4304,13 @@ export type Database = {
             foreignKeyName: "signup_payments_club_id_signup_id_fkey"
             columns: ["club_id", "signup_id"]
             isOneToOne: false
+            referencedRelation: "signup_list"
+            referencedColumns: ["club_id", "signup_id"]
+          },
+          {
+            foreignKeyName: "signup_payments_club_id_signup_id_fkey"
+            columns: ["club_id", "signup_id"]
+            isOneToOne: false
             referencedRelation: "signups"
             referencedColumns: ["club_id", "id"]
           },
@@ -4877,6 +4884,13 @@ export type Database = {
             foreignKeyName: "waiver_requests_club_id_signup_id_fkey"
             columns: ["club_id", "signup_id"]
             isOneToOne: false
+            referencedRelation: "signup_list"
+            referencedColumns: ["club_id", "signup_id"]
+          },
+          {
+            foreignKeyName: "waiver_requests_club_id_signup_id_fkey"
+            columns: ["club_id", "signup_id"]
+            isOneToOne: false
             referencedRelation: "signups"
             referencedColumns: ["club_id", "id"]
           },
@@ -4946,6 +4960,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "waiver_requests"
             referencedColumns: ["club_id", "id"]
+          },
+          {
+            foreignKeyName: "waiver_signatures_club_id_signup_id_fkey"
+            columns: ["club_id", "signup_id"]
+            isOneToOne: false
+            referencedRelation: "signup_list"
+            referencedColumns: ["club_id", "signup_id"]
           },
           {
             foreignKeyName: "waiver_signatures_club_id_signup_id_fkey"
@@ -5144,8 +5165,83 @@ export type Database = {
           },
         ]
       }
+      signup_list: {
+        Row: {
+          active_hold_capture_before: string | null
+          all_waivers_signed: boolean | null
+          amount_cents: number | null
+          amount_refunded_cents: number | null
+          answers: Json | null
+          cancelled_at: string | null
+          cancelled_by: string | null
+          club_id: string | null
+          contact_email: string | null
+          contact_email_normalized: string | null
+          email_matched_signed_for_names: string[] | null
+          form_capacity: number | null
+          form_collect_payment: boolean | null
+          form_id: string | null
+          form_kind: string | null
+          form_slug: string | null
+          form_title: string | null
+          has_active_hold: boolean | null
+          has_email_matched_waiver: boolean | null
+          participant_type: string | null
+          payment_confirmed_at: string | null
+          payment_confirmed_via: string | null
+          payment_id: string | null
+          payment_method_id: string | null
+          payment_method_kind: string | null
+          payment_method_label: string | null
+          payment_provider: string | null
+          payment_status: string | null
+          price_label: string | null
+          price_option_id: string | null
+          signup_id: string | null
+          spot_confirmed: boolean | null
+          spot_confirmed_at: string | null
+          submitted_at: string | null
+          waiver_statuses: Json | null
+          waivers_required_count: number | null
+          waivers_signed_count: number | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "signups_club_id_fkey"
+            columns: ["club_id"]
+            isOneToOne: false
+            referencedRelation: "clubs"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "signups_club_id_form_id_fkey"
+            columns: ["club_id", "form_id"]
+            isOneToOne: false
+            referencedRelation: "forms"
+            referencedColumns: ["club_id", "id"]
+          },
+          {
+            foreignKeyName: "signups_club_id_price_option_id_fkey"
+            columns: ["club_id", "price_option_id"]
+            isOneToOne: false
+            referencedRelation: "form_prices"
+            referencedColumns: ["club_id", "id"]
+          },
+        ]
+      }
     }
     Functions: {
+      apply_provider_refund_event: {
+        Args: {
+          p_amount_refunded_cents: number
+          p_club_id: string
+          p_provider: string
+          p_provider_event_id: string
+          p_provider_payment_id: string
+          p_release_spot?: boolean
+        }
+        Returns: Json
+      }
       apply_registration_checkout_event: {
         Args: {
           p_amount_total: number
@@ -5209,6 +5305,15 @@ export type Database = {
         }
         Returns: Json
       }
+      archive_form: {
+        Args: {
+          p_club_id: string
+          p_expected_revision?: number
+          p_form_id: string
+          p_operation_id?: string
+        }
+        Returns: Json
+      }
       attach_hero_video_poster: {
         Args: {
           p_club_id: string
@@ -5231,6 +5336,23 @@ export type Database = {
         }
         Returns: undefined
       }
+      cancel_signup: {
+        Args: {
+          p_club_id: string
+          p_operation_id?: string
+          p_signup_id: string
+        }
+        Returns: Json
+      }
+      close_form: {
+        Args: {
+          p_club_id: string
+          p_expected_revision?: number
+          p_form_id: string
+          p_operation_id?: string
+        }
+        Returns: Json
+      }
       club_access: {
         Args: { p_club_id: string }
         Returns: {
@@ -5250,6 +5372,16 @@ export type Database = {
           indexable: boolean
           public_site: string
         }[]
+      }
+      confirm_payment_attempt_captured: {
+        Args: {
+          p_club_id: string
+          p_provider: string
+          p_provider_checkout_id?: string
+          p_provider_event_id?: string
+          p_provider_payment_intent_id: string
+        }
+        Returns: Json
       }
       consume_hero_video_replace: {
         Args: { p_cap?: number; p_club_id: string }
@@ -5277,6 +5409,19 @@ export type Database = {
         Args: { p_club_id: string; p_request: Json }
         Returns: Json
       }
+      create_payment_attempt: {
+        Args: {
+          p_capture_mode: string
+          p_club_id: string
+          p_environment: string
+          p_expires_at: string
+          p_method_id?: string
+          p_provider: string
+          p_provider_checkout_id: string
+          p_signup_id: string
+        }
+        Returns: Json
+      }
       create_pending_registration: {
         Args: {
           p_answers: Json
@@ -5291,12 +5436,33 @@ export type Database = {
         }
         Returns: string
       }
+      create_waiver_request: {
+        Args: {
+          p_club_id: string
+          p_expires_at: string
+          p_operation_id?: string
+          p_recipient_email: string
+          p_signup_id?: string
+          p_token_hash: string
+          p_waiver_id: string
+        }
+        Returns: Json
+      }
       delete_tryout: {
         Args: { p_club_id: string; p_request: Json }
         Returns: Json
       }
       expire_registration: {
         Args: { p_club_id: string; p_registration_id: string }
+        Returns: undefined
+      }
+      finish_payment_provider_event: {
+        Args: {
+          p_event_id: string
+          p_outcome: string
+          p_provider: string
+          p_rejection_code?: string
+        }
         Returns: undefined
       }
       get_club_runtime_access: { Args: { p_club_id: string }; Returns: string }
@@ -5444,8 +5610,53 @@ export type Database = {
         Args: { p_club_id: string; p_registration_id: string }
         Returns: undefined
       }
+      mark_payment_attempt_capturing: {
+        Args: { p_attempt_id: string; p_club_id: string }
+        Returns: Json
+      }
+      mark_signup_payment_paid: {
+        Args: {
+          p_club_id: string
+          p_method_id?: string
+          p_operation_id?: string
+          p_reason?: string
+          p_signup_id: string
+        }
+        Returns: Json
+      }
+      mark_signup_payment_refunded: {
+        Args: {
+          p_amount_refunded_cents: number
+          p_club_id: string
+          p_operation_id?: string
+          p_provider_event_id?: string
+          p_reason?: string
+          p_release_spot?: boolean
+          p_signup_id: string
+        }
+        Returns: Json
+      }
       media_orphan_sweep_scan: { Args: { p_grace?: string }; Returns: Json }
       media_usage: { Args: { p_club_id: string }; Returns: Json }
+      publish_form: {
+        Args: {
+          p_club_id: string
+          p_expected_revision?: number
+          p_form_id: string
+          p_operation_id?: string
+        }
+        Returns: Json
+      }
+      publish_waiver_version: {
+        Args: {
+          p_body: string
+          p_club_id: string
+          p_operation_id?: string
+          p_title: string
+          p_waiver_id: string
+        }
+        Returns: Json
+      }
       purge_archived_club: {
         Args: {
           p_actor_id: string
@@ -5475,6 +5686,29 @@ export type Database = {
         Args: { p_club_id: string; p_payload: string; p_signature: string }
         Returns: string
       }
+      record_payment_attempt_authorized: {
+        Args: {
+          p_capture_before: string
+          p_club_id: string
+          p_provider: string
+          p_provider_checkout_id: string
+          p_provider_event_id?: string
+          p_provider_payment_intent_id: string
+        }
+        Returns: Json
+      }
+      record_payment_provider_event: {
+        Args: {
+          p_club_id: string
+          p_environment: string
+          p_event_id: string
+          p_event_type: string
+          p_occurred_at: string
+          p_payload_digest: string
+          p_provider: string
+        }
+        Returns: Json
+      }
       record_stripe_rejection: {
         Args: {
           p_club_id: string
@@ -5490,6 +5724,18 @@ export type Database = {
       registration_form_accepting: {
         Args: { p_club_id: string; p_form_id: string }
         Returns: boolean
+      }
+      release_payment_attempt: {
+        Args: {
+          p_club_id: string
+          p_outcome: string
+          p_provider: string
+          p_provider_checkout_id?: string
+          p_provider_event_id?: string
+          p_provider_payment_intent_id?: string
+          p_reason?: string
+        }
+        Returns: Json
       }
       reserve_media_upload: {
         Args: {
@@ -5511,6 +5757,16 @@ export type Database = {
           public_access: string
           slug: string
         }[]
+      }
+      restore_form_snapshot: {
+        Args: {
+          p_club_id: string
+          p_expected_revision?: number
+          p_form_id: string
+          p_operation_id?: string
+          p_target_revision: number
+        }
+        Returns: Json
       }
       retire_unreferenced_homepage_upload: {
         Args: { p_asset_id: string; p_club_id: string }
@@ -5571,8 +5827,16 @@ export type Database = {
         Args: { p_club_id: string; p_request: Json }
         Returns: Json
       }
+      save_club_payment_method: {
+        Args: { p_club_id: string; p_operation_id?: string; p_request: Json }
+        Returns: Json
+      }
       save_contact_editor: {
         Args: { p_club_id: string; p_request: Json }
+        Returns: Json
+      }
+      save_form: {
+        Args: { p_club_id: string; p_operation_id?: string; p_request: Json }
         Returns: Json
       }
       save_homepage: {
@@ -5627,6 +5891,33 @@ export type Database = {
         Args: { p_club_id: string; p_page_key: string; p_visible: boolean }
         Returns: Json
       }
+      sign_waiver: {
+        Args: {
+          p_club_id: string
+          p_request_token_hash?: string
+          p_signed_for_name?: string
+          p_signer_email: string
+          p_signup_id?: string
+          p_typed_name: string
+          p_waiver_id: string
+          p_waiver_version_id: string
+        }
+        Returns: Json
+      }
+      submit_signup: {
+        Args: {
+          p_answers: Json
+          p_club_id: string
+          p_contact_email: string
+          p_form_id: string
+          p_inline_waivers?: Json
+          p_participant_type: string
+          p_price_option_id: string
+          p_status_token_hash: string
+          p_submission_id: string
+        }
+        Returns: Json
+      }
       swap_hero_video: {
         Args: {
           p_club_id: string
@@ -5646,6 +5937,24 @@ export type Database = {
         }[]
       }
       sweep_page_telemetry: { Args: { p_max_events?: number }; Returns: Json }
+      undo_mark_signup_payment_paid: {
+        Args: {
+          p_club_id: string
+          p_operation_id?: string
+          p_reason?: string
+          p_signup_id: string
+        }
+        Returns: Json
+      }
+      waive_signup_payment: {
+        Args: {
+          p_club_id: string
+          p_operation_id?: string
+          p_reason?: string
+          p_signup_id: string
+        }
+        Returns: Json
+      }
     }
     Enums: {
       [_ in never]: never

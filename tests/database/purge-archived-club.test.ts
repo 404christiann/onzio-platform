@@ -62,6 +62,9 @@ function signupsPurgeDefinition(): string {
 }
 const OPERATOR = USER_IDS.ownerAal2;
 const LEDGERS = ["onzio.audit_events", "onzio.stripe_events", "onzio.club_exports"];
+// SIGNUPS P2: private tables whose (club_id, form_id) foreign key cascades from onzio.forms, which the
+// purge deletes in its ordered list, so they are empty before it counts the unlisted private tables.
+const CASCADES_WITH_FORMS = ["onzio_private.form_snapshots"];
 
 // A JSON value as a jsonb literal. Media identity lives in FK columns, not
 // in the stored JSON, so assetId keys are dropped as the save functions do.
@@ -255,6 +258,8 @@ begin
   -- SIGNUPS P1 settings and records, with both circular references
   -- (waivers.current_version_id, signup_payments.paid_attempt_id) set.
   insert into onzio.forms (club_id, id, slug, title) values (c, su_form, 'join', 'Join');
+  -- SIGNUPS P2 Undo snapshot: cascades with onzio.forms (and the club), no purge change.
+  insert into onzio_private.form_snapshots (club_id, form_id, revision, snapshot) values (c, su_form, 1, '{}'::jsonb);
   insert into onzio.form_fields (club_id, form_id, field_key, label, field_type) values (c, su_form, 'name', 'Name', 'name');
   insert into onzio.form_prices (club_id, id, form_id, label, amount_cents) values (c, su_price, su_form, 'Full', 1000);
   insert into onzio.club_payment_methods (club_id, id, kind, label, instructions) values (c, su_method, 'manual', 'Cash', 'Pay at the field');
@@ -396,7 +401,12 @@ describe("hard purge of an archived club", () => {
     expect(result.status).toBe("purged");
     expect(result.club_slug).toBe(slug);
     for (const table of tables.filter((name) => !LEDGERS.includes(name))) {
-      expect(result.rows_deleted[table], `${table} counted`).toBeGreaterThan(0);
+      if (CASCADES_WITH_FORMS.includes(table)) {
+        // Gone with onzio.forms (an earlier step), so the later count of unlisted private tables reads 0.
+        expect(result.rows_deleted[table], `${table} counted`).toBe(0);
+      } else {
+        expect(result.rows_deleted[table], `${table} counted`).toBeGreaterThan(0);
+      }
       expect(await count(table, "club_id = $1", [club]), `${table} emptied`).toBe(0);
     }
     expect(result.rows_deleted["onzio.clubs"]).toBe(1);

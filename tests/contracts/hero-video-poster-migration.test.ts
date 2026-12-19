@@ -28,11 +28,13 @@ describe("the poster migration", () => {
     // The access-decider migration (2026-12-01) also sorts after it and does not touch hero video functions.
     // The grace-by-clock migration (2026-12-03) also sorts after it and does not touch hero video functions.
     // The signups expand-schema migration (2026-12-18) also sorts after it and does not touch hero video functions.
+    // The signups functions-and-view migration (2026-12-19) also sorts after it and does not touch hero video functions.
     expect(others.filter((file) => file > NAME)).toEqual([
       "20261127120000_link_destination_normalizer.sql",
       "20261201020000_club_access_decider.sql",
       "20261203140000_grace_by_clock_decider.sql",
       "20261218120000_signups_expand_schema.sql",
+      "20261219120000_signups_rpcs_and_views.sql",
     ]);
   });
 

@@ -524,9 +524,10 @@ describe("cross-club isolation", () => {
         [alpha.club, bravo.signup],
       ],
       [
+        // An update: the signup already has its one payment (signup_payments_one_per_signup_key, P2).
         "signup_payments -> club_payment_methods",
-        "insert into onzio.signup_payments (club_id, signup_id, amount_cents, method_id) values ($1, $2, 100, $3)",
-        [alpha.club, alpha.signup, bravo.method],
+        "update onzio.signup_payments set method_id = $3 where club_id = $1 and id = $2",
+        [alpha.club, alpha.payment, bravo.method],
       ],
       [
         "signup_payment_attempts -> signup_payments",
