@@ -24,11 +24,32 @@ const BANNER: Record<SignupSpotStatus, { title: string; className: string }> = {
 
 const PAYMENT_STATUS_LABEL = { unpaid: "Unpaid", paid: "Paid", refunded: "Refunded", waived: "Waived" } as const;
 
-function Rows({ rows }: { rows: Array<{ label: string; value: ReactNode; pii?: boolean }> }) {
+type SummaryRow = { id: string; label: string; value: ReactNode; pii?: boolean };
+
+export function buildSignupStatusSummaryRows(clubName: string, view: StatusView): SummaryRow[] {
+  return [
+    { id: "meta:club", label: "Club", value: clubName },
+    { id: "meta:form", label: "Form", value: view.formTitle },
+    { id: "meta:participant", label: "Participant", value: view.participantType === "minor" ? "Youth / Minor" : "Adult" },
+    { id: "meta:submitted", label: "Submitted", value: formatTimestamp(view.submittedAt) },
+    { id: "meta:contact_email", label: "Contact email", value: view.contactEmail, pii: true },
+    ...(view.priceLabel && view.amountCents !== null
+      ? [{ id: "meta:price", label: "Price", value: `${view.priceLabel} — ${formatUsdCents(view.amountCents)}` }]
+      : []),
+    ...view.answers.map((answer) => ({
+      id: `answer:${answer.key}`,
+      label: answer.label,
+      value: answer.value,
+      pii: true,
+    })),
+  ];
+}
+
+function Rows({ rows }: { rows: SummaryRow[] }) {
   return (
     <dl className="divide-y divide-gray-100 border-y border-gray-100">
       {rows.map((row) => (
-        <div key={row.label} className="grid gap-1 py-3 sm:grid-cols-[11rem_1fr] sm:gap-4">
+        <div key={row.id}className="grid gap-1 py-3 sm:grid-cols-[11rem_1fr] sm:gap-4">
           <dt className="text-sm font-medium text-gray-600">{row.label}</dt>
           <dd className={`text-sm text-gray-900 [overflow-wrap:anywhere] ${row.pii ? "ph-no-capture" : ""}`}>{row.value}</dd>
         </div>
@@ -54,17 +75,7 @@ export function PublicSignupStatusView({ clubName, view }: { clubName: string; v
   const payment = view.payment;
   const showReceipt = payment !== null && payment.status !== "unpaid";
 
-  const summary = [
-    { label: "Club", value: clubName },
-    { label: "Form", value: view.formTitle },
-    { label: "Participant", value: view.participantType === "minor" ? "Youth / Minor" : "Adult" },
-    { label: "Submitted", value: formatTimestamp(view.submittedAt) },
-    { label: "Contact email", value: view.contactEmail, pii: true },
-    ...(view.priceLabel && view.amountCents !== null
-      ? [{ label: "Price", value: `${view.priceLabel} — ${formatUsdCents(view.amountCents)}` }]
-      : []),
-    ...view.answers.map((answer) => ({ label: answer.label, value: answer.value, pii: true })),
-  ];
+  const summary = buildSignupStatusSummaryRows(clubName, view);
 
   return (
     <div className="mx-auto grid w-full max-w-2xl gap-6 px-4 py-8 sm:py-12">
@@ -117,13 +128,15 @@ export function PublicSignupStatusView({ clubName, view }: { clubName: string; v
         <Card title="Payment receipt">
           <Rows
             rows={[
-              { label: "Payment status", value: PAYMENT_STATUS_LABEL[payment.status] },
-              ...(payment.amountCents !== null ? [{ label: "Amount", value: formatUsdCents(payment.amountCents) }] : []),
-              ...(payment.amountRefundedCents > 0
-                ? [{ label: "Refunded", value: formatUsdCents(payment.amountRefundedCents) }]
+              { id: "payment:status", label: "Payment status", value: PAYMENT_STATUS_LABEL[payment.status] },
+              ...(payment.amountCents !== null
+                ? [{ id: "payment:amount", label: "Amount", value: formatUsdCents(payment.amountCents) }]
                 : []),
-              ...(payment.methodLabel ? [{ label: "Method", value: payment.methodLabel }] : []),
-              { label: "Confirmed", value: formatTimestamp(payment.confirmedAt) },
+              ...(payment.amountRefundedCents > 0
+                ? [{ id: "payment:refunded", label: "Refunded", value: formatUsdCents(payment.amountRefundedCents) }]
+                : []),
+              ...(payment.methodLabel ? [{ id: "payment:method", label: "Method", value: payment.methodLabel }] : []),
+              { id: "payment:confirmed", label: "Confirmed", value: formatTimestamp(payment.confirmedAt) },
             ]}
           />
         </Card>
