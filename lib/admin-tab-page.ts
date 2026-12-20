@@ -1,7 +1,12 @@
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
+import { cache } from "react";
 import { readAdminPortal, type AdminPortalSettings } from "@/lib/admin-portal";
-import { canSeeSponsorInsights, type AdminRouteAccessContext } from "@/lib/admin-route-manifest";
+import {
+  canSeeSignupsV2,
+  canSeeSponsorInsights,
+  type AdminRouteAccessContext,
+} from "@/lib/admin-route-manifest";
 import { requireFreshClubSession } from "@/lib/auth-session";
 import { getClubContext, type ClubContext } from "@/lib/club-context";
 import type { CodeSiteInput } from "@/lib/code-site";
@@ -68,3 +73,30 @@ export async function loadSponsorInsightsPage(): Promise<SponsorInsightsPageCont
   if (!canSeeSponsorInsights(access)) redirect("/admin");
   return { supabase, club, portal, access };
 }
+
+export type SignupsAdminPageContext = SponsorInsightsPageContext & {
+  /** False while the club cannot change content (suspended); pages render read-only. */
+  canEdit: boolean;
+};
+
+/**
+ * SIGNUPS P3: loads the Sign-ups v2 pages' context (/admin/signups/**), or sends the person
+ * elsewhere: anyone but an active owner or admin, or an archived club, goes to the sign-in page; a
+ * club without admin_flags.signups_v2 goes to /admin. Cached per request, so the layout and the
+ * page share one read.
+ */
+export const loadSignupsAdminPage = cache(async (): Promise<SignupsAdminPageContext> => {
+  const supabase = await createClient();
+  const { userId } = await requireFreshClubSession(supabase);
+  const club = await getClubContext({
+    hostname: (await headers()).get("host") ?? "",
+    userId,
+  });
+  if ((club.role !== "owner" && club.role !== "admin") || club.lifecycle === "archived") {
+    redirect("/admin/login?error=not_authorized");
+  }
+  const portal = await readAdminPortal(supabase, club.id);
+  const access = adminAccessFor(club, portal);
+  if (!canSeeSignupsV2(access)) redirect("/admin");
+  return { supabase, club, portal, access, canEdit: canMutateClubContent(club) };
+});

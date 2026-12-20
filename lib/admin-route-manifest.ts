@@ -59,7 +59,8 @@ export type AdminRouteId =
   | "partners"
   | "injury-report"
   | "website-pages"
-  | "insights";
+  | "insights"
+  | "signups";
 
 export type AdminRouteIconKey =
   | "dashboard"
@@ -437,6 +438,14 @@ export const ADMIN_ROUTE_MANIFEST = [
     groupId: null,
     pageTitle: "Sponsor Insights",
   },
+  // SIGNUPS P3: Sign-ups v2 (forms and ways to pay), behind admin_flags.signups_v2.
+  {
+    id: "signups",
+    label: "Sign-ups",
+    href: "/admin/signups/forms",
+    iconKey: "registrations",
+    groupId: null,
+  },
 ] as const satisfies readonly AdminRouteDefinition[];
 
 export const ADMIN_NAVIGATION_MANIFEST = [
@@ -510,6 +519,7 @@ export const ADMIN_NAVIGATION_MANIFEST = [
     ],
   },
   { type: "link", routeId: "registrations" },
+  { type: "link", routeId: "signups" },
   { type: "link", routeId: "analytics" },
   { type: "link", routeId: "insights" },
   {
@@ -590,6 +600,7 @@ const ADMIN_ROUTE_SEARCH_KEYWORDS = {
   ],
   payments: ["payments", "billing", "subscription", "invoices"],
   insights: ["sponsor insights", "sponsors", "visits", "visitors", "page views", "traffic", "monthly report"],
+  signups: ["sign-ups", "signups", "forms", "registration", "ways to pay", "payment methods", "zelle"],
 } as const satisfies Record<AdminRouteId, readonly string[]>;
 
 /**
@@ -636,12 +647,27 @@ export function canSeeSponsorInsights(
   return isProtectedAdminRole(context.role) && context.adminFlags?.[SPONSOR_INSIGHTS_FLAG] === true;
 }
 
+/** The admin_flags key that turns on Sign-ups v2 (forms and ways to pay). Off by default. */
+export const SIGNUPS_V2_FLAG = "signups_v2";
+
+/**
+ * SIGNUPS P3: the one gate for Sign-ups v2 (/admin/signups/** and /api/admin/signups/**), an owner
+ * or admin of a club whose admin_flags.signups_v2 is true. The sidebar, search and the page loader
+ * ask this; the API guard (lib/signups/admin-auth.ts) reads the same flag.
+ */
+export function canSeeSignupsV2(
+  context: Pick<AdminRouteAccessContext, "role" | "adminFlags">,
+): boolean {
+  return isProtectedAdminRole(context.role) && context.adminFlags?.[SIGNUPS_V2_FLAG] === true;
+}
+
 export function isAdminRouteVisible(
   route: AdminRouteDefinition,
   context: AdminRouteAccessContext,
 ): boolean {
   if (!isProtectedAdminRole(context.role)) return false;
   if (route.id === "insights" && !canSeeSponsorInsights(context)) return false;
+  if (route.id === "signups" && !canSeeSignupsV2(context)) return false;
   if (isAdminRouteHiddenForClub(context.clubSlug, route.id)) return false;
   const siteAdmin = codeSiteAdminFor(context);
   if (route.id === "programs" && !siteAdmin?.programs.routeVisible) return false;

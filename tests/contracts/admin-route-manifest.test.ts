@@ -58,13 +58,13 @@ describe("strict admin route manifest", () => {
     // The cinematic@2-only News editor (RC2027-NEWS) is the 19th; the nine other
     // Rose City editors (CLASSIC-RC-FIX) are the 20th to 28th; All website pages
     // (the Website hub, RC-ADMIN-01) is the 29th; Sponsor Insights in the
-    // sidebar (TELEMETRY-06) is the 30th.
-    expect(ADMIN_ROUTE_MANIFEST).toHaveLength(30);
+    // sidebar (TELEMETRY-06) is the 30th; Sign-ups v2 (SIGNUPS P3, flag-gated) is the 31st.
+    expect(ADMIN_ROUTE_MANIFEST).toHaveLength(31);
     expect(new Set(ADMIN_ROUTE_MANIFEST.map((route) => route.id)).size).toBe(
-      30,
+      31,
     );
     expect(new Set(ADMIN_ROUTE_MANIFEST.map((route) => route.href)).size).toBe(
-      30,
+      31,
     );
   });
 
@@ -116,6 +116,7 @@ describe("strict admin route manifest", () => {
         ],
       },
       { type: "link", routeId: "registrations" },
+      { type: "link", routeId: "signups" },
       { type: "link", routeId: "analytics" },
       { type: "link", routeId: "insights" },
       {
