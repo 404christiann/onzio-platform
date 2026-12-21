@@ -111,7 +111,7 @@ export function SignupsResponsesView({
               className={ADMIN_INPUT_CLASS}
               type="search"
               aria-label="Search sign-ups"
-              placeholder="Search by email, participant or signer name"
+              placeholder="Search by email, participant, or exact signer name"
               value={search}
               maxLength={SIGNUP_LIST_LIMITS.search}
               onChange={(event) => setSearch(event.target.value)}

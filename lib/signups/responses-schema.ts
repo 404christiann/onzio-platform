@@ -164,7 +164,9 @@ export function ilikeContainsPattern(term: string): string {
 
 /**
  * The PostgREST `or` filter for one search: contact email, the participant name answer, and the
- * exact name a standalone (email-matched) waiver was signed for. Null when the search is empty.
+ * name a standalone (email-matched) waiver was signed for. The signer name matches the exact full
+ * name, case-sensitively (PostgREST has no partial match over text[] elements). Null when the search
+ * is empty.
  */
 export function signupSearchOrFilter(rawSearch: string): string | null {
   const term = sanitizeSignupSearch(rawSearch);

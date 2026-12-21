@@ -516,6 +516,31 @@ describe("payment reminders", () => {
     expect(mocks.sendSignupPaymentReminderEmail).toHaveBeenCalledTimes(1);
   });
 
+  it("does not start the cooldown when the send fails", async () => {
+    mocks.sendSignupPaymentReminderEmail.mockResolvedValueOnce({ status: "failed", error: "provider down" });
+    const first = await remind();
+    expect(first.status).toBe(200);
+    expect(await first.json()).toEqual({ kind: "payment", emailStatus: { status: "failed", error: "provider down" } });
+    expect((await remind()).status).toBe(200);
+    expect(mocks.sendSignupPaymentReminderEmail).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not start the cooldown when the send is skipped", async () => {
+    mocks.sendSignupPaymentReminderEmail.mockResolvedValueOnce({ status: "skipped", reason: "RESEND_API_KEY_MISSING" });
+    expect((await remind()).status).toBe(200);
+    expect((await remind()).status).toBe(200);
+    expect(mocks.sendSignupPaymentReminderEmail).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not start the cooldown when the payment methods read fails", async () => {
+    const methods = tables.club_payment_methods;
+    tables.club_payment_methods = { data: null, error: { message: "boom" } };
+    expect((await remind()).status).toBe(500);
+    expect(mocks.sendSignupPaymentReminderEmail).not.toHaveBeenCalled();
+    tables.club_payment_methods = methods;
+    expect((await remind()).status).toBe(200);
+  });
+
   it.each([
     ["canceled", { cancelled_at: "2026-12-02T00:00:00Z" }],
     ["paid", { payment_status: "paid" }],

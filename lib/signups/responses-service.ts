@@ -409,21 +409,33 @@ const COOLDOWN_MAX_ENTRIES = 5000;
 
 let paymentReminderSentAt = new Map<string, number>();
 
+const RELEASED_SLOT = 0;
+
 /**
  * Claims the per-(club, sign-up) payment reminder slot: false while a reminder for this sign-up was
- * sent in the last five minutes on this server instance. Bounded: expired entries are dropped once
- * the map grows, then the oldest.
+ * sent (or is being sent by a concurrent request) in the last five minutes on this server instance.
+ * The caller keeps the claim only when an email was actually sent, and otherwise calls
+ * releasePaymentReminderSlot. Bounded: expired entries are dropped once the map grows, then the oldest.
  */
 export function claimPaymentReminderSlot(clubId: string, signupId: string, now = Date.now()): boolean {
   const key = `${clubId}:${signupId}:payment`;
   const last = paymentReminderSentAt.get(key);
-  if (last !== undefined && now - last < REMINDER_COOLDOWN_MS) return false;
+  if (last !== undefined && last !== RELEASED_SLOT && now - last < REMINDER_COOLDOWN_MS) return false;
   if (paymentReminderSentAt.size >= COOLDOWN_MAX_ENTRIES) {
     const fresh = [...paymentReminderSentAt].filter(([, sentAt]) => now - sentAt < REMINDER_COOLDOWN_MS);
     paymentReminderSentAt = new Map(fresh.slice(-Math.floor(COOLDOWN_MAX_ENTRIES / 2)));
   }
   paymentReminderSentAt.set(key, now);
   return true;
+}
+
+/**
+ * Releases a claim made by claimPaymentReminderSlot(…, claimedAt) when nothing was sent. A newer
+ * claim for the same sign-up is left alone. Marks the entry expired rather than removing it.
+ */
+export function releasePaymentReminderSlot(clubId: string, signupId: string, claimedAt: number): void {
+  const key = `${clubId}:${signupId}:payment`;
+  if (paymentReminderSentAt.get(key) === claimedAt) paymentReminderSentAt.set(key, RELEASED_SLOT);
 }
 
 /** Test hook: forget every payment reminder slot. */
@@ -469,19 +481,29 @@ export async function sendPaymentReminder(
 ): Promise<PaymentReminderOutcome> {
   const { signup } = input;
   if (!paymentReminderApplies(signup)) return { ok: false, code: "REMINDER_NOT_APPLICABLE" };
-  if (!claimPaymentReminderSlot(input.clubId, signup.signup_id)) return { ok: false, code: "REMINDER_COOLDOWN_ACTIVE" };
-  const methods = await listReminderPaymentMethods(supabase, input.clubId, signup.form_id);
-  const emailStatus = await sendSignupPaymentReminderEmail({
-    signupId: signup.signup_id,
-    reminderId: input.reminderId,
-    recipientEmail: signup.contact_email,
-    clubName: input.clubName,
-    formTitle: signup.form_title,
-    priceLabel: signup.price_label,
-    amountCents: signup.amount_cents,
-    methods,
-  });
-  return { ok: true, emailStatus };
+  const claimedAt = Date.now();
+  if (!claimPaymentReminderSlot(input.clubId, signup.signup_id, claimedAt)) {
+    return { ok: false, code: "REMINDER_COOLDOWN_ACTIVE" };
+  }
+  try {
+    const methods = await listReminderPaymentMethods(supabase, input.clubId, signup.form_id);
+    const emailStatus = await sendSignupPaymentReminderEmail({
+      signupId: signup.signup_id,
+      reminderId: input.reminderId,
+      recipientEmail: signup.contact_email,
+      clubName: input.clubName,
+      formTitle: signup.form_title,
+      priceLabel: signup.price_label,
+      amountCents: signup.amount_cents,
+      methods,
+    });
+    // Only a sent reminder keeps the cooldown; a failed or skipped send can be retried at once.
+    if (emailStatus.status !== "sent") releasePaymentReminderSlot(input.clubId, signup.signup_id, claimedAt);
+    return { ok: true, emailStatus };
+  } catch (error) {
+    releasePaymentReminderSlot(input.clubId, signup.signup_id, claimedAt);
+    throw error;
+  }
 }
 
 /** When the newest waiver link for this sign-up and waiver was sent, or null. */
