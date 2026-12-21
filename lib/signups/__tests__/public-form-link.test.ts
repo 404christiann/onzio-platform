@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { isPublicFormLinkLive, publicSignupFormPath, publicSignupFormUrl } from "../public-form-link";
+import { copyFeedbackFor, isPublicFormLinkLive, publicSignupFormPath, publicSignupFormUrl } from "../public-form-link";
 
 describe("public sign-up form link", () => {
   it("builds the relative public path", () => {
@@ -23,5 +23,15 @@ describe("public sign-up form link", () => {
     expect(isPublicFormLinkLive({ status: "closed", archived: false })).toBe(false);
     expect(isPublicFormLinkLive({ status: "open", archived: true })).toBe(false);
     expect(isPublicFormLinkLive({ status: "closed", archived: true })).toBe(false);
+  });
+
+  it("derives copy feedback only for the URL the result belongs to", () => {
+    const url = "https://alpha.example.test/signup/fall-camp";
+    const other = "https://alpha.example.test/signup/spring-camp";
+    expect(copyFeedbackFor(null, url)).toBe("idle");
+    expect(copyFeedbackFor({ status: "copied", url }, url)).toBe("copied");
+    expect(copyFeedbackFor({ status: "failed", url }, url)).toBe("failed");
+    expect(copyFeedbackFor({ status: "copied", url }, other)).toBe("idle");
+    expect(copyFeedbackFor({ status: "failed", url }, other)).toBe("idle");
   });
 });

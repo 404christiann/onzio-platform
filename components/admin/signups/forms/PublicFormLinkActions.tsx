@@ -3,6 +3,7 @@
 import { useId, useState } from "react";
 
 import { Button, buttonVariants } from "@/components/ui/button";
+import { copyFeedbackFor, type CopyFeedback } from "@/lib/signups/public-form-link";
 
 const inputClass =
   "h-9 w-full rounded-md border border-input bg-background px-3 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50";
@@ -21,15 +22,17 @@ export function PublicFormLinkActions({
   compact?: boolean;
 }) {
   const linkId = useId();
-  const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">("idle");
+  const [copyState, setCopyState] = useState<CopyFeedback | null>(null);
+  const effectiveState = copyFeedbackFor(copyState, url);
   const size = compact ? "sm" : "default";
 
   async function copyLink() {
+    const copiedUrl = url;
     try {
-      await navigator.clipboard.writeText(url);
-      setCopyState("copied");
+      await navigator.clipboard.writeText(copiedUrl);
+      setCopyState({ status: "copied", url: copiedUrl });
     } catch {
-      setCopyState("failed");
+      setCopyState({ status: "failed", url: copiedUrl });
     }
   }
 
@@ -47,7 +50,7 @@ export function PublicFormLinkActions({
           />
         )}
         <Button type="button" variant="outline" size={size} onClick={() => void copyLink()}>
-          {copyState === "copied" ? "Copied" : "Copy public link"}
+          {effectiveState === "copied" ? "Copied" : "Copy public link"}
         </Button>
         <a
           href={url}
@@ -59,7 +62,7 @@ export function PublicFormLinkActions({
           Open public form
         </a>
       </div>
-      {copyState === "failed" && (
+      {effectiveState === "failed" && (
         <p className="text-sm text-destructive">
           {showUrl
             ? "Copy failed. Select the link and copy it manually."
@@ -67,7 +70,7 @@ export function PublicFormLinkActions({
         </p>
       )}
       <span role="status" className="sr-only">
-        {copyState === "copied" ? "Public link copied" : ""}
+        {effectiveState === "copied" ? "Public link copied" : ""}
       </span>
     </div>
   );

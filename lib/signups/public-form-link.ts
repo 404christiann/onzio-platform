@@ -17,3 +17,11 @@ export function publicSignupFormUrl(publicOrigin: string, formSlug: string): str
 export function isPublicFormLinkLive(form: { status: FormStatus; archived: boolean }): boolean {
   return form.status === "open" && !form.archived;
 }
+
+/** Result of the last copy attempt, tagged with the URL it was for. */
+export type CopyFeedback = { status: "copied" | "failed"; url: string };
+
+/** Feedback to show for `url`: a result recorded for a different (older) URL reads as "idle". */
+export function copyFeedbackFor(state: CopyFeedback | null, url: string): "idle" | "copied" | "failed" {
+  return state !== null && state.url === url ? state.status : "idle";
+}
