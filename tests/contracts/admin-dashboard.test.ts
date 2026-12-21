@@ -29,7 +29,10 @@ describe("protected admin dashboard", () => {
 
   it("hides every registration surface when the club hides the Registrations route", () => {
     expect(page).toContain(
-      'const showRegistrations = !isAdminRouteHiddenForClub(club.slug, "registrations");',
+      'const registrationsHiddenBySlug = isAdminRouteHiddenForClub(club.slug, "registrations");',
+    );
+    expect(page).toContain(
+      "const showRegistrations = !registrationsHiddenBySlug && !registrationsReplaced;",
     );
     // The loading skeleton renders before the club is known and shows no data,
     // so only the real dashboard body is checked.
@@ -51,6 +54,21 @@ describe("protected admin dashboard", () => {
     ]) {
       expect(body.split(marker)).toHaveLength(2);
     }
+  });
+
+  it("swaps the registration surfaces for one static Sign-ups panel once a club is switched", () => {
+    expect(page).toContain("adminFlags: portal.flags,");
+    expect(page.indexOf("const portal = await readAdminPortal(supabase, club.id);")).toBeLessThan(
+      page.indexOf("const routeAccess: AdminRouteAccessContext = {"),
+    );
+    expect(page).toContain(
+      "const registrationsReplaced = isLegacyRegistrationsReplaced({ adminFlags: portal.flags });",
+    );
+    expect(page).toContain("const showSignupsPanel = !registrationsHiddenBySlug && registrationsReplaced;");
+    expect(page).toMatch(
+      /\{showSignupsPanel \? \(\s*<DashboardPanel title="Sign-ups" actionHref="\/admin\/signups" actionLabel="View all">/,
+    );
+    expect(page.split('<DashboardPanel title="Sign-ups"')).toHaveLength(2);
   });
 
   it("derives actions from the same strict route capability manifest", () => {
@@ -126,7 +144,10 @@ describe("protected admin dashboard", () => {
     const start = page.indexOf("<DashboardIntro clubName");
     const end = page.indexOf("// ADMIN-RE-05: the reimagined home");
     const classic = page.slice(start, end);
-    expect((classic.match(/<DashboardPanel title=/g) ?? []).length).toBe(3);
+    // Registration forms, Sign-ups (gated), Coming up, Paid registrations by form.
+    expect((classic.match(/<DashboardPanel title=/g) ?? []).length).toBe(4);
+    expect(classic.split('<DashboardPanel title="Sign-ups"')).toHaveLength(2);
+    expect(classic).toMatch(/\{showSignupsPanel \? \(\s*<DashboardPanel title="Sign-ups"/);
   });
 
   // UI-POLISH-DASHBOARD: the next game or event leads, numbers are formatted,

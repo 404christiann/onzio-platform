@@ -162,7 +162,7 @@ describe("Sign-ups v2 navigation gate", () => {
 
   it("uses the signups_v2 flag", () => {
     expect(SIGNUPS_V2_FLAG).toBe("signups_v2");
-    expect(ADMIN_ROUTE_MANIFEST.find((route) => route.id === "signups")).toMatchObject({ label: "Sign-ups", href: "/admin/signups/forms", groupId: null });
+    expect(ADMIN_ROUTE_MANIFEST.find((route) => route.id === "signups")).toMatchObject({ label: "Sign-ups", href: "/admin/signups", groupId: null });
   });
 
   const hiddenCases: Array<[string, AdminRouteAccessContext["adminFlags"]]> = [
@@ -181,12 +181,13 @@ describe("Sign-ups v2 navigation gate", () => {
     }
   });
 
-  it("shows Sign-ups after Registrations for an owner or admin of a flagged club", () => {
+  it("shows Sign-ups where Registrations was for an owner or admin of a flagged club", () => {
     for (const role of ["owner", "admin"] as const) {
       const context = { ...base, role, adminFlags: { signups_v2: true } };
       expect(canSeeSignupsV2(context)).toBe(true);
       const nav = navIds(context);
-      expect(nav.indexOf("signups")).toBe(nav.indexOf("registrations") + 1);
+      expect(nav).not.toContain("registrations");
+      expect(nav.indexOf("signups")).toBe(navIds({ ...base, role, adminFlags: {} }).indexOf("registrations"));
       expect(getVisibleAdminRoutes(context).find((route) => route.id === "signups")?.searchKeywords).toContain("ways to pay");
     }
   });
@@ -197,9 +198,17 @@ describe("Sign-ups v2 navigation gate", () => {
     expect(ids(context)).toEqual([]);
   });
 
-  it("leaves every other route unchanged when the flag turns on", () => {
+  // SIGNUPS P8 (M2 switch): turning the flag on swaps legacy Registrations for Sign-ups and nothing else.
+  it("replaces Registrations with Sign-ups and leaves every other route unchanged when the flag turns on", () => {
     const without = navIds({ ...base, adminFlags: {} });
     const withFlag = navIds({ ...base, adminFlags: { signups_v2: true } });
-    expect(withFlag.filter((id) => id !== "signups")).toEqual(without);
+    expect(without).toContain("registrations");
+    expect(without).not.toContain("signups");
+    expect(withFlag).toContain("signups");
+    expect(withFlag).not.toContain("registrations");
+    expect(withFlag.filter((id) => id !== "signups")).toEqual(without.filter((id) => id !== "registrations"));
+    expect(getVisibleAdminRoutes({ ...base, adminFlags: { signups_v2: true } }).find((route) => route.id === "signups")?.href).toBe(
+      "/admin/signups",
+    );
   });
 });

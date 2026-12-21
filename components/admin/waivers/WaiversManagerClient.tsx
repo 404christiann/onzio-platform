@@ -32,6 +32,8 @@ export type WaiversManagerClientProps = {
   starterBody: string;
   legalHint: string;
   loadError?: string | null;
+  /** SIGNUPS P8: rendered inside the Sign-ups shell, which supplies the page frame. */
+  embedded?: boolean;
 };
 
 type Filter = "active" | "archived";
@@ -70,6 +72,7 @@ export function WaiversManagerClient({
   starterBody,
   legalHint,
   loadError = null,
+  embedded = false,
 }: WaiversManagerClientProps) {
   const ids = useId();
   const titleId = `${ids}-title`;
@@ -232,16 +235,28 @@ export function WaiversManagerClient({
     });
   }
 
-  return (
-    <AdminPage>
-      <AdminPageHeader
-        eyebrow={clubName}
-        title="Waivers"
-        description="Publish waiver text as immutable versions and send standalone signing links. Every signature stays tied to the exact version and fingerprint it was signed against."
-        actions={(
-          <Button type="button" variant="brand" onClick={openCreate}>Create waiver</Button>
-        )}
-      />
+  const description =
+    "Publish waiver text as immutable versions and send standalone signing links. Every signature stays tied to the exact version and fingerprint it was signed against.";
+  const createAction = <Button type="button" variant="brand" onClick={openCreate}>Create waiver</Button>;
+
+  const content = (
+    <>
+      {embedded ? (
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0">
+            <h2 className="text-lg font-semibold text-foreground">Waivers</h2>
+            <p className="mt-1 text-sm text-muted-foreground">{description}</p>
+          </div>
+          {createAction}
+        </div>
+      ) : (
+        <AdminPageHeader
+          eyebrow={clubName}
+          title="Waivers"
+          description={description}
+          actions={createAction}
+        />
+      )}
 
       {loadError && (
         <p role="alert" className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">{loadError}</p>
@@ -431,8 +446,19 @@ export function WaiversManagerClient({
       >
         Pending signing links for this waiver stop working immediately. Signed records and version history are kept and stay viewable under Archived.
       </AdminConfirmDialog>
-    </AdminPage>
+    </>
   );
+
+  // SIGNUPS P8: inside the Sign-ups shell the shell owns the page frame and its h1, so the manager
+  // drops its own AdminPage and shows a section heading instead. Standalone output is unchanged.
+  if (embedded) {
+    return (
+      <div className="flex min-w-0 flex-col gap-6" data-admin-waivers-embedded="">
+        {content}
+      </div>
+    );
+  }
+  return <AdminPage>{content}</AdminPage>;
 }
 
 export default WaiversManagerClient;

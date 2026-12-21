@@ -103,6 +103,15 @@ describe("retired reimagined-admin addresses", () => {
     expect(await open("sign-ups")).toBe("/admin/registrations");
   });
 
+  it("sign-ups goes to Sign-ups for a club switched to signups_v2", async () => {
+    const switched = { data: { admin_flags: { signups_v2: true }, time_zone: "UTC", time_zone_set_at: null }, error: null };
+    type Query = { select: () => Query; eq: () => Query; maybeSingle: () => Promise<typeof switched> };
+    const query: Query = { select: () => query, eq: () => query, maybeSingle: async () => switched };
+    mocks.createClient.mockResolvedValue({ schema: () => ({ from: () => query }) });
+    club("owner", "alpha");
+    expect(await open("sign-ups")).toBe("/admin/signups");
+  });
+
   it("programs-and-tryouts goes to Tryouts, else Programs, else the dashboard", async () => {
     club("owner");
     mocks.codeSiteAdminFor.mockReturnValue({ tryouts: { routeVisible: true }, programs: { routeVisible: true } });

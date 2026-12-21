@@ -4,6 +4,7 @@ const mocks = vi.hoisted(() => ({
   requireAuth: vi.fn(), getRecord: vi.fn(), saveRecord: vi.fn(),
   accountCreate: vi.fn(), accountRetrieve: vi.fn(), accountLinkCreate: vi.fn(),
   createStandard: vi.fn(), createOnboardingLink: vi.fn(), mapStatus: vi.fn(),
+  readPortal: vi.fn(),
   config: {
     environment: "staging" as "staging" | "production",
     ledgerEnvironment: "test" as "test" | "production",
@@ -11,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   },
 }));
 
+vi.mock("@/lib/admin-portal", () => ({ readAdminPortal: mocks.readPortal }));
 vi.mock("@/lib/registration-route-auth", () => ({ requireRegistrationRouteAuthorization: mocks.requireAuth }));
 vi.mock("@/lib/registration-service", () => ({ getClubConnectRecord: mocks.getRecord, saveClubConnectRecord: mocks.saveRecord }));
 vi.mock("@/lib/stripe-client", () => ({ getStripeClient: () => ({ accounts: { create: mocks.accountCreate, retrieve: mocks.accountRetrieve }, accountLinks: { create: mocks.accountLinkCreate } }) }));
@@ -22,6 +24,27 @@ afterEach(() => {
   vi.clearAllMocks();
   mocks.config.environment = "staging";
   mocks.config.ledgerEnvironment = "test";
+});
+
+describe("Stripe Connect return redirect", () => {
+  it.each([
+    ["signups_v2 true", { signups_v2: true }, "/admin/signups/payment-methods"],
+    ["signups_v2 false", { signups_v2: false }, "/admin/registrations"],
+    ["flags empty", {}, "/admin/registrations"],
+    ["flags absent", undefined, "/admin/registrations"],
+  ])("redirects %s to %s", async (_label, flags, path) => {
+    mocks.requireAuth.mockResolvedValue({
+      supabase: {},
+      club: { id: "11111111-1111-4111-8111-111111111111", slug: "alpha", primaryDomain: "alpha.example" },
+    });
+    mocks.getRecord.mockResolvedValue(null);
+    mocks.readPortal.mockResolvedValue({ flags });
+
+    const response = await GET(new Request("https://alpha.example/api/stripe/connect?action=return"));
+
+    expect(response.status).toBe(303);
+    expect(response.headers.get("location")).toBe(`https://alpha.example${path}?connect=returned`);
+  });
 });
 
 describe("Stripe Connect status route", () => {

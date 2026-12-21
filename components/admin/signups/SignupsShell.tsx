@@ -9,15 +9,56 @@ import { cn } from "@/lib/utils";
 
 // SIGNUPS P3: the Sign-ups v2 section frame. Header plus the section's own sub-navigation. Links
 // (not buttons), so the classic unsaved-changes guard catches a click away from a dirty form.
+// SIGNUPS P8: Waivers joins the section, so a switched club has every sign-up tool in one place.
+
+const WAIVERS_HREF = "/admin/signups/waivers";
 
 const SECTIONS = [
-  { href: "/admin/signups/responses", label: "Sign-ups" },
   { href: "/admin/signups/forms", label: "Forms" },
+  { href: "/admin/signups/responses", label: "Sign-ups" },
+  { href: WAIVERS_HREF, label: "Waivers" },
   { href: "/admin/signups/payment-methods", label: "Ways to pay" },
 ] as const;
 
-export function SignupsShell({ children, readOnly }: { children: ReactNode; readOnly: boolean }) {
+export function SignupsSectionNav({ showWaivers = true }: { showWaivers?: boolean }) {
   const pathname = usePathname() ?? "";
+  const sections = showWaivers ? SECTIONS : SECTIONS.filter((section) => section.href !== WAIVERS_HREF);
+  return (
+    <nav aria-label="Sign-ups sections" className="-mt-2 border-b border-border">
+      <ul className="flex gap-1 overflow-x-auto">
+        {sections.map((section) => {
+          const current = pathname === section.href || pathname.startsWith(`${section.href}/`);
+          return (
+            <li key={section.href}>
+              <Link
+                href={section.href}
+                aria-current={current ? "page" : undefined}
+                className={cn(
+                  "inline-flex min-h-11 items-center border-b-2 px-3 text-sm font-medium transition-colors",
+                  current
+                    ? "border-primary text-foreground"
+                    : "border-transparent text-muted-foreground hover:text-foreground",
+                )}
+              >
+                {section.label}
+              </Link>
+            </li>
+          );
+        })}
+      </ul>
+    </nav>
+  );
+}
+
+export function SignupsShell({
+  children,
+  readOnly,
+  showWaivers = true,
+}: {
+  children: ReactNode;
+  readOnly: boolean;
+  showWaivers?: boolean;
+}) {
   return (
     <AdminPage data-admin-signups="">
       <AdminPageHeader
@@ -25,29 +66,7 @@ export function SignupsShell({ children, readOnly }: { children: ReactNode; read
         title="Sign-ups"
         description="View sign-ups, build forms, and choose how families pay."
       />
-      <nav aria-label="Sign-ups sections" className="-mt-2 border-b border-border">
-        <ul className="flex gap-1 overflow-x-auto">
-          {SECTIONS.map((section) => {
-            const current = pathname === section.href || pathname.startsWith(`${section.href}/`);
-            return (
-              <li key={section.href}>
-                <Link
-                  href={section.href}
-                  aria-current={current ? "page" : undefined}
-                  className={cn(
-                    "inline-flex min-h-11 items-center border-b-2 px-3 text-sm font-medium transition-colors",
-                    current
-                      ? "border-primary text-foreground"
-                      : "border-transparent text-muted-foreground hover:text-foreground",
-                  )}
-                >
-                  {section.label}
-                </Link>
-              </li>
-            );
-          })}
-        </ul>
-      </nav>
+      <SignupsSectionNav showWaivers={showWaivers} />
       {readOnly && (
         <p role="status" className="rounded-xl border border-warning/30 bg-warning/10 px-4 py-3 text-sm text-warning-ink">
           Editing is paused for this club right now. You can still look at your sign-ups, forms and ways to pay, and record payments.

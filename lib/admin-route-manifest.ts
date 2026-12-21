@@ -438,11 +438,12 @@ export const ADMIN_ROUTE_MANIFEST = [
     groupId: null,
     pageTitle: "Sponsor Insights",
   },
-  // SIGNUPS P3: Sign-ups v2 (forms and ways to pay), behind admin_flags.signups_v2.
+  // SIGNUPS P3: Sign-ups v2 (forms and ways to pay), behind admin_flags.signups_v2. SIGNUPS P8: the
+  // href is the section root, so the row stays highlighted on every Sign-ups page.
   {
     id: "signups",
     label: "Sign-ups",
-    href: "/admin/signups/forms",
+    href: "/admin/signups",
     iconKey: "registrations",
     groupId: null,
   },
@@ -600,7 +601,18 @@ const ADMIN_ROUTE_SEARCH_KEYWORDS = {
   ],
   payments: ["payments", "billing", "subscription", "invoices"],
   insights: ["sponsor insights", "sponsors", "visits", "visitors", "page views", "traffic", "monthly report"],
-  signups: ["sign-ups", "signups", "forms", "registration", "ways to pay", "payment methods", "zelle"],
+  signups: [
+    "sign-ups",
+    "signups",
+    "forms",
+    "registration",
+    "ways to pay",
+    "payment methods",
+    "zelle",
+    "responses",
+    "sign-ups list",
+    "waivers",
+  ],
 } as const satisfies Record<AdminRouteId, readonly string[]>;
 
 /**
@@ -661,6 +673,11 @@ export function canSeeSignupsV2(
   return isProtectedAdminRole(context.role) && context.adminFlags?.[SIGNUPS_V2_FLAG] === true;
 }
 
+/** SIGNUPS P8 (M2 switch): true when this club's admin has moved from legacy Registrations to Sign-ups v2. */
+export function isLegacyRegistrationsReplaced(context: Pick<AdminRouteAccessContext, "adminFlags">): boolean {
+  return context.adminFlags?.[SIGNUPS_V2_FLAG] === true;
+}
+
 export function isAdminRouteVisible(
   route: AdminRouteDefinition,
   context: AdminRouteAccessContext,
@@ -668,6 +685,7 @@ export function isAdminRouteVisible(
   if (!isProtectedAdminRole(context.role)) return false;
   if (route.id === "insights" && !canSeeSponsorInsights(context)) return false;
   if (route.id === "signups" && !canSeeSignupsV2(context)) return false;
+  if (route.id === "registrations" && isLegacyRegistrationsReplaced(context)) return false;
   if (isAdminRouteHiddenForClub(context.clubSlug, route.id)) return false;
   const siteAdmin = codeSiteAdminFor(context);
   if (route.id === "programs" && !siteAdmin?.programs.routeVisible) return false;
