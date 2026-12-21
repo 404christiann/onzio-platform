@@ -13,7 +13,10 @@ export type SignupsDatabaseError = {
 
 export type SignupsMappedError = { status: number; code: string };
 
-/** Every contract code the sign-ups RPCs raise for forms and ways to pay, with its HTTP status. */
+/**
+ * Every contract code the sign-ups RPCs raise for forms, ways to pay, the money buttons and cancel,
+ * plus the waiver-request and reminder codes the sign-ups API answers with, and its HTTP status.
+ */
 export const SIGNUPS_RPC_ERROR_STATUS = {
   REVISION_CONFLICT: 409,
   IDEMPOTENCY_CONFLICT: 409,
@@ -31,6 +34,19 @@ export const SIGNUPS_RPC_ERROR_STATUS = {
   INVALID_PRICE_OPTION: 400,
   INVALID_PAYMENT_METHOD: 400,
   INVALID_WAIVER: 400,
+  SIGNUP_NOT_FOUND: 404,
+  PAYMENT_NOT_FOUND: 404,
+  SIGNUP_CANCELLED: 409,
+  PAYMENT_NOT_UNPAID: 409,
+  PAYMENT_NOT_PAID: 409,
+  PAYMENT_HOLD_ACTIVE: 409,
+  CANNOT_UNDO_PROVIDER_PAYMENT: 409,
+  FORM_FULL: 409,
+  INVALID_REFUND_AMOUNT: 400,
+  WAIVER_NOT_PUBLISHED: 422,
+  WAIVER_REQUEST_REPLAYED: 409,
+  REMINDER_NOT_APPLICABLE: 422,
+  REMINDER_COOLDOWN_ACTIVE: 429,
 } as const satisfies Record<string, number>;
 
 export type SignupsRpcErrorCode = keyof typeof SIGNUPS_RPC_ERROR_STATUS;
@@ -61,7 +77,23 @@ export const SIGNUPS_ERROR_MESSAGES: Readonly<Record<string, string>> = {
   INVALID_PRICE_OPTION: "A price option is no longer available. Reload the form and try again.",
   INVALID_PAYMENT_METHOD: "A way to pay is no longer available. Reload the form and try again.",
   INVALID_WAIVER: "A waiver is no longer available. Reload the form and try again.",
-  FORM_SLUG_TAKEN: "Another form already uses this web address. Choose a different one.",
+  SIGNUP_NOT_FOUND: "This sign-up no longer exists.",
+  PAYMENT_NOT_FOUND: "This sign-up has no payment to change.",
+  SIGNUP_CANCELLED: "This sign-up is canceled, so its payment can no longer be marked paid or waived.",
+  PAYMENT_NOT_UNPAID: "This payment is no longer unpaid. Reload the sign-up to see where it stands.",
+  PAYMENT_NOT_PAID: "This payment is not marked paid. Reload the sign-up to see where it stands.",
+  PAYMENT_HOLD_ACTIVE:
+    "A card payment is already on hold for this sign-up. Let it finish instead of marking it paid or waived.",
+  CANNOT_UNDO_PROVIDER_PAYMENT: "This payment came through a payment provider, so it can only be refunded, not undone.",
+  FORM_FULL: "This form is full. Cancel another sign-up or raise the cap before confirming this spot.",
+  INVALID_REFUND_AMOUNT:
+    "Enter the total refunded so far: at least what was already refunded and no more than the amount paid.",
+  WAIVER_NOT_PUBLISHED: "This waiver is not published, so no reminder can be sent.",
+  WAIVER_REQUEST_REPLAYED: "That reminder was already sent. Send a new one to get a fresh link.",
+  REMINDER_NOT_APPLICABLE: "A reminder does not apply to this sign-up right now.",
+  REMINDER_COOLDOWN_ACTIVE: "A reminder was just sent. Wait a few minutes before sending another.",
+  INVALID_SIGNUP_ACTION_REQUEST: "Check the details and try again.",
+  FORM_SLUG_TAKEN:"Another form already uses this web address. Choose a different one.",
   PROVIDER_METHOD_EXISTS: "This club already has that payment provider set up.",
   CONFLICT: "This change conflicts with existing data. Reload the page and try again.",
   DATABASE_OPERATION_FAILED: "We could not complete that. Your changes are still here; try again.",
@@ -83,13 +115,22 @@ const UNIQUE_CONSTRAINT_CODES: ReadonlyArray<readonly [constraint: string, code:
 // SQLSTATEs for a value the database refused: check, not-null, invalid text, invalid parameter.
 const INVALID_VALUE_SQLSTATES = new Set(["23514", "23502", "22P02", "22023", "22001", "22003"]);
 
+export type SignupsInvalidCode = "INVALID_FORM_REQUEST" | "INVALID_PAYMENT_METHOD_REQUEST" | "INVALID_SIGNUP_ACTION_REQUEST";
+
+// A P0002 (no data found) raised without its own contract code, per endpoint family.
+const NOT_FOUND_CODE: Record<SignupsInvalidCode, string> = {
+  INVALID_FORM_REQUEST: "FORM_NOT_FOUND",
+  INVALID_PAYMENT_METHOD_REQUEST: "PAYMENT_METHOD_NOT_FOUND",
+  INVALID_SIGNUP_ACTION_REQUEST: "SIGNUP_NOT_FOUND",
+};
+
 /**
  * Deterministic mapping for one RPC error. `invalidCode` is the contract code for a value the
  * database refused without its own code (a check constraint), per endpoint.
  */
 export function mapSignupsRpcError(
   error: SignupsDatabaseError | null | undefined,
-  options: { invalidCode?: "INVALID_FORM_REQUEST" | "INVALID_PAYMENT_METHOD_REQUEST" } = {},
+  options: { invalidCode?: SignupsInvalidCode } = {},
 ): SignupsMappedError {
   const message = (error?.message ?? "").trim();
   const sqlstate = (error?.code ?? "").trim();
@@ -105,7 +146,7 @@ export function mapSignupsRpcError(
     return { status: 409, code: "CONFLICT" };
   }
   if (sqlstate === "40001") return { status: 409, code: "REVISION_CONFLICT" };
-  if (sqlstate === "P0002") return { status: 404, code: options.invalidCode === "INVALID_PAYMENT_METHOD_REQUEST" ? "PAYMENT_METHOD_NOT_FOUND" : "FORM_NOT_FOUND" };
+  if (sqlstate === "P0002") return { status: 404, code: NOT_FOUND_CODE[options.invalidCode ?? "INVALID_FORM_REQUEST"] };
   if (INVALID_VALUE_SQLSTATES.has(sqlstate)) {
     return { status: 400, code: options.invalidCode ?? "INVALID_REQUEST" };
   }

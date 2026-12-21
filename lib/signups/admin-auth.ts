@@ -29,6 +29,11 @@ export type SignupsAdminAuthorization =
 export type SignupsAdminAuthorizationOptions = {
   /** Write routes: refuse cross-site requests and clubs that cannot change content right now. */
   requireContentMutation?: boolean;
+  /**
+   * Money buttons and cancel: refuse cross-site requests only. The database lets owners and admins
+   * settle payments (assert_signups_admin) even while content editing is paused.
+   */
+  requireSameOrigin?: boolean;
 };
 
 const NO_STORE = { "Cache-Control": "no-store" } as const;
@@ -55,7 +60,9 @@ export async function requireSignupsAdminAuthorization(
   options: SignupsAdminAuthorizationOptions = {},
 ): Promise<SignupsAdminAuthorization> {
   const deny = (code: string, status: number) => ({ ok: false as const, response: signupsFailure(code, status) });
-  if (options.requireContentMutation && isCrossSite(request)) return deny("FORBIDDEN", 403);
+  if ((options.requireSameOrigin || options.requireContentMutation) && isCrossSite(request)) {
+    return deny("FORBIDDEN", 403);
+  }
 
   const supabase = await createClient();
   let userId: string;

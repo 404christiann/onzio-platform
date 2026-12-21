@@ -11,6 +11,7 @@ import { cn } from "@/lib/utils";
 // (not buttons), so the classic unsaved-changes guard catches a click away from a dirty form.
 
 const SECTIONS = [
+  { href: "/admin/signups/responses", label: "Sign-ups" },
   { href: "/admin/signups/forms", label: "Forms" },
   { href: "/admin/signups/payment-methods", label: "Ways to pay" },
 ] as const;
@@ -22,7 +23,7 @@ export function SignupsShell({ children, readOnly }: { children: ReactNode; read
       <AdminPageHeader
         breadcrumb="Sign-ups"
         title="Sign-ups"
-        description="Build sign-up forms and choose how families pay."
+        description="View sign-ups, build forms, and choose how families pay."
       />
       <nav aria-label="Sign-ups sections" className="-mt-2 border-b border-border">
         <ul className="flex gap-1 overflow-x-auto">
@@ -49,7 +50,7 @@ export function SignupsShell({ children, readOnly }: { children: ReactNode; read
       </nav>
       {readOnly && (
         <p role="status" className="rounded-xl border border-warning/30 bg-warning/10 px-4 py-3 text-sm text-warning-ink">
-          Editing is paused for this club right now. You can still look at your forms and ways to pay.
+          Editing is paused for this club right now. You can still look at your sign-ups, forms and ways to pay, and record payments.
         </p>
       )}
       {children}
