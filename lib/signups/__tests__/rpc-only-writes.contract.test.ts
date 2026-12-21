@@ -33,8 +33,25 @@ function code(path: string): string {
 }
 
 const files = SCANNED.flatMap(sources);
+// SIGNUPS P6: the Stripe payment modules write only through the eight M1b payment RPCs, granted to
+// service_role only. They are checked by their own block below.
+const PAYMENT_FILES = [
+  "lib/signups/stripe-payment-provider.ts",
+  "lib/signups/stripe-payment-service.ts",
+  "lib/signups/stripe-reconcile.ts",
+];
+const PAYMENT_RPCS = [
+  "apply_provider_refund_event",
+  "confirm_payment_attempt_captured",
+  "create_payment_attempt",
+  "finish_payment_provider_event",
+  "mark_payment_attempt_capturing",
+  "record_payment_attempt_authorized",
+  "record_payment_provider_event",
+  "release_payment_attempt",
+];
 // The forms and ways-to-pay files; waiver modules and routes (a separate package) keep their own RPCs.
-const formFiles = files.filter((path) => !/\/waivers?[-/]/.test(path));
+const formFiles = files.filter((path) => !/\/waivers?[-/]/.test(path) && !PAYMENT_FILES.includes(path));
 
 describe("sign-ups writes go through the M1b RPCs only", () => {
   it("finds the sign-ups modules and routes", () => {
@@ -94,6 +111,34 @@ describe("sign-ups writes go through the M1b RPCs only", () => {
     expect(service.match(/createServiceRoleClient\(\)/g)).toHaveLength(1);
     const read = service.slice(service.indexOf("createServiceRoleClient()"));
     expect(read).toMatch(/^createServiceRoleClient\(\)\s*\.schema\("onzio_private"\)\s*\.from\("form_snapshots"\)\s*\.select\(/);
+  });
+
+  it("finds the P6 Stripe payment modules", () => {
+    expect(files).toEqual(expect.arrayContaining(PAYMENT_FILES));
+  });
+
+  it("writes payments only through the eight M1b payment RPCs, from one store", () => {
+    const service = code("lib/signups/stripe-payment-service.ts");
+    // One RPC call site, and every name it is called with is a payment RPC.
+    expect(service.match(/\.rpc\(/g)).toHaveLength(1);
+    const names = Array.from(service.matchAll(/\bcall\(\s*["'`]([a-z_]+)["'`]/g), (match) => match[1]);
+    expect([...new Set(names)].sort()).toEqual(PAYMENT_RPCS);
+    for (const path of PAYMENT_FILES.filter((file) => file !== "lib/signups/stripe-payment-service.ts")) {
+      expect(code(path), path).not.toMatch(/\.rpc\(/);
+    }
+  });
+
+  it("keeps the payment modules off every non-payment sign-ups RPC", () => {
+    for (const path of PAYMENT_FILES) {
+      expect(code(path), path).not.toMatch(
+        /submit_signup|save_form|publish_form|save_club_payment_method|mark_signup_payment_paid|waive_signup_payment|mark_signup_payment_refunded|sign_waiver/,
+      );
+    }
+  });
+
+  it("creates the service-role client for payments in the store only", () => {
+    const users = PAYMENT_FILES.filter((path) => /supabase-service-r[o]le|createServiceRoleClient/.test(code(path)));
+    expect(users).toEqual(["lib/signups/stripe-payment-service.ts"]);
   });
 
   it("keeps club ids out of the admin pages", () => {

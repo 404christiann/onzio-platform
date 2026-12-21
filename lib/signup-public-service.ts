@@ -1,9 +1,10 @@
 import { sendSignupConfirmationEmail } from "@/lib/email/send-signup-confirmation-email";
 import {
-  defaultPaymentProviderRegistry,
+  createPaymentProviderRegistry,
   isPaymentProviderId,
   type PaymentProviderRegistry,
 } from "@/lib/signups/payment-provider";
+import { createStripeSignupPaymentProvider } from "@/lib/signups/stripe-payment-provider";
 import {
   coreEmailField,
   deriveSignupSpotStatus,
@@ -122,6 +123,11 @@ type Onzio = ReturnType<ServiceClient["schema"]>;
 
 /** Optional injected client (tests); defaults to the service-role client. */
 export type SignupPublicServiceClient = Pick<ServiceClient, "schema">;
+
+// Stripe Checkout is the one configured provider; its adapter reads config and clients per call.
+const signupPaymentProviders: PaymentProviderRegistry = createPaymentProviderRegistry({
+  stripe: createStripeSignupPaymentProvider(),
+});
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -444,7 +450,7 @@ export async function submitPublicSignup(input: {
 }): Promise<SubmitPublicSignupResult> {
   const { clubId, request } = input;
   const onzio = serviceSchema(input.client);
-  const providers = input.paymentProviders ?? defaultPaymentProviderRegistry;
+  const providers = input.paymentProviders ?? signupPaymentProviders;
   const sendEmail = input.sendConfirmationEmail ?? sendSignupConfirmationEmail;
 
   const state = await loadFormState(onzio, clubId, request.formSlug);

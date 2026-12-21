@@ -16,6 +16,18 @@ import {
   recordRegistrationStripeRejection,
   stripeEventExists,
 } from "@/lib/registration-service";
+import {
+  handleSignupChargeRefunded,
+  handleSignupCheckoutCompleted,
+  handleSignupPaymentIntentCanceled,
+  handleSignupPaymentIntentSucceeded,
+  isSignupConnectEvent,
+  isSignupRefundCharge,
+  retrieveRefundCharge,
+  signupEventDigestSource,
+  type SignupWebhookInput,
+  type SignupWebhookResult,
+} from "@/lib/signups/stripe-payment-service";
 import { getStripeClient } from "@/lib/stripe-client";
 import { mapConnectAccountStatus } from "@/lib/stripe-connect";
 import { getStripeRegistrationRuntimeConfig } from "@/lib/stripe-config";
@@ -27,6 +39,9 @@ const REQUIRED_EVENTS = new Set<Stripe.Event.Type>([
   "checkout.session.completed",
   "charge.refunded",
   "account.updated",
+  // Sign-ups v2: manual capture and cancel emit no session-level event.
+  "payment_intent.succeeded",
+  "payment_intent.canceled",
 ]);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -69,6 +84,60 @@ function isInfrastructureFailure(error: unknown): boolean {
     !(error instanceof ContractError);
 }
 
+function signupResponse(result: SignupWebhookResult) {
+  return NextResponse.json(result.body, { status: result.status });
+}
+
+function signupInput(
+  event: Stripe.Event,
+  stripe: ReturnType<typeof getStripeClient>,
+  stripeAccountId: string,
+  clubId: string,
+  ledgerEnvironment: "test" | "production",
+): SignupWebhookInput {
+  return {
+    event,
+    stripe,
+    stripeAccountId,
+    clubId,
+    ledgerEnvironment,
+    payloadDigest: createHash("sha256").update(signupEventDigestSource(event)).digest("hex"),
+  };
+}
+
+/**
+ * Sign-ups v2 events never touch the legacy stripe_events ledger: they are claimed in
+ * onzio_private.payment_provider_events by lib/signups/stripe-payment-service.ts.
+ */
+async function handleSignupEvent(
+  event: Stripe.Event,
+  stripe: ReturnType<typeof getStripeClient>,
+  ledgerEnvironment: "test" | "production",
+) {
+  const stripeAccountId = typeof event.account === "string" ? event.account : null;
+  if (!stripeAccountId) {
+    return NextResponse.json({ error: "CONNECTED_ACCOUNT_REQUIRED" }, { status: 400 });
+  }
+  let clubId: string;
+  try {
+    const connectedRecord = await getClubConnectRecordByAccount(stripeAccountId);
+    if (!connectedRecord || connectedRecord.environment !== ledgerEnvironment) {
+      return NextResponse.json({ error: "UNKNOWN_CONNECTED_ACCOUNT" }, { status: 400 });
+    }
+    clubId = connectedRecord.club_id;
+  } catch (error) {
+    return infrastructureFailure(error);
+  }
+  const input = signupInput(event, stripe, stripeAccountId, clubId, ledgerEnvironment);
+  if (event.type === "checkout.session.completed") {
+    return signupResponse(await handleSignupCheckoutCompleted(input));
+  }
+  if (event.type === "payment_intent.succeeded") {
+    return signupResponse(await handleSignupPaymentIntentSucceeded(input));
+  }
+  return signupResponse(await handleSignupPaymentIntentCanceled(input));
+}
+
 export async function POST(request: Request) {
   let config: ReturnType<typeof getStripeRegistrationRuntimeConfig>;
   try {
@@ -103,6 +172,9 @@ export async function POST(request: Request) {
     return NextResponse.json({ received: true, ignored: true });
   }
   const stripe = getStripeClient();
+  if (isSignupConnectEvent(event)) {
+    return handleSignupEvent(event, stripe, config.ledgerEnvironment);
+  }
   const digest = createHash("sha256").update(payload).digest("hex");
   const stripeCreatedAt = new Date(event.created * 1000).toISOString();
   let stripeAccountId: string;
@@ -124,6 +196,27 @@ export async function POST(request: Request) {
     connect = connectedRecord;
   } catch (error) {
     return infrastructureFailure(error);
+  }
+
+  if (event.type === "charge.refunded") {
+    // A sign-ups refund is recognised canonically (its metadata or a recorded sign-ups payment);
+    // anything else continues through the registration refund path below, unchanged.
+    try {
+      const eventCharge = event.data.object as Stripe.Charge;
+      const charge = await retrieveRefundCharge(stripe, eventCharge.id, stripeAccountId);
+      const isSignupRefund = await isSignupRefundCharge(charge, connect.club_id, {
+        isRegistrationPayment: async (paymentIntentId) =>
+          (await getRegistrationPaymentProjection({ clubId: connect.club_id, paymentIntentId })) !== null,
+      });
+      if (isSignupRefund) {
+        return signupResponse(await handleSignupChargeRefunded({
+          ...signupInput(event, stripe, stripeAccountId, connect.club_id, config.ledgerEnvironment),
+          charge,
+        }));
+      }
+    } catch (error) {
+      return infrastructureFailure(error);
+    }
   }
 
   try {

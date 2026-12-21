@@ -263,6 +263,14 @@ describe("tenant and privileged-boundary architecture contract", () => {
       /^lib\/waiver-service\.ts$/,
       // P5: public sign-up submit; onzio.submit_signup is granted to service_role only.
       /^lib\/signup-public-service\.ts$/,
+      // P6: sign-ups Stripe payments. The eight M1b payment RPCs (create_payment_attempt through
+      // apply_provider_refund_event) are granted to service_role only.
+      // Checkout creation: create_payment_attempt.
+      /^lib\/signups\/stripe-payment-provider\.ts$/,
+      // Connect webhook transitions and the payment-provider event inbox.
+      /^lib\/signups\/stripe-payment-service\.ts$/,
+      // Reconcile cron: reads stuck attempts, settles them through the same RPCs.
+      /^lib\/signups\/stripe-reconcile\.ts$/,
       /^lib\/supabase-service-role\.ts$/,
     ];
     const violations: string[] = [];

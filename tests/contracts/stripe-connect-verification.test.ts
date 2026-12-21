@@ -48,6 +48,8 @@ function connectWebhookEndpoint(
       "checkout.session.completed",
       "charge.refunded",
       "account.updated",
+      "payment_intent.succeeded",
+      "payment_intent.canceled",
     ],
     ...overrides,
   };
@@ -215,7 +217,31 @@ describe("Stripe Connect configuration live verification", () => {
     );
   });
 
-  it("only verifies an enabled endpoint covering the three Connect events", async () => {
+  it("requires the sign-ups payment_intent events on the Connect endpoint", async () => {
+    const verify = await loadVerification();
+    configureProductionEnvironment();
+
+    for (const missing of ["payment_intent.succeeded", "payment_intent.canceled"]) {
+      const result = await verify({
+        listAccounts: listOne,
+        listWebhookEndpoints: async () => ({
+          data: [
+            connectWebhookEndpoint({
+              enabled_events: connectWebhookEndpoint().enabled_events.filter((name) => name !== missing),
+            }),
+          ],
+        }),
+      });
+      expect(result, missing).toMatchObject({ connectWebhookEndpoint: "missing" });
+      expect(String(result.connectWebhookEndpointDetail), missing).toContain(missing);
+    }
+
+    await expect(
+      verify({ listAccounts: listOne, listWebhookEndpoints: async () => ({ data: [connectWebhookEndpoint()] }) }),
+    ).resolves.toMatchObject({ connectWebhookEndpoint: "verified" });
+  });
+
+  it("only verifies an enabled endpoint covering every required Connect event", async () => {
     const verify = await loadVerification();
     configureProductionEnvironment();
 
