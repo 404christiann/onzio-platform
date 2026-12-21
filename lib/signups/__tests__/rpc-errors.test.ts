@@ -26,6 +26,20 @@ const RAISED: Array<[code: string, sqlstate: string, status: number]> = [
   ["INVALID_PRICE_OPTION", "22023", 400],
   ["INVALID_PAYMENT_METHOD", "22023", 400],
   ["INVALID_WAIVER", "22023", 400],
+  ["SIGNUP_NOT_FOUND", "P0002", 404],
+  ["PAYMENT_NOT_FOUND", "P0002", 404],
+  ["SIGNUP_CANCELLED", "55000", 409],
+  ["PAYMENT_NOT_UNPAID", "55000", 409],
+  ["PAYMENT_NOT_PAID", "55000", 409],
+  ["PAYMENT_HOLD_ACTIVE", "55000", 409],
+  ["CANNOT_UNDO_PROVIDER_PAYMENT", "55000", 409],
+  ["FORM_FULL", "P0001", 409],
+  ["INVALID_REFUND_AMOUNT", "22023", 400],
+  // Answered by the sign-ups API itself (waiver reminders and reminder guards), not raised by an RPC.
+  ["WAIVER_NOT_PUBLISHED", "", 422],
+  ["WAIVER_REQUEST_REPLAYED", "", 409],
+  ["REMINDER_NOT_APPLICABLE", "", 422],
+  ["REMINDER_COOLDOWN_ACTIVE", "", 429],
 ];
 
 describe("sign-ups RPC error mapping", () => {
@@ -76,6 +90,24 @@ describe("sign-ups RPC error mapping", () => {
     expect(mapSignupsRpcError(null)).toEqual({ status: 500, code: "DATABASE_OPERATION_FAILED" });
     expect(mapSignupsRpcError({ code: "XX000", message: "internal" })).toEqual({ status: 500, code: "DATABASE_OPERATION_FAILED" });
     expect(signupsErrorMessage("SOMETHING_ELSE")).toBe(SIGNUPS_ERROR_MESSAGES.DATABASE_OPERATION_FAILED);
+  });
+
+  it("maps a bare P0002 from a sign-up action to SIGNUP_NOT_FOUND", () => {
+    expect(mapSignupsRpcError({ code: "P0002", message: "no rows" }, { invalidCode: "INVALID_SIGNUP_ACTION_REQUEST" }))
+      .toEqual({ status: 404, code: "SIGNUP_NOT_FOUND" });
+    expect(mapSignupsRpcError({ code: "22P02", message: "bad uuid" }, { invalidCode: "INVALID_SIGNUP_ACTION_REQUEST" }))
+      .toEqual({ status: 400, code: "INVALID_SIGNUP_ACTION_REQUEST" });
+    expect(mapSignupsRpcError({ code: "P0002", message: "no rows" })).toEqual({ status: 404, code: "FORM_NOT_FOUND" });
+  });
+
+  it("knows every code the money-button and cancel RPCs raise in the migration", () => {
+    const sql = readFileSync(resolve(process.cwd(), "supabase/migrations/20261219120000_signups_rpcs_and_views.sql"), "utf8");
+    const start = sql.indexOf("create or replace function onzio_private.mark_signup_payment_paid(");
+    const end = sql.indexOf("-- 8. Grants on the security-definer cores");
+    expect(start).toBeGreaterThan(-1);
+    const raised = new Set(Array.from(sql.slice(start, end).matchAll(/raise exception '([A-Z_]+)'/g), (match) => match[1]));
+    expect(raised.size).toBeGreaterThan(0);
+    expect([...raised].filter((code) => !Object.hasOwn(SIGNUPS_RPC_ERROR_STATUS, code))).toEqual([]);
   });
 
   it("knows every code the form and payment-method RPCs raise in the migration", () => {
