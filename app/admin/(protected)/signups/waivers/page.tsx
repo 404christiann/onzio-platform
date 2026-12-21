@@ -1,6 +1,10 @@
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
+import { SignupsShell } from "@/components/admin/signups/SignupsShell";
 import { WaiversManagerClient } from "@/components/admin/waivers/WaiversManagerClient";
+import { readAdminPortal } from "@/lib/admin-portal";
+import { SIGNUPS_V2_FLAG } from "@/lib/admin-route-manifest";
+import { canMutateClubContent } from "@/lib/admin-tab-page";
 import { requireFreshClubSession } from "@/lib/auth-session";
 import { getClubContext } from "@/lib/club-context";
 import {
@@ -14,6 +18,8 @@ import type { WaiverListItem } from "@/lib/waiver-contracts";
 
 // Session, tenant and role are resolved on the server from the host and the signed-in person;
 // every write goes through /api/admin/waivers, which checks them again.
+// SIGNUPS P8: signups_v2 only picks the frame (inside the Sign-ups shell, or standalone as before).
+// It is never a gate here: waivers stay open to every owner and admin, flag or not.
 
 export const dynamic = "force-dynamic";
 
@@ -32,6 +38,22 @@ export default async function WaiversAdminPage() {
     waivers = await listClubWaivers(supabase, club.id);
   } catch {
     loadError = "Your waivers could not be loaded. Refresh the page to try again.";
+  }
+  const portal = await readAdminPortal(supabase, club.id);
+
+  if (portal.flags[SIGNUPS_V2_FLAG] === true) {
+    return (
+      <SignupsShell readOnly={!canMutateClubContent(club)}>
+        <WaiversManagerClient
+          embedded
+          clubName={club.name}
+          initialWaivers={waivers}
+          starterBody={buildDefaultRegistrationWaiverText(club.name)}
+          legalHint={REGISTRATION_WAIVER_LEGAL_HINT}
+          loadError={loadError}
+        />
+      </SignupsShell>
+    );
   }
 
   return (

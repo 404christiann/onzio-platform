@@ -72,10 +72,24 @@ describe("signups route gating", () => {
       resolve(ROOT, "app/admin/(protected)/layout.tsx"),
       resolve(ROOT, "app/admin/layout.tsx"),
       resolve(ROOT, "app/layout.tsx"),
-      resolve(SIGNUPS, "waivers/page.tsx"),
     ];
     for (const file of chain) {
       if (existsSync(file)) expect(read(file), file).not.toMatch(gate);
     }
+
+    // SIGNUPS P8: the waivers page may read the flag to pick its frame, but never gates on it: no
+    // gate loader, and its only redirect is the role check.
+    const waivers = read(resolve(SIGNUPS, "waivers/page.tsx"));
+    expect(waivers).not.toMatch(/loadSignupsAdminPage|canSeeSignupsV2/);
+    expect(waivers).toContain("readAdminPortal(supabase, club.id)");
+    expect(waivers.match(/redirect\(/g)).toEqual(["redirect("]);
+    expect(waivers).toContain('redirect("/admin/login?error=not_authorized");');
+    expect(waivers).not.toMatch(/notFound\(/);
+  });
+
+  it("opens the /admin/signups index on the sign-ups list", () => {
+    const index = read(resolve(SIGNUPS, "(builder)/page.tsx"));
+    expect(index).toMatch(/await loadSignupsAdminPage\(\);\s*redirect\("\/admin\/signups\/responses"\);/);
+    expect(index).not.toContain('redirect("/admin/signups/forms")');
   });
 });

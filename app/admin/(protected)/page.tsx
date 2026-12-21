@@ -26,6 +26,7 @@ import { getClubContext } from "@/lib/club-context";
 import {
   getVisibleAdminQuickActions,
   isAdminRouteHiddenForClub,
+  isLegacyRegistrationsReplaced,
   type AdminQuickActionId,
   type AdminRouteAccessContext,
 } from "@/lib/admin-route-manifest";
@@ -231,6 +232,7 @@ async function AdminDashboardContent() {
         club.kind === "test" ||
         club.publicAccess === "live" ||
         club.publicAccess === "grace"));
+  const portal = await readAdminPortal(supabase, club.id);
   const routeAccess: AdminRouteAccessContext = {
     role: club.role,
     presentationTemplateKey: club.presentationTemplateKey,
@@ -238,15 +240,19 @@ async function AdminDashboardContent() {
     isBillingAuthorized,
     canMutateContent,
     storeEnabled: club.storeEnabled,
+    adminFlags: portal.flags,
   };
-  const portal = await readAdminPortal(supabase, club.id);
   const quickActions = getVisibleAdminQuickActions(routeAccess);
   const { timeZone } = portal;
   const data = await loadAdminDashboardData(supabase, club.id, timeZone);
   const today = clubToday(timeZone);
   // A club whose admin hides Registrations (Rose City) gets no registration
   // metric, form list or mix; the rest of the dashboard is unchanged.
-  const showRegistrations = !isAdminRouteHiddenForClub(club.slug, "registrations");
+  // SIGNUPS P8: a club switched to Sign-ups v2 gets one static Sign-ups panel in their place.
+  const registrationsHiddenBySlug = isAdminRouteHiddenForClub(club.slug, "registrations");
+  const registrationsReplaced = isLegacyRegistrationsReplaced({ adminFlags: portal.flags });
+  const showRegistrations = !registrationsHiddenBySlug && !registrationsReplaced;
+  const showSignupsPanel = !registrationsHiddenBySlug && registrationsReplaced;
   // The first upcoming game or event leads the page; the panel lists the rest.
   const nextEvent = data.events.status === "ready" ? (data.events.data[0] ?? null) : null;
 
@@ -295,7 +301,13 @@ async function AdminDashboardContent() {
         </section>
       ) : null}
 
-      <div className={showRegistrations ? "grid gap-4 xl:grid-cols-2" : "grid gap-4"}>
+      <div className={showRegistrations || showSignupsPanel ? "grid gap-4 xl:grid-cols-2" : "grid gap-4"}>
+        {showSignupsPanel ? (
+        <DashboardPanel title="Sign-ups" actionHref="/admin/signups" actionLabel="View all">
+          <EmptyState message="Manage sign-up forms, sign-ups and payments in Sign-ups." />
+        </DashboardPanel>
+        ) : null}
+
         {showRegistrations ? (
         <DashboardPanel title="Registration forms" actionHref="/admin/registrations" actionLabel="View all">
           {data.forms.status === "error" ? (
