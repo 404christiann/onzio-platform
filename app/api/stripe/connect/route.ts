@@ -1,4 +1,6 @@
 import { NextResponse } from "next/server";
+import { readAdminPortal } from "@/lib/admin-portal";
+import { isLegacyRegistrationsReplaced } from "@/lib/admin-route-manifest";
 import { ContractError } from "@/lib/contract-error";
 import { requireRegistrationRouteAuthorization } from "@/lib/registration-route-auth";
 import {
@@ -147,7 +149,7 @@ export async function GET(request: Request) {
     const action = new URL(request.url).searchParams.get("action") ?? "status";
     if (action === "refresh") return onboardingResponse(request);
 
-    const { club } = await requireRegistrationRouteAuthorization(request);
+    const { supabase, club } = await requireRegistrationRouteAuthorization(request);
     const account = await readExistingConnectAccount(
       club.id,
       getStripeRegistrationRuntimeConfig(),
@@ -158,10 +160,11 @@ export async function GET(request: Request) {
         clubSlug: club.slug,
         requestHost: request.headers.get("host"),
       });
-      return NextResponse.redirect(
-        `${origin}/admin/registrations?connect=returned`,
-        303,
-      );
+      const portal = await readAdminPortal(supabase, club.id);
+      const landing = isLegacyRegistrationsReplaced({ adminFlags: portal.flags })
+        ? "/admin/signups/payment-methods"
+        : "/admin/registrations";
+      return NextResponse.redirect(`${origin}${landing}?connect=returned`, 303);
     }
     if (action !== "status") throw new ContractError("INVALID_CONNECT_ACTION");
 
