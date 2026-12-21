@@ -1,0 +1,687 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { hashWaiverContent } from "@/lib/waiver-tokens";
+import { hashSignupStatusToken } from "@/lib/signups/public-tokens";
+import {
+  SIGNUP_PENDING_PAYMENT_NOTICE,
+  SignupPublicError,
+  submitSignupRequestSchema,
+} from "@/lib/signups/public-contracts";
+import { createPaymentProviderRegistry, type PaymentProviderAdapter } from "@/lib/signups/payment-provider";
+import type { SignupConfirmationEmailInput, SignupEmailStatus } from "@/lib/email/send-signup-confirmation-email";
+
+type Row = Record<string, unknown>;
+
+const db = vi.hoisted(() => ({
+  tables: {} as Record<string, Row[]>,
+  rpc: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
+  queries: [] as string[],
+}));
+
+function fakeFrom(table: string) {
+  db.queries.push(table);
+  const filters: Array<(row: Row) => boolean> = [];
+  let head = false;
+  const run = () => (db.tables[table] ?? []).filter((row) => filters.every((filter) => filter(row)));
+  const directWrite = () => {
+    throw new Error(`direct write to ${table}`);
+  };
+  const builder: Record<string, unknown> = {
+    select: (_columns: string, options?: { head?: boolean }) => {
+      head = options?.head === true;
+      return builder;
+    },
+    eq: (key: string, value: unknown) => {
+      filters.push((row) => row[key] === value);
+      return builder;
+    },
+    is: (key: string, value: unknown) => {
+      filters.push((row) => (row[key] ?? null) === value);
+      return builder;
+    },
+    in: (key: string, values: unknown[]) => {
+      filters.push((row) => values.includes(row[key]));
+      return builder;
+    },
+    or: (expression: string) => {
+      const clauses = expression.split(",").map((clause) => {
+        const [key, operator, value] = clause.split(".");
+        if (operator !== "is" || value !== "true") throw new Error(`unsupported or clause ${clause}`);
+        return (row: Row) => row[key] === true;
+      });
+      filters.push((row) => clauses.some((clause) => clause(row)));
+      return builder;
+    },
+    order: () => builder,
+    maybeSingle: async () => ({ data: run()[0] ?? null, error: null }),
+    then: (onFulfilled: (value: unknown) => unknown, onRejected?: (reason: unknown) => unknown) =>
+      Promise.resolve(head ? { data: null, count: run().length, error: null } : { data: run(), error: null }).then(
+        onFulfilled,
+        onRejected,
+      ),
+    insert: directWrite,
+    update: directWrite,
+    upsert: directWrite,
+    delete: directWrite,
+  };
+  return builder;
+}
+
+const fakeClient = {
+  schema: (name: string) => {
+    if (name !== "onzio") throw new Error(`unexpected schema ${name}`);
+    return { from: fakeFrom, rpc: (...args: unknown[]) => db.rpc(...args) };
+  },
+} as unknown as SignupPublicServiceClient;
+
+import {
+  loadPublicSignupForm as loadFormWithClient,
+  loadPublicSignupStatus as loadStatusWithClient,
+  submitPublicSignup as submitWithClient,
+  type SignupPublicServiceClient,
+} from "@/lib/signup-public-service";
+
+const CLUB_A = "11111111-1111-4111-8111-111111111111";
+const CLUB_B = "22222222-2222-4222-8222-222222222222";
+const FORM_FREE = "f0000000-0000-4000-8000-000000000001";
+const FORM_PAID = "f0000000-0000-4000-8000-000000000002";
+const WAIVER = "33333333-3333-4333-8333-333333333333";
+const VERSION = "44444444-4444-4444-8444-444444444444";
+const OLD_VERSION = "44444444-4444-4444-8444-444444444440";
+const PRICE = "55555555-5555-4555-8555-555555555551";
+const PRICE_INACTIVE = "55555555-5555-4555-8555-555555555552";
+const METHOD_MANUAL = "66666666-6666-4666-8666-666666666661";
+const METHOD_STRIPE = "66666666-6666-4666-8666-666666666662";
+const METHOD_DISABLED = "66666666-6666-4666-8666-666666666663";
+const METHOD_UNATTACHED = "66666666-6666-4666-8666-666666666664";
+const SIGNUP = "77777777-7777-4777-8777-777777777777";
+const PAYMENT = "88888888-8888-4888-8888-888888888888";
+const SUBMISSION = "99999999-9999-4999-8999-999999999999";
+const NOW = "2026-12-19T12:00:00.000Z";
+const BODY = "I understand the risks of participation.";
+const TOKEN = "S".repeat(43);
+
+function seed() {
+  const form = {
+    club_id: CLUB_A,
+    description: "Weekly sessions.",
+    participant_mode: "both",
+    status: "open",
+    archived_at: null,
+  };
+  db.tables = {
+    forms: [
+      { ...form, id: FORM_FREE, slug: "spring-camp", title: "Spring camp", capacity: null, collect_payment: false },
+      { ...form, id: FORM_PAID, slug: "summer-league", title: "Summer league", capacity: 10, collect_payment: true },
+      { ...form, id: "f0000000-0000-4000-8000-000000000003", slug: "draft-form", title: "Secret draft", status: "draft", capacity: null, collect_payment: false },
+      { ...form, id: "f0000000-0000-4000-8000-000000000004", slug: "old-form", title: "Old archived", archived_at: NOW, capacity: null, collect_payment: false },
+      { ...form, id: "f0000000-0000-4000-8000-000000000005", slug: "closed-form", title: "Closed camp", status: "closed", capacity: null, collect_payment: false },
+      { ...form, club_id: CLUB_B, id: "f0000000-0000-4000-8000-000000000006", slug: "bravo-only", title: "Bravo form", capacity: null, collect_payment: false },
+    ],
+    form_fields: [FORM_FREE, FORM_PAID].flatMap((formId) => [
+      { club_id: CLUB_A, form_id: formId, id: `${formId}-1`, field_key: "full_name", label: "Full name", field_type: "name", options: [], required: true, is_core: true, participant_scope: "all", position: 0 },
+      { club_id: CLUB_A, form_id: formId, id: `${formId}-2`, field_key: "email", label: "Email", field_type: "email", options: [], required: true, is_core: true, participant_scope: "all", position: 1 },
+      { club_id: CLUB_A, form_id: formId, id: `${formId}-3`, field_key: "guardian_name", label: "Guardian name", field_type: "name", options: [], required: true, is_core: false, participant_scope: "minor", position: 2 },
+      { club_id: CLUB_A, form_id: formId, id: `${formId}-4`, field_key: "shirt_size", label: "Shirt size", field_type: "dropdown", options: ["S", "M", "L"], required: false, is_core: false, participant_scope: "all", position: 3 },
+    ]),
+    form_prices: [
+      { club_id: CLUB_A, form_id: FORM_PAID, id: PRICE, label: "Full season", amount_cents: 12_500, active: true, position: 0 },
+      { club_id: CLUB_A, form_id: FORM_PAID, id: PRICE_INACTIVE, label: "Early bird", amount_cents: 9_900, active: false, position: 1 },
+    ],
+    club_payment_methods: [
+      { club_id: CLUB_A, id: METHOD_MANUAL, kind: "manual", provider: null, label: "Bank transfer", instructions: "Use your name as the reference.", link_url: "https://pay.example/club", enabled: true, position: 0 },
+      { club_id: CLUB_A, id: METHOD_STRIPE, kind: "provider", provider: "stripe", label: "Pay online by card", instructions: null, link_url: null, enabled: true, position: 1 },
+      { club_id: CLUB_A, id: METHOD_DISABLED, kind: "manual", provider: null, label: "Cash", instructions: null, link_url: null, enabled: false, position: 2 },
+      { club_id: CLUB_A, id: METHOD_UNATTACHED, kind: "manual", provider: null, label: "Cheque", instructions: null, link_url: null, enabled: true, position: 3 },
+    ],
+    form_payment_methods: [METHOD_MANUAL, METHOD_STRIPE, METHOD_DISABLED].map((methodId) => ({
+      club_id: CLUB_A,
+      form_id: FORM_PAID,
+      method_id: methodId,
+    })),
+    waivers: [
+      { club_id: CLUB_A, id: WAIVER, title: "Season waiver", current_version_id: VERSION, archived_at: null },
+      { club_id: CLUB_A, id: "33333333-3333-4333-8333-333333333334", title: "Archived waiver", current_version_id: VERSION, archived_at: NOW },
+      { club_id: CLUB_A, id: "33333333-3333-4333-8333-333333333335", title: "Unpublished waiver", current_version_id: null, archived_at: null },
+    ],
+    form_waivers: [FORM_FREE, FORM_PAID].flatMap((formId) => [
+      { club_id: CLUB_A, form_id: formId, waiver_id: WAIVER, position: 0 },
+      { club_id: CLUB_A, form_id: formId, waiver_id: "33333333-3333-4333-8333-333333333334", position: 1 },
+      { club_id: CLUB_A, form_id: formId, waiver_id: "33333333-3333-4333-8333-333333333335", position: 2 },
+    ]),
+    waiver_versions: [
+      { club_id: CLUB_A, id: VERSION, waiver_id: WAIVER, version_number: 2, body: BODY, content_sha256: hashWaiverContent(BODY) },
+      { club_id: CLUB_A, id: OLD_VERSION, waiver_id: WAIVER, version_number: 1, body: "Old text", content_sha256: hashWaiverContent("Old text") },
+    ],
+    signups: [],
+    signup_list: [
+      // Counted: a confirmed spot and an authorize-first hold. Not counted: cancelled, unpaid, other form.
+      { club_id: CLUB_A, signup_id: "s1", form_id: FORM_PAID, cancelled_at: null, spot_confirmed: true, has_active_hold: false },
+      { club_id: CLUB_A, signup_id: "s2", form_id: FORM_PAID, cancelled_at: null, spot_confirmed: false, has_active_hold: true },
+      { club_id: CLUB_A, signup_id: "s3", form_id: FORM_PAID, cancelled_at: NOW, spot_confirmed: false, has_active_hold: false },
+      { club_id: CLUB_A, signup_id: "s4", form_id: FORM_PAID, cancelled_at: null, spot_confirmed: false, has_active_hold: false },
+      { club_id: CLUB_A, signup_id: "s5", form_id: FORM_FREE, cancelled_at: null, spot_confirmed: true, has_active_hold: false },
+    ],
+  };
+  db.queries = [];
+}
+
+const sendEmail = vi.fn<(input: SignupConfirmationEmailInput) => Promise<SignupEmailStatus>>();
+
+function defaultRpc() {
+  db.rpc.mockImplementation(async (_fn: unknown, args: unknown) => {
+    const paid = (args as Row).p_price_option_id !== null;
+    return {
+      data: {
+        signup_id: SIGNUP,
+        payment_id: paid ? PAYMENT : null,
+        amount_cents: paid ? 12_500 : null,
+        spot_confirmed_at: paid ? null : NOW,
+        already_existed: false,
+      },
+      error: null,
+    };
+  });
+}
+
+beforeEach(() => {
+  seed();
+  defaultRpc();
+  sendEmail.mockResolvedValue({ status: "skipped", reason: "Resend is not configured." });
+  vi.spyOn(console, "warn").mockImplementation(() => undefined);
+  vi.spyOn(console, "error").mockImplementation(() => undefined);
+});
+
+function loadForm(formSlug: string, clubId = CLUB_A) {
+  return loadFormWithClient({ clubId, formSlug, client: fakeClient });
+}
+
+function loadStatus(rawToken: string, preferredMethodId: string | null = null, clubId = CLUB_A) {
+  return loadStatusWithClient({ clubId, rawToken, preferredMethodId, client: fakeClient });
+}
+
+const signature = (overrides: Row = {}) => ({
+  waiverId: WAIVER,
+  waiverVersionId: VERSION,
+  contentSha256: hashWaiverContent(BODY),
+  typedName: "Sam Guardian",
+  signedForName: "Pat Example",
+  consentAccepted: true,
+  ...overrides,
+});
+
+const FREE_REQUEST = {
+  formSlug: "spring-camp",
+  submissionId: SUBMISSION,
+  participantType: "minor",
+  contactEmail: "parent@example.com",
+  answers: {
+    full_name: "Pat Example",
+    email: "parent@example.com",
+    guardian_name: "Sam Guardian",
+    shirt_size: "M",
+    injected: "dropped",
+  },
+  priceOptionId: null,
+  paymentMethodId: null,
+  inlineWaivers: [signature()],
+};
+
+const PAID_REQUEST = {
+  ...FREE_REQUEST,
+  formSlug: "summer-league",
+  participantType: "adult",
+  answers: { full_name: "Pat Example", email: "parent@example.com" },
+  priceOptionId: PRICE,
+  paymentMethodId: METHOD_MANUAL,
+  inlineWaivers: [signature({ typedName: "Pat Example", signedForName: null })],
+};
+
+function submit(request: Row, providers?: ReturnType<typeof createPaymentProviderRegistry>) {
+  return submitWithClient({
+    clubId: CLUB_A,
+    clubName: "Alpha FC",
+    publicBaseUrl: "https://alpha.example",
+    request: submitSignupRequestSchema.parse(request),
+    client: fakeClient,
+    paymentProviders: providers,
+    sendConfirmationEmail: sendEmail,
+  });
+}
+
+async function expectSignupError(promise: Promise<unknown>, code: string) {
+  await expect(promise).rejects.toBeInstanceOf(SignupPublicError);
+  await expect(promise).rejects.toMatchObject({ code });
+}
+
+describe("loadPublicSignupForm", () => {
+  it("returns the open form with scoped fields, active prices, enabled attached methods and signable waivers", async () => {
+    const state = await loadForm("summer-league");
+    expect(state.status).toBe("open");
+    if (state.status !== "open") return;
+    const { form } = state;
+    expect(form).toMatchObject({
+      id: FORM_PAID,
+      title: "Summer league",
+      participantMode: "both",
+      capacity: 10,
+      spotsLeft: 8,
+      isFull: false,
+      collectPayment: true,
+    });
+    expect(form.fields.map((field) => field.key)).toEqual(["full_name", "email", "guardian_name", "shirt_size"]);
+    expect(form.fields[3].options).toEqual([
+      { value: "S", label: "S" },
+      { value: "M", label: "M" },
+      { value: "L", label: "L" },
+    ]);
+    expect(form.prices).toEqual([{ id: PRICE, label: "Full season", amountCents: 12_500 }]);
+    expect(form.paymentMethods.map((method) => [method.id, method.kind])).toEqual([
+      [METHOD_MANUAL, "manual"],
+      [METHOD_STRIPE, "provider"],
+    ]);
+    expect(form.waivers).toEqual([
+      {
+        waiverId: WAIVER,
+        title: "Season waiver",
+        versionId: VERSION,
+        versionNumber: 2,
+        body: BODY,
+        contentSha256: hashWaiverContent(BODY),
+      },
+    ]);
+  });
+
+  it("reports a full form", async () => {
+    (db.tables.forms[1] as Row).capacity = 2;
+    const state = await loadForm("summer-league");
+    expect(state).toMatchObject({ status: "open", form: { spotsLeft: 0, isFull: true } });
+  });
+
+  it("skips capacity counting and payment reads for an uncapped free form", async () => {
+    const state = await loadForm("spring-camp");
+    expect(state).toMatchObject({ status: "open", form: { capacity: null, spotsLeft: null, isFull: false, prices: [], paymentMethods: [] } });
+    expect(db.queries).not.toContain("signup_list");
+    expect(db.queries).not.toContain("form_prices");
+  });
+
+  it("hides draft, archived, missing and other-club forms, and shows only the title when closed", async () => {
+    for (const slug of ["draft-form", "old-form", "missing"]) {
+      expect(await loadForm(slug)).toEqual({ status: "not_found" });
+    }
+    expect(await loadForm("bravo-only")).toEqual({ status: "not_found" });
+    expect(await loadForm("closed-form")).toEqual({ status: "closed", form: { title: "Closed camp" } });
+  });
+
+  it("refuses a form whose published waiver fails its digest check", async () => {
+    (db.tables.waiver_versions[0] as Row).body = "Tampered text";
+    expect(await loadForm("spring-camp")).toEqual({ status: "unavailable", form: { title: "Spring camp" } });
+  });
+});
+
+describe("submitPublicSignup", () => {
+  it("records a free signup through submit_signup with a hashed token and sanitized answers", async () => {
+    const result = await submit(FREE_REQUEST);
+    expect(result.httpStatus).toBe(201);
+    expect(result.body).toMatchObject({
+      signupId: SIGNUP,
+      alreadyExisted: false,
+      spotStatus: "confirmed",
+      paymentAction: { kind: "none" },
+    });
+    const match = /^\/signup\/status\/([A-Za-z0-9_-]{43})$/.exec(result.body.statusUrl ?? "");
+    expect(match).not.toBeNull();
+    const rawToken = match![1];
+
+    expect(db.rpc).toHaveBeenCalledTimes(1);
+    const [fn, args] = db.rpc.mock.calls[0] as [string, Row];
+    expect(fn).toBe("submit_signup");
+    expect(args).toEqual({
+      p_club_id: CLUB_A,
+      p_form_id: FORM_FREE,
+      p_submission_id: SUBMISSION,
+      p_participant_type: "minor",
+      p_answers: { full_name: "Pat Example", email: "parent@example.com", guardian_name: "Sam Guardian", shirt_size: "M" },
+      p_contact_email: "parent@example.com",
+      p_price_option_id: null,
+      p_status_token_hash: hashSignupStatusToken(rawToken),
+      p_inline_waivers: [
+        { waiver_id: WAIVER, waiver_version_id: VERSION, typed_name: "Sam Guardian", signed_for_name: "Pat Example" },
+      ],
+    });
+    expect(JSON.stringify(db.rpc.mock.calls)).not.toContain(rawToken);
+
+    expect(sendEmail).toHaveBeenCalledTimes(1);
+    expect(sendEmail.mock.calls[0][0]).toMatchObject({
+      signupId: SIGNUP,
+      recipientEmail: "parent@example.com",
+      clubName: "Alpha FC",
+      formTitle: "Spring camp",
+      statusLabel: "Confirmed",
+      statusUrl: `https://alpha.example/signup/status/${rawToken}`,
+      paymentMethod: null,
+    });
+  });
+
+  it("records a manual-payment signup as pending payment with the method on the status link", async () => {
+    const result = await submit(PAID_REQUEST);
+    expect(result.httpStatus).toBe(201);
+    expect(result.body.spotStatus).toBe("pending_payment");
+    expect(result.body.statusUrl).toMatch(new RegExp(`^/signup/status/[A-Za-z0-9_-]{43}\\?method=${METHOD_MANUAL}$`));
+    expect(result.body.paymentAction).toEqual({
+      kind: "manual",
+      methodId: METHOD_MANUAL,
+      label: "Bank transfer",
+      instructions: "Use your name as the reference.",
+      linkUrl: "https://pay.example/club",
+    });
+    expect((db.rpc.mock.calls[0] as [string, Row])[1]).toMatchObject({ p_price_option_id: PRICE, p_form_id: FORM_PAID });
+    expect(sendEmail.mock.calls[0][0]).toMatchObject({
+      statusLabel: SIGNUP_PENDING_PAYMENT_NOTICE,
+      statusUrl: `https://alpha.example${result.body.statusUrl}`,
+      paymentMethod: { label: "Bank transfer", instructions: "Use your name as the reference.", linkUrl: "https://pay.example/club" },
+    });
+  });
+
+  it("redirects to an injected provider checkout with manual capture on a capped form", async () => {
+    const createCheckout = vi.fn<PaymentProviderAdapter["createCheckout"]>().mockResolvedValue({
+      kind: "redirect",
+      provider: "stripe",
+      checkoutUrl: "https://checkout.example/session/abc",
+      providerCheckoutId: "cs_test_abc",
+    });
+    const providers = createPaymentProviderRegistry({ stripe: { provider: "stripe", createCheckout } });
+    const result = await submit({ ...PAID_REQUEST, paymentMethodId: METHOD_STRIPE }, providers);
+
+    expect(result.httpStatus).toBe(201);
+    expect(result.body.paymentAction).toEqual({
+      kind: "redirect",
+      provider: "stripe",
+      checkoutUrl: "https://checkout.example/session/abc",
+    });
+    expect(result.body.statusUrl).toMatch(/^\/signup\/status\/[A-Za-z0-9_-]{43}$/);
+    const statusUrl = `https://alpha.example${result.body.statusUrl}`;
+    expect(createCheckout).toHaveBeenCalledWith({
+      clubId: CLUB_A,
+      signupId: SIGNUP,
+      paymentId: PAYMENT,
+      formId: FORM_PAID,
+      formTitle: "Summer league",
+      methodId: METHOD_STRIPE,
+      amountCents: 12_500,
+      currency: "usd",
+      captureMode: "manual",
+      contactEmail: "parent@example.com",
+      successUrl: `${statusUrl}?checkout=success`,
+      cancelUrl: `${statusUrl}?checkout=cancelled`,
+      statusUrl,
+    });
+    expect(sendEmail.mock.calls[0][0]).toMatchObject({ statusUrl, statusLabel: SIGNUP_PENDING_PAYMENT_NOTICE });
+  });
+
+  it("uses automatic capture on an uncapped form", async () => {
+    (db.tables.forms[1] as Row).capacity = null;
+    const createCheckout = vi.fn<PaymentProviderAdapter["createCheckout"]>().mockResolvedValue({
+      kind: "redirect",
+      provider: "stripe",
+      checkoutUrl: "https://checkout.example/session/abc",
+      providerCheckoutId: "cs_test_abc",
+    });
+    await submit({ ...PAID_REQUEST, paymentMethodId: METHOD_STRIPE }, createPaymentProviderRegistry({ stripe: { provider: "stripe", createCheckout } }));
+    expect(createCheckout.mock.calls[0][0].captureMode).toBe("automatic");
+  });
+
+  it("falls back to the status page when the provider is not configured or the adapter throws", async () => {
+    const unconfigured = await submit({ ...PAID_REQUEST, paymentMethodId: METHOD_STRIPE });
+    expect(unconfigured.httpStatus).toBe(201);
+    expect(unconfigured.body.spotStatus).toBe("pending_payment");
+    expect(unconfigured.body.paymentAction).toEqual({
+      kind: "provider_pending",
+      provider: "stripe",
+      statusUrl: unconfigured.body.statusUrl,
+    });
+
+    const throwing = createPaymentProviderRegistry({
+      stripe: { provider: "stripe", createCheckout: vi.fn().mockRejectedValue(new Error("provider down")) },
+    });
+    const failed = await submit({ ...PAID_REQUEST, paymentMethodId: METHOD_STRIPE }, throwing);
+    expect(failed.httpStatus).toBe(201);
+    expect(failed.body.paymentAction.kind).toBe("provider_pending");
+  });
+
+  it("replays an existing submission with 200, no status link and no second email", async () => {
+    db.rpc.mockResolvedValue({
+      data: { signup_id: SIGNUP, payment_id: PAYMENT, amount_cents: 12_500, spot_confirmed_at: null, already_existed: true },
+      error: null,
+    });
+    const result = await submit(PAID_REQUEST);
+    expect(result).toEqual({
+      httpStatus: 200,
+      body: { signupId: SIGNUP, alreadyExisted: true, spotStatus: "pending_payment", statusUrl: null, paymentAction: { kind: "none" } },
+    });
+    expect(sendEmail).not.toHaveBeenCalled();
+  });
+
+  it("keeps the signup when the confirmation email fails or throws", async () => {
+    sendEmail.mockResolvedValueOnce({ status: "failed", error: "rate limited" });
+    expect((await submit(FREE_REQUEST)).httpStatus).toBe(201);
+    sendEmail.mockRejectedValueOnce(new Error("socket hang up"));
+    expect((await submit(FREE_REQUEST)).httpStatus).toBe(201);
+  });
+
+  it.each([
+    ["FORM_FULL", "P0001"],
+    ["FORM_NOT_OPEN", "P0001"],
+    ["SUBMISSION_CONFLICT", "23505"],
+    ["WAIVER_VERSION_NOT_FOUND", "P0002"],
+    ["INLINE_WAIVER_NOT_ATTACHED", "22023"],
+  ])("maps a %s database rejection", async (code, sqlState) => {
+    db.rpc.mockResolvedValue({ data: null, error: { code: sqlState, message: code } });
+    await expectSignupError(submit(PAID_REQUEST), code);
+    expect(sendEmail).not.toHaveBeenCalled();
+  });
+
+  it("rejects closed, draft, archived and missing forms before calling the database", async () => {
+    await expectSignupError(submit({ ...FREE_REQUEST, formSlug: "closed-form" }), "FORM_NOT_OPEN");
+    for (const formSlug of ["draft-form", "old-form", "missing", "bravo-only"]) {
+      await expectSignupError(submit({ ...FREE_REQUEST, formSlug }), "FORM_NOT_FOUND");
+    }
+    expect(db.rpc).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["participant type", () => {
+      (db.tables.forms[0] as Row).participant_mode = "adult_only";
+      return FREE_REQUEST;
+    }, "INVALID_PARTICIPANT_TYPE"],
+    ["missing required answer", () => ({ ...FREE_REQUEST, answers: { full_name: "Pat Example", email: "parent@example.com" } }), "INVALID_SIGNUP_ANSWERS"],
+    ["contact email differs from the core email field", () => ({ ...FREE_REQUEST, contactEmail: "other@example.com" }), "INVALID_SIGNUP_ANSWERS"],
+    ["price on a free form", () => ({ ...FREE_REQUEST, priceOptionId: PRICE }), "UNEXPECTED_PRICE_OPTION"],
+    ["method on a free form", () => ({ ...FREE_REQUEST, paymentMethodId: METHOD_MANUAL }), "UNEXPECTED_PAYMENT_METHOD"],
+    ["missing price", () => ({ ...PAID_REQUEST, priceOptionId: null }), "INVALID_PRICE_OPTION"],
+    ["inactive price", () => ({ ...PAID_REQUEST, priceOptionId: PRICE_INACTIVE }), "INVALID_PRICE_OPTION"],
+    ["missing method", () => ({ ...PAID_REQUEST, paymentMethodId: null }), "INVALID_PAYMENT_METHOD"],
+    ["disabled method", () => ({ ...PAID_REQUEST, paymentMethodId: METHOD_DISABLED }), "INVALID_PAYMENT_METHOD"],
+    ["unattached method", () => ({ ...PAID_REQUEST, paymentMethodId: METHOD_UNATTACHED }), "INVALID_PAYMENT_METHOD"],
+    ["no enabled methods", () => {
+      db.tables.form_payment_methods = [];
+      return PAID_REQUEST;
+    }, "PAYMENT_METHODS_UNAVAILABLE"],
+    ["missing waiver signature", () => ({ ...FREE_REQUEST, inlineWaivers: [] }), "WAIVER_SIGNATURE_REQUIRED"],
+    ["old waiver version", () => ({ ...FREE_REQUEST, inlineWaivers: [signature({ waiverVersionId: OLD_VERSION })] }), "WAIVER_VERSION_CHANGED"],
+    ["waiver digest mismatch", () => ({ ...FREE_REQUEST, inlineWaivers: [signature({ contentSha256: hashWaiverContent("Old text") })] }), "WAIVER_VERSION_CHANGED"],
+    ["minor without signed-for name", () => ({ ...FREE_REQUEST, inlineWaivers: [signature({ signedForName: "  " })] }), "INVALID_INLINE_WAIVER"],
+    ["duplicate waiver signature", () => ({ ...FREE_REQUEST, inlineWaivers: [signature(), signature()] }), "INVALID_INLINE_WAIVER"],
+    ["unattached waiver", () => ({
+      ...FREE_REQUEST,
+      inlineWaivers: [signature(), signature({ waiverId: "33333333-3333-4333-8333-333333333334" })],
+    }), "INLINE_WAIVER_NOT_ATTACHED"],
+  ] as const)("rejects %s before calling the database", async (_label, build, code) => {
+    await expectSignupError(submit(build() as Row), code);
+    expect(db.rpc).not.toHaveBeenCalled();
+  });
+
+  it("returns field errors for invalid answers", async () => {
+    await expect(submit({ ...FREE_REQUEST, answers: { ...FREE_REQUEST.answers, shirt_size: "XL" } })).rejects.toMatchObject({
+      code: "INVALID_SIGNUP_ANSWERS",
+      fieldErrors: { shirt_size: expect.any(String) },
+    });
+  });
+
+  it("lets an adult sign a waiver without a signed-for name", async () => {
+    const result = await submit(PAID_REQUEST);
+    expect(result.httpStatus).toBe(201);
+    expect((db.rpc.mock.calls[0] as [string, Row])[1].p_inline_waivers).toEqual([
+      { waiver_id: WAIVER, waiver_version_id: VERSION, typed_name: "Pat Example", signed_for_name: null },
+    ]);
+  });
+});
+
+describe("loadPublicSignupStatus", () => {
+  function seedStatus(overrides: Row = {}) {
+    db.tables.signups = [{ club_id: CLUB_A, id: SIGNUP, form_id: FORM_PAID, status_token_hash: hashSignupStatusToken(TOKEN) }];
+    db.tables.signup_list = [
+      {
+        club_id: CLUB_A,
+        signup_id: SIGNUP,
+        form_id: FORM_PAID,
+        form_title: "Summer league",
+        form_collect_payment: true,
+        participant_type: "minor",
+        answers: { full_name: "Pat Example", email: "parent@example.com", guardian_name: "Sam Guardian", retired_field: true },
+        contact_email: "parent@example.com",
+        price_label: "Full season",
+        amount_cents: 12_500,
+        spot_confirmed_at: null,
+        spot_confirmed: false,
+        cancelled_at: null,
+        submitted_at: NOW,
+        payment_id: PAYMENT,
+        payment_status: "unpaid",
+        payment_method_label: null,
+        amount_refunded_cents: 0,
+        payment_confirmed_at: null,
+        has_active_hold: false,
+        waiver_statuses: [
+          {
+            waiver_id: WAIVER,
+            waiver_title: "Season waiver",
+            signed: true,
+            match_kind: "email",
+            signature_id: "sig-1",
+            waiver_version_id: OLD_VERSION,
+            signed_at: NOW,
+            typed_name: "Sam Guardian",
+            signed_for_name: "Pat Example",
+          },
+          {
+            waiver_id: "33333333-3333-4333-8333-333333333335",
+            waiver_title: "Medical form",
+            signed: false,
+            match_kind: null,
+            signature_id: null,
+            waiver_version_id: null,
+            signed_at: null,
+            typed_name: null,
+            signed_for_name: null,
+          },
+        ],
+        ...overrides,
+      },
+    ];
+  }
+
+  it("returns not_found for a malformed token without touching the database", async () => {
+    expect(await loadStatus("short")).toEqual({ status: "not_found" });
+    expect(await loadStatus("../../admin")).toEqual({ status: "not_found" });
+    expect(db.queries).toEqual([]);
+  });
+
+  it("returns not_found for an unknown token and for another club's token", async () => {
+    seedStatus();
+    expect(await loadStatus("T".repeat(43))).toEqual({ status: "not_found" });
+    expect(await loadStatus(TOKEN, null, CLUB_B)).toEqual({ status: "not_found" });
+  });
+
+  it("renders a pending signup with labelled answers, payment instructions and waiver receipts", async () => {
+    seedStatus();
+    const state = await loadStatus(TOKEN, METHOD_MANUAL);
+    expect(state.status).toBe("found");
+    if (state.status !== "found") return;
+    const { view } = state;
+    expect(view).toMatchObject({
+      signupId: SIGNUP,
+      formTitle: "Summer league",
+      participantType: "minor",
+      contactEmail: "parent@example.com",
+      priceLabel: "Full season",
+      amountCents: 12_500,
+      spotStatus: "pending_payment",
+      payment: { status: "unpaid", amountCents: 12_500, amountRefundedCents: 0, confirmedAt: null },
+      highlightedMethodId: METHOD_MANUAL,
+      providerCheckoutPending: true,
+    });
+    expect(view.answers).toEqual([
+      { key: "full_name", label: "Full name", value: "Pat Example" },
+      { key: "email", label: "Email", value: "parent@example.com" },
+      { key: "guardian_name", label: "Guardian name", value: "Sam Guardian" },
+      { key: "retired_field", label: "retired_field", value: "Yes" },
+    ]);
+    expect(view.manualMethods.map((method) => method.id)).toEqual([METHOD_MANUAL]);
+    expect(view.waivers).toEqual([
+      {
+        waiverId: WAIVER,
+        title: "Season waiver",
+        signed: true,
+        matchKind: "email",
+        versionNumber: 1,
+        typedName: "Sam Guardian",
+        signedForName: "Pat Example",
+        signedAt: NOW,
+      },
+      {
+        waiverId: "33333333-3333-4333-8333-333333333335",
+        title: "Medical form",
+        signed: false,
+        matchKind: null,
+        versionNumber: null,
+        typedName: null,
+        signedForName: null,
+        signedAt: null,
+      },
+    ]);
+  });
+
+  it("ignores a method hint that is not an enabled manual method on the form", async () => {
+    seedStatus();
+    for (const hint of [METHOD_STRIPE, METHOD_UNATTACHED, METHOD_DISABLED, "not-a-uuid"]) {
+      const state = await loadStatus(TOKEN, hint);
+      expect(state.status === "found" && state.view.highlightedMethodId).toBeNull();
+    }
+  });
+
+  it.each([
+    ["confirmed", { spot_confirmed_at: NOW, payment_status: "paid", payment_confirmed_at: NOW }],
+    ["hold_in_progress", { has_active_hold: true }],
+    ["pending_payment", {}],
+    ["cancelled", { cancelled_at: NOW, spot_confirmed_at: NOW }],
+  ] as const)("derives %s", async (spotStatus, overrides) => {
+    seedStatus(overrides);
+    const state = await loadStatus(TOKEN);
+    expect(state.status === "found" && state.view.spotStatus).toBe(spotStatus);
+    if (state.status === "found" && spotStatus !== "pending_payment") {
+      expect(state.view.providerCheckoutPending).toBe(false);
+    }
+  });
+
+  it("shows a refunded payment receipt", async () => {
+    seedStatus({ spot_confirmed_at: NOW, payment_status: "refunded", amount_refunded_cents: 2_500, payment_confirmed_at: NOW, payment_method_label: "Bank transfer" });
+    const state = await loadStatus(TOKEN);
+    expect(state.status === "found" && state.view.payment).toEqual({
+      status: "refunded",
+      amountCents: 12_500,
+      amountRefundedCents: 2_500,
+      confirmedAt: NOW,
+      methodLabel: "Bank transfer",
+    });
+  });
+});

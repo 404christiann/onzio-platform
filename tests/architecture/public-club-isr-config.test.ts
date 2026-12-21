@@ -40,6 +40,8 @@ describe("per-visitor routes stay dynamic", () => {
     "roster/[playerId]/page.tsx",
     "r/[sponsor]/route.ts",
     "waiver/[token]/page.tsx",
+    "signup/[formSlug]/page.tsx",
+    "signup/status/[token]/page.tsx",
   ])("%s keeps force-dynamic and gains no static params", (file) => {
     const route = source(file);
     expect(route).toContain('export const dynamic = "force-dynamic";');

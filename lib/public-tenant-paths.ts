@@ -24,6 +24,9 @@ const REGISTRATION_PATH =
   /^\/register\/[a-z0-9]+(?:-[a-z0-9]+)*(?:\/confirmation)?$/;
 // Standalone waiver signing links; the page resolves the token within the verified club.
 const WAIVER_SIGN_PATH = /^\/waiver\/[A-Za-z0-9_-]{32,128}$/;
+// Public sign-up forms and their tokenized status pages; both resolve within the verified club.
+const SIGNUP_FORM_PATH = /^\/signup\/[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const SIGNUP_STATUS_PATH = /^\/signup\/status\/[A-Za-z0-9_-]{32,128}$/;
 
 export function isPublicTenantPath(pathname: string): boolean {
   if (PUBLIC_TENANT_PATHS.has(pathname)) return true;
@@ -38,6 +41,8 @@ export function isPublicTenantPath(pathname: string): boolean {
     NEWS_ARTICLE_PATH.test(pathname) ||
     PROGRAM_DETAIL_PATH.test(pathname) ||
     REGISTRATION_PATH.test(pathname) ||
-    WAIVER_SIGN_PATH.test(pathname)
+    WAIVER_SIGN_PATH.test(pathname) ||
+    SIGNUP_FORM_PATH.test(pathname) ||
+    SIGNUP_STATUS_PATH.test(pathname)
   );
 }
