@@ -63,6 +63,7 @@ function session(overrides: Record<string, unknown> = {}) {
   return {
     id: "cs_1",
     object: "checkout.session",
+    created: NOW_S - 60,
     mode: "payment",
     status: "complete",
     payment_status: "unpaid",
@@ -94,6 +95,7 @@ function makeStore(): FakeStore {
     }),
     findConnectByClub: vi.fn(),
     findAttemptByIntent: vi.fn().mockResolvedValue(null),
+    findAttemptByCheckout: vi.fn().mockResolvedValue(null),
     findPayment: vi.fn().mockResolvedValue({
       id: PAYMENT, signup_id: SIGNUP, amount_cents: AMOUNT, currency: "usd", status: "unpaid",
     }),
@@ -448,6 +450,7 @@ describe("checkout.session.completed, automatic capture (uncapped form)", () => 
 
   it("ignores a completed session whose intent is still processing", async () => {
     stripe.checkout.sessions.retrieve.mockResolvedValue(session({ payment_intent: intent({ status: "processing" }) }));
+    store.findAttemptByCheckout.mockResolvedValue({ id: ATTEMPT, provider_checkout_id: "cs_1" });
     const result = await handleSignupCheckoutCompleted(input(checkoutEvent()));
     expect(result.body).toMatchObject({ outcome: "applied", action: "none" });
     expect(store.confirmCaptured).not.toHaveBeenCalled();
@@ -514,6 +517,57 @@ describe("orphan checkout (no recorded attempt)", () => {
     const result = await handleSignupCheckoutCompleted(input(checkoutEvent({ created: NOW_S - 3600 })));
     expect(result.body).toEqual({ received: true, rejected: "ATTEMPT_NOT_FOUND" });
     expect(stripe.refunds.create).toHaveBeenCalledWith({ payment_intent: "pi_1" }, expect.objectContaining({ stripeAccount: ACCOUNT }));
+  });
+
+  describe("delayed payment still processing", () => {
+    const processing = () =>
+      session({ payment_status: "unpaid", payment_intent: intent({ status: "processing", amount_capturable: 0 }) });
+
+    beforeEach(() => {
+      stripe.checkout.sessions.retrieve.mockResolvedValue(processing());
+    });
+
+    it("retries (500, not applied) inside the grace window when no attempt is recorded", async () => {
+      const result = await handleSignupCheckoutCompleted(input(checkoutEvent()));
+      expect(result.status).toBe(500);
+      expect(store.findAttemptByCheckout).toHaveBeenCalledWith(CLUB, "cs_1");
+      expect(store.finishProviderEvent).not.toHaveBeenCalled();
+      expect(stripe.refunds.create).not.toHaveBeenCalled();
+    });
+
+    it("finishes without a refund past grace, then refunds on payment_intent.succeeded", async () => {
+      const result = await handleSignupCheckoutCompleted(input(checkoutEvent({ created: NOW_S - 3600 })));
+      expect(result.body).toEqual({ received: true, outcome: "ignored", code: "ORPHAN_CHECKOUT_UNSETTLED" });
+      expect(store.finishProviderEvent).not.toHaveBeenCalledWith(expect.anything(), "applied", expect.anything());
+      expect(stripe.refunds.create).not.toHaveBeenCalled();
+
+      stripe.paymentIntents.retrieve.mockResolvedValue(intent({ status: "succeeded", amount_capturable: 0 }));
+      stripe.checkout.sessions.retrieve.mockResolvedValue(session({ created: NOW_S - 3600 }));
+      store.confirmCaptured.mockRejectedValue(new SignupPaymentRpcError("ATTEMPT_NOT_FOUND", "P0002"));
+      await handleSignupPaymentIntentSucceeded(input(succeededEvent()));
+      expect(stripe.refunds.create).toHaveBeenCalledTimes(1);
+      expect(stripe.refunds.create).toHaveBeenCalledWith(
+        { payment_intent: "pi_1" },
+        expect.objectContaining({ stripeAccount: ACCOUNT, idempotencyKey: `signup-auto-refund:${CLUB}:cs_1` }),
+      );
+    });
+
+    it("stays applied, without a refund, when an attempt is recorded", async () => {
+      store.findAttemptByCheckout.mockResolvedValue({ id: ATTEMPT, provider_checkout_id: "cs_1" });
+      const result = await handleSignupCheckoutCompleted(input(checkoutEvent({ created: NOW_S - 3600 })));
+      expect(result.body).toEqual({ received: true, outcome: "applied", action: "none" });
+      expect(stripe.refunds.create).not.toHaveBeenCalled();
+    });
+  });
+
+  it("retries payment_intent.succeeded for an orphan session still inside grace", async () => {
+    stripe.paymentIntents.retrieve.mockResolvedValue(intent({ status: "succeeded", amount_capturable: 0 }));
+    stripe.checkout.sessions.retrieve.mockResolvedValue(session({ created: NOW_S - 5 * 60 }));
+    store.confirmCaptured.mockRejectedValue(new SignupPaymentRpcError("ATTEMPT_NOT_FOUND", "P0002"));
+    const result = await handleSignupPaymentIntentSucceeded(input(succeededEvent()));
+    expect(result.status).toBe(500);
+    expect(stripe.refunds.create).not.toHaveBeenCalled();
+    expect(store.finishProviderEvent).not.toHaveBeenCalled();
   });
 });
 

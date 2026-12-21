@@ -189,6 +189,7 @@ export type SignupPaymentStore = {
   }): Promise<RefundResult>;
   findConnectByClub(clubId: string): Promise<ConnectAccountRecord | null>;
   findAttemptByIntent(paymentIntentId: string): Promise<AttemptRecord | null>;
+  findAttemptByCheckout(clubId: string, checkoutSessionId: string): Promise<AttemptRecord | null>;
   findPayment(clubId: string, paymentId: string): Promise<PaymentRecord | null>;
   findPaymentByProviderId(clubId: string, providerPaymentId: string): Promise<PaymentRecord | null>;
   listReconcileCandidates(input: {
@@ -347,6 +348,16 @@ export function createSignupPaymentStore(client?: SignupPaymentsClient): SignupP
           .select(ATTEMPT_COLUMNS)
           .eq("provider", PROVIDER)
           .eq("provider_payment_intent_id", paymentIntentId)
+          .maybeSingle(),
+      );
+    },
+    async findAttemptByCheckout(clubId, checkoutSessionId) {
+      return read<AttemptRecord | null>(
+        table("signup_payment_attempts")
+          .select(ATTEMPT_COLUMNS)
+          .eq("club_id", clubId)
+          .eq("provider", PROVIDER)
+          .eq("provider_checkout_id", checkoutSessionId)
           .maybeSingle(),
       );
     },
@@ -897,11 +908,24 @@ async function checkoutCompleted(input: SignupWebhookInput): Promise<SignupWebho
     const { payment, intent } = await validateCanonicalSession(store, scope, session);
     if (session.status !== "complete") return { outcome: "ignored", code: "CHECKOUT_SESSION_NOT_COMPLETE" };
     const ctx = settlementContext(input, store);
+    const now = (input.now ?? Date.now)();
     try {
-      return { outcome: "applied", settlement: await settleIntent(ctx, intent, session.id, payment.amount_cents) };
+      const settlement = await settleIntent(ctx, intent, session.id, payment.amount_cents);
+      if (settlement.action === "none" && settlement.reason === "PAYMENT_INTENT_NOT_SETTLED") {
+        // Delayed payment still processing: no RPC ran, so an orphan checkout (no recorded attempt)
+        // would otherwise be marked applied and never refunded once the intent succeeds.
+        const attempt = await store.findAttemptByCheckout(input.clubId, session.id);
+        if (!attempt) {
+          if (now - input.event.created * 1000 < ORPHAN_CHECKOUT_GRACE_MS) {
+            throw new SignupPaymentRpcError("ATTEMPT_NOT_FOUND", "P0002");
+          }
+          // payment_intent.succeeded owns the refund once the money actually arrives.
+          return { outcome: "ignored", code: "ORPHAN_CHECKOUT_UNSETTLED" };
+        }
+      }
+      return { outcome: "applied", settlement };
     } catch (error) {
       if (rpcCode(error) !== "ATTEMPT_NOT_FOUND") throw error;
-      const now = (input.now ?? Date.now)();
       if (now - input.event.created * 1000 < ORPHAN_CHECKOUT_GRACE_MS) throw error;
       // Orphan checkout: the attempt was never recorded (its compensating expire also failed).
       if (intent.status === "requires_capture") await cancelIntent(ctx, intent.id, session.id);
@@ -933,6 +957,42 @@ async function checkoutSessionForIntent(
   if (attempt) return attempt.provider_checkout_id;
   const sessions = await stripe.checkout.sessions.list({ payment_intent: intentId, limit: 1 }, { stripeAccount: stripeAccountId });
   return sessions.data[0]?.id ?? null;
+}
+
+/**
+ * payment_intent.succeeded for an intent with no recorded attempt. When its checkout session has no
+ * attempt either, the checkout is an orphan whose money is refunded once the grace window (measured
+ * from the session's creation) has passed; inside it the event is retried. Returns normally (the
+ * caller ignores the event) when no session exists or an attempt is recorded for the session.
+ */
+async function refundOrphanSuccess(
+  input: SignupWebhookInput,
+  store: SignupPaymentStore,
+  intentId: string,
+  checkoutSessionId: string | null,
+  notFound: unknown,
+): Promise<void> {
+  const opts = { stripeAccount: input.stripeAccountId };
+  let session: { id: string; created: number } | undefined;
+  if (checkoutSessionId) {
+    session = await input.stripe.checkout.sessions.retrieve(checkoutSessionId, {}, opts);
+  } else {
+    session = (await input.stripe.checkout.sessions.list({ payment_intent: intentId, limit: 1 }, opts)).data[0];
+  }
+  if (!session) return;
+  if (await store.findAttemptByCheckout(input.clubId, session.id)) return;
+  const now = (input.now ?? Date.now)();
+  if (now - session.created * 1000 < ORPHAN_CHECKOUT_GRACE_MS) throw notFound;
+  await refundIntent(settlementContext(input, store), intentId, session.id);
+  log("warn", {
+    event: "signup_payment.orphan_refunded",
+    clubId: input.clubId,
+    eventId: input.event.id,
+    checkoutSessionId: session.id,
+    paymentIntentId: intentId,
+    code: "ATTEMPT_NOT_FOUND",
+  });
+  fail("ATTEMPT_NOT_FOUND");
 }
 
 type IntentSettler = (
@@ -974,8 +1034,9 @@ async function intentEvent(
       return { outcome: "applied", settlement: await settle(settlementContext(input, store), intent, checkoutSessionId) };
     } catch (error) {
       // No attempt for this intent: the checkout.session.completed handler owns orphan checkouts.
-      if (rpcCode(error) === "ATTEMPT_NOT_FOUND") return { outcome: "ignored", code: "ATTEMPT_NOT_FOUND" };
-      throw error;
+      if (rpcCode(error) !== "ATTEMPT_NOT_FOUND") throw error;
+      if (expectedStatus === "succeeded") await refundOrphanSuccess(input, store, intent.id, checkoutSessionId, error);
+      return { outcome: "ignored", code: "ATTEMPT_NOT_FOUND" };
     }
   });
 }

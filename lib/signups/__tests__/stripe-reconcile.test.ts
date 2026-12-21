@@ -113,6 +113,7 @@ beforeEach(() => {
       club_id: clubId, stripe_account_id: clubId === CLUB ? ACCOUNT : "acct_1B", environment: "test", charges_enabled: true,
     })),
     findAttemptByIntent: vi.fn().mockResolvedValue(null),
+    findAttemptByCheckout: vi.fn().mockResolvedValue(null),
     findPayment: vi.fn(),
     findPaymentByProviderId: vi.fn(),
     listReconcileCandidates: vi.fn().mockResolvedValue([]),
