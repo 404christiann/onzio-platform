@@ -30,12 +30,14 @@ import {
   type WaiverOption,
 } from "@/lib/signups/forms-schema";
 import type { FormDetail } from "@/lib/signups/forms-service";
+import { isPublicFormLinkLive, publicSignupFormPath, publicSignupFormUrl } from "@/lib/signups/public-form-link";
 
 import { BuilderSection, CheckboxRow, InlineNotice } from "./builder-ui";
 import { FieldsEditor } from "./FieldsEditor";
 import { FormStatusBadge } from "./FormStatusBadge";
 import { PaymentMethodsSelector } from "./PaymentMethodsSelector";
 import { PricesEditor } from "./PricesEditor";
+import { PublicFormLinkActions } from "./PublicFormLinkActions";
 import { PublishChecklist } from "./PublishChecklist";
 import { createOperationTracker, signupsRequest, type SignupsRequestResult } from "./signups-request";
 import { SnapshotHistory } from "./SnapshotHistory";
@@ -69,12 +71,15 @@ export function FormBuilder({
   paymentMethods: initialMethods,
   waivers: initialWaivers,
   canEdit,
+  publicOrigin,
 }: {
   mode: "create" | "edit";
   initial: FormDetail | null;
   paymentMethods: readonly PaymentMethodOption[];
   waivers: readonly WaiverOption[];
   canEdit: boolean;
+  /** The club's verified public origin, computed on the server. */
+  publicOrigin: string;
 }) {
   const router = useRouter();
   const [server, setServer] = useState<FormDetail | null>(initial);
@@ -224,6 +229,9 @@ export function FormBuilder({
   const savedKeys = server ? server.draft.fields.map((field) => field.field_key) : [];
   const working = busy !== null;
   const lifecycleBlocked = !editable ? "This form cannot be changed right now." : dirty ? "Save your changes first." : null;
+  // The public route resolves the saved slug, so the link is built from the saved form only.
+  const publicUrl =
+    mode === "edit" && server && isPublicFormLinkLive(server) ? publicSignupFormUrl(publicOrigin, server.draft.slug) : null;
 
   return (
     <div className="flex flex-col gap-4 pb-24" data-signups-form-builder={mode}>
@@ -247,6 +255,16 @@ export function FormBuilder({
           />
         )}
       </div>
+
+      {publicUrl && server && (
+        <div className="grid gap-2 rounded-xl border border-border bg-card px-4 py-3" data-signups-public-link-card="">
+          <span className="text-sm font-medium text-foreground">Public link</span>
+          <PublicFormLinkActions url={publicUrl} />
+          {draft.slug !== server.draft.slug && (
+            <p className="text-xs text-muted-foreground">Save your changes to update the public link.</p>
+          )}
+        </div>
+      )}
 
       {banner && banner.tone === "conflict" ? (
         <InlineNotice tone="warning">
@@ -308,7 +326,10 @@ export function FormBuilder({
                 update({ ...draft, slug: event.target.value.toLowerCase() });
               }}
             />
-            <span className="mt-1 block text-xs text-muted-foreground">Lowercase letters, numbers and hyphens.</span>
+            <span className="mt-1 block text-xs text-muted-foreground">
+              Public link: <span className="font-mono">{publicSignupFormPath(draft.slug)}</span>
+            </span>
+            <span className="block text-xs text-muted-foreground">Lowercase letters, numbers and hyphens.</span>
           </label>
           <label className="sm:col-span-2">
             <span className={ADMIN_LABEL_CLASS}>Description</span>

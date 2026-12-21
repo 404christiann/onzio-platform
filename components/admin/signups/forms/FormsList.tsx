@@ -4,31 +4,49 @@ import { AdminPanel } from "@/components/admin/AdminPage";
 import { buttonVariants } from "@/components/ui/button";
 import { FORM_KIND_LABELS } from "@/lib/signups/forms-schema";
 import type { FormSummary } from "@/lib/signups/forms-service";
+import { isPublicFormLinkLive, publicSignupFormPath, publicSignupFormUrl } from "@/lib/signups/public-form-link";
 
 import { FormStatusBadge } from "./FormStatusBadge";
+import { PublicFormLinkActions } from "./PublicFormLinkActions";
 
-function FormRow({ form }: { form: FormSummary }) {
+function FormRow({ form, publicOrigin }: { form: FormSummary; publicOrigin: string }) {
+  // The editor link and the public-link actions are siblings: a button or link nested inside the
+  // row's <a> would be invalid HTML and would also open the editor.
   return (
-    <li>
+    <li className="flex flex-col transition-colors hover:bg-accent sm:flex-row sm:items-center">
       <Link
         href={`/admin/signups/forms/${form.id}`}
-        className="flex min-h-14 flex-col gap-1 px-4 py-3 transition-colors hover:bg-accent sm:flex-row sm:items-center sm:gap-4"
+        className="flex min-h-14 min-w-0 flex-1 flex-col gap-1 px-4 py-3 sm:flex-row sm:items-center sm:gap-4"
       >
         <span className="min-w-0 flex-1">
           <span className="block truncate font-body text-sm font-semibold text-foreground">{form.title}</span>
           <span className="block truncate text-xs text-muted-foreground">
-            {FORM_KIND_LABELS[form.kind]} · /{form.slug}
+            {FORM_KIND_LABELS[form.kind]} · {publicSignupFormPath(form.slug)}
             {form.capacity !== null ? ` · ${form.capacity} spots` : ""}
             {form.collectPayment ? " · Paid" : " · Free"}
           </span>
         </span>
         <FormStatusBadge status={form.status} archived={form.archived} />
       </Link>
+      {isPublicFormLinkLive(form) && (
+        <div className="shrink-0 px-4 pb-3 sm:py-3 sm:pl-0">
+          <PublicFormLinkActions url={publicSignupFormUrl(publicOrigin, form.slug)} showUrl={false} compact />
+        </div>
+      )}
     </li>
   );
 }
 
-export function FormsList({ forms, canEdit }: { forms: readonly FormSummary[]; canEdit: boolean }) {
+export function FormsList({
+  forms,
+  canEdit,
+  publicOrigin,
+}: {
+  forms: readonly FormSummary[];
+  canEdit: boolean;
+  /** The club's verified public origin, computed on the server. */
+  publicOrigin: string;
+}) {
   const current = forms.filter((form) => !form.archived);
   const archived = forms.filter((form) => form.archived);
   return (
@@ -50,7 +68,7 @@ export function FormsList({ forms, canEdit }: { forms: readonly FormSummary[]; c
       ) : (
         <AdminPanel className="p-0 sm:p-0">
           <ul className="divide-y divide-border">
-            {current.map((form) => <FormRow key={form.id} form={form} />)}
+            {current.map((form) => <FormRow key={form.id} form={form} publicOrigin={publicOrigin} />)}
           </ul>
         </AdminPanel>
       )}
@@ -60,7 +78,7 @@ export function FormsList({ forms, canEdit }: { forms: readonly FormSummary[]; c
             Archived forms ({archived.length})
           </summary>
           <ul className="divide-y divide-border border-t border-border">
-            {archived.map((form) => <FormRow key={form.id} form={form} />)}
+            {archived.map((form) => <FormRow key={form.id} form={form} publicOrigin={publicOrigin} />)}
           </ul>
         </details>
       )}
