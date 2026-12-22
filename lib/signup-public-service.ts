@@ -822,6 +822,7 @@ export async function startPublicSignupCheckout(input: {
     });
   if (checkout.kind === "processing") return { kind: "processing" };
   if (checkout.kind === "full") failSignup("FORM_FULL");
+  if (checkout.kind === "not_due") failSignup("PAYMENT_NOT_DUE");
   if (checkout.kind !== "redirect" || !checkout.checkoutUrl.startsWith("https://")) failSignup("CHECKOUT_UNAVAILABLE");
   return { kind: "redirect", checkoutUrl: checkout.checkoutUrl };
 }

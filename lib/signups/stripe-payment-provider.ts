@@ -275,6 +275,7 @@ export function createStripeSignupPaymentProvider(
       // Another tab got there first. The database refused ours and it is closed, so join theirs.
       if (result.code === "PAYMENT_ATTEMPT_ACTIVE") return (await joinOrSettle()) ?? unavailable(input, result.code);
       if (result.code === "FORM_FULL") return { kind: "full", provider: "stripe" };
+      if (result.code === "SIGNUP_CANCELLED") return { kind: "not_due", provider: "stripe" };
       if (result.code === "PAYMENT_NOT_UNPAID") return { kind: "processing", provider: "stripe" };
       return unavailable(input, result.code);
     },

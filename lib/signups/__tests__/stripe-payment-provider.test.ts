@@ -345,6 +345,24 @@ describe("resuming a checkout from the status page", () => {
     expect(stripe.checkout.sessions.expire).toHaveBeenCalledWith("cs_1", {}, { stripeAccount: ACCOUNT });
   });
 
+  it("reports a sign-up staff cancelled while the session was opening, and closes that session", async () => {
+    store.createAttempt.mockRejectedValue(new SignupPaymentRpcError("SIGNUP_CANCELLED", "55000"));
+    expect(await provider().resumeCheckout(checkoutInput())).toEqual({ kind: "not_due", provider: "stripe" });
+    expect(stripe.checkout.sessions.expire).toHaveBeenCalledWith("cs_1", {}, { stripeAccount: ACCOUNT });
+  });
+
+  it("waits when the payment settled while the session was opening, and closes that session", async () => {
+    store.createAttempt.mockRejectedValue(new SignupPaymentRpcError("PAYMENT_NOT_UNPAID", "55000"));
+    expect(await provider().resumeCheckout(checkoutInput())).toEqual({ kind: "processing", provider: "stripe" });
+    expect(stripe.checkout.sessions.expire).toHaveBeenCalledWith("cs_1", {}, { stripeAccount: ACCOUNT });
+  });
+
+  it("is unavailable when the database refuses the session for any other reason, and closes that session", async () => {
+    store.createAttempt.mockRejectedValue(new SignupPaymentRpcError("INVALID_PAYMENT_METHOD", "22023"));
+    expect(await provider().resumeCheckout(checkoutInput())).toMatchObject({ kind: "unavailable" });
+    expect(stripe.checkout.sessions.expire).toHaveBeenCalledWith("cs_1", {}, { stripeAccount: ACCOUNT });
+  });
+
   it("is unavailable when the club cannot take card payments", async () => {
     store.findConnectByClub.mockResolvedValue(null);
     expect(await provider().resumeCheckout(checkoutInput())).toMatchObject({ kind: "unavailable" });

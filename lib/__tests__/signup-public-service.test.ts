@@ -866,6 +866,11 @@ describe("startPublicSignupCheckout", () => {
     expect(resumeCheckout).not.toHaveBeenCalled();
   });
 
+  it("refuses when staff cancelled the sign-up while checkout opened", async () => {
+    resumeCheckout.mockResolvedValue({ kind: "not_due", provider: "stripe" });
+    await expectSignupError(start(), "PAYMENT_NOT_DUE");
+  });
+
   it("passes on a payment the provider is still processing", async () => {
     resumeCheckout.mockResolvedValue({ kind: "processing", provider: "stripe" });
     expect(await start()).toEqual({ kind: "processing" });

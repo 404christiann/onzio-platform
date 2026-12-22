@@ -45,7 +45,9 @@ export type ResumeProviderCheckoutResult =
   /** The provider already has a payment for this sign-up that is not confirmed here yet. */
   | { kind: "processing"; provider: PaymentProviderId }
   /** The form's last spot was taken while the checkout was opening. */
-  | { kind: "full"; provider: PaymentProviderId };
+  | { kind: "full"; provider: PaymentProviderId }
+  /** Staff cancelled the sign-up while the checkout was opening. */
+  | { kind: "not_due"; provider: PaymentProviderId };
 
 export interface PaymentProviderAdapter {
   readonly provider: PaymentProviderId;
