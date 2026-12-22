@@ -2,6 +2,7 @@
 // records the signup, then asks the provider's adapter for a checkout. An unconfigured adapter
 // answers "unavailable" and the participant is sent to the status page instead. A real adapter
 // (for example Stripe Checkout) registers here without touching the submit route or the form UI.
+// "Pay now" on the status page asks the same adapter to resume.
 
 export const PAYMENT_PROVIDER_IDS = ["stripe", "square", "paypal"] as const;
 
@@ -39,9 +40,21 @@ export type CreateProviderCheckoutResult =
       statusUrl: string;
     };
 
+export type ResumeProviderCheckoutResult =
+  | CreateProviderCheckoutResult
+  /** The provider already has a payment for this sign-up that is not confirmed here yet. */
+  | { kind: "processing"; provider: PaymentProviderId }
+  /** The form's last spot was taken while the checkout was opening. */
+  | { kind: "full"; provider: PaymentProviderId }
+  /** Staff cancelled the sign-up while the checkout was opening. */
+  | { kind: "not_due"; provider: PaymentProviderId };
+
 export interface PaymentProviderAdapter {
   readonly provider: PaymentProviderId;
+  /** The first checkout, opened right after the sign-up is recorded. */
   createCheckout(input: CreateProviderCheckoutInput): Promise<CreateProviderCheckoutResult>;
+  /** "Pay now" on the status page: the checkout still open for this payment, or a new one. */
+  resumeCheckout(input: CreateProviderCheckoutInput): Promise<ResumeProviderCheckoutResult>;
 }
 
 export type PaymentProviderRegistry = {
@@ -53,12 +66,9 @@ export function isPaymentProviderId(value: unknown): value is PaymentProviderId 
 }
 
 function unconfiguredAdapter(provider: PaymentProviderId): PaymentProviderAdapter {
-  return {
-    provider,
-    async createCheckout(input) {
-      return { kind: "unavailable", provider, reason: "provider_not_configured", statusUrl: input.statusUrl };
-    },
-  };
+  const unavailable = async (input: CreateProviderCheckoutInput) =>
+    ({ kind: "unavailable", provider, reason: "provider_not_configured", statusUrl: input.statusUrl }) as const;
+  return { provider, createCheckout: unavailable, resumeCheckout: unavailable };
 }
 
 export function createPaymentProviderRegistry(

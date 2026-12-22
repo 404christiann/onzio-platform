@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   revalidateClub: vi.fn(),
   createClubWaiverRequest: vi.fn(),
   sendSignupPaymentReminderEmail: vi.fn(),
+  closeOpenSignupCheckout: vi.fn(),
   verifiedClubRequestOrigin: vi.fn(),
   rpc: vi.fn(),
   from: vi.fn(),
@@ -24,6 +25,7 @@ vi.mock("@/lib/stripe-config", () => ({ verifiedClubRequestOrigin: mocks.verifie
 vi.mock("@/lib/email/send-signup-payment-reminder-email", () => ({
   sendSignupPaymentReminderEmail: mocks.sendSignupPaymentReminderEmail,
 }));
+vi.mock("@/lib/signups/stripe-payment-provider", () => ({ closeOpenSignupCheckout: mocks.closeOpenSignupCheckout }));
 
 import * as listRoute from "@/app/api/admin/signups/responses/route";
 import * as exportRoute from "@/app/api/admin/signups/responses/export/route";
@@ -282,9 +284,27 @@ describe("money buttons and cancel call the exact M1b RPCs through the user-scop
     expect(mocks.rpc).toHaveBeenLastCalledWith("mark_signup_payment_refunded", expect.objectContaining({ p_release_spot: false }));
   });
 
-  it("surfaces hasActiveHold on cancel", async () => {
+  it("closes a checkout left open once the sign-up is settled or canceled, never when the database refused", async () => {
+    const actions = [
+      () => markPaidRoute.POST(request(`/${SIGNUP_ID}/mark-paid`, "POST", { operationId: OPERATION_ID }), params()),
+      () => waiveRoute.POST(request(`/${SIGNUP_ID}/waive`, "POST", { operationId: OPERATION_ID }), params()),
+      () => cancelRoute.POST(request(`/${SIGNUP_ID}/cancel`, "POST", { operationId: OPERATION_ID }), params()),
+    ];
+    mocks.closeOpenSignupCheckout.mockClear();
+    for (const [index, action] of actions.entries()) {
+      expect((await action()).status).toBe(200);
+      expect(mocks.closeOpenSignupCheckout).toHaveBeenCalledTimes(index + 1);
+      expect(mocks.closeOpenSignupCheckout).toHaveBeenLastCalledWith({ clubId: CLUB_ID, signupId: SIGNUP_ID });
+    }
+    mocks.closeOpenSignupCheckout.mockClear();
+    mocks.rpc.mockResolvedValue({ data: null, error: { message: "PAYMENT_NOT_UNPAID", code: "55000" } });
+    for (const action of actions) expect((await action()).status).toBeGreaterThanOrEqual(400);
+    expect(mocks.closeOpenSignupCheckout).not.toHaveBeenCalled();
+  });
+
+  it("returns who canceled the sign-up and when", async () => {
     mocks.rpc.mockResolvedValue({
-      data: { signup_id: SIGNUP_ID, cancelled_at: "2026-12-02T00:00:00Z", cancelled_by: USER_ID, has_active_hold: true },
+      data: { signup_id: SIGNUP_ID, cancelled_at: "2026-12-02T00:00:00Z", cancelled_by: USER_ID, has_active_hold: false },
       error: null,
     });
     const response = await cancelRoute.POST(request(`/${SIGNUP_ID}/cancel`, "POST", { operationId: OPERATION_ID }), params());
@@ -292,7 +312,6 @@ describe("money buttons and cancel call the exact M1b RPCs through the user-scop
       signupId: SIGNUP_ID,
       cancelledAt: "2026-12-02T00:00:00Z",
       cancelledBy: USER_ID,
-      hasActiveHold: true,
       operationId: OPERATION_ID,
     });
     expect(mocks.rpc).toHaveBeenCalledWith("cancel_signup", { p_club_id: CLUB_ID, p_signup_id: SIGNUP_ID, p_operation_id: OPERATION_ID });
@@ -302,6 +321,7 @@ describe("money buttons and cancel call the exact M1b RPCs through the user-scop
   it.each([
     ["mark-paid", "FORM_FULL", "P0001", 409],
     ["mark-paid", "PAYMENT_HOLD_ACTIVE", "55000", 409],
+    ["cancel", "PAYMENT_HOLD_ACTIVE", "55000", 409],
     ["waive", "SIGNUP_CANCELLED", "55000", 409],
     ["undo-mark-paid", "CANNOT_UNDO_PROVIDER_PAYMENT", "55000", 409],
     ["undo-mark-paid", "PAYMENT_NOT_PAID", "55000", 409],
@@ -470,13 +490,16 @@ describe("CSV export", () => {
 });
 
 describe("payment reminders", () => {
+  const CARD_METHOD_ID = "99999999-9999-4999-8999-999999999998";
+
   beforeEach(() => {
     tables.signup_list = { data: signupRow(), error: null };
     tables.form_payment_methods = { data: [{ method_id: METHOD_ID }], error: null };
     tables.club_payment_methods = {
       data: [
-        { id: METHOD_ID, label: "Zelle", instructions: "Send to pay@example.com", link_url: null },
-        { id: "99999999-9999-4999-8999-999999999999", label: "Cash", instructions: null, link_url: null },
+        { id: METHOD_ID, kind: "manual", label: "Zelle", instructions: "Send to pay@example.com", link_url: null },
+        { id: "99999999-9999-4999-8999-999999999999", kind: "manual", label: "Cash", instructions: null, link_url: null },
+        { id: CARD_METHOD_ID, kind: "provider", label: "Card", instructions: null, link_url: null },
       ],
       error: null,
     };
@@ -497,17 +520,24 @@ describe("payment reminders", () => {
       priceLabel: "Season",
       amountCents: 12500,
       methods: [{ label: "Zelle", instructions: "Send to pay@example.com", linkUrl: null }],
+      paysOnline: false,
     });
     expect(JSON.stringify(mocks.sendSignupPaymentReminderEmail.mock.calls)).not.toMatch(/token|status_/i);
-    expect(queries.club_payment_methods[0].calls).toEqual(expect.arrayContaining([["eq", "kind", "manual"], ["eq", "enabled", true]]));
+    expect(queries.club_payment_methods[0].calls).toEqual(expect.arrayContaining([["eq", "club_id", CLUB_ID], ["eq", "enabled", true]]));
     expect(mocks.revalidateClub).toHaveBeenCalledWith(CLUB_ID);
     expect(mocks.rpc).not.toHaveBeenCalled();
   });
 
-  it("falls back to the club's manual ways to pay when the form links none", async () => {
+  it("names no way to pay the form does not offer", async () => {
     tables.form_payment_methods = { data: [], error: null };
     await remind();
-    expect(mocks.sendSignupPaymentReminderEmail.mock.calls[0][0].methods.map((method: { label: string }) => method.label)).toEqual(["Zelle", "Cash"]);
+    expect(mocks.sendSignupPaymentReminderEmail.mock.calls[0][0]).toMatchObject({ methods: [], paysOnline: false });
+  });
+
+  it("offers only online payment when that is all the form takes", async () => {
+    tables.form_payment_methods = { data: [{ method_id: CARD_METHOD_ID }], error: null };
+    await remind();
+    expect(mocks.sendSignupPaymentReminderEmail.mock.calls[0][0]).toMatchObject({ methods: [], paysOnline: true });
   });
 
   it("allows one reminder per sign-up every five minutes", async () => {

@@ -340,7 +340,6 @@ export type SignupCancelResult = {
   signup_id: string;
   cancelled_at: string;
   cancelled_by: string | null;
-  has_active_hold: boolean;
 };
 
 async function callRpc<T>(name: string, args: Record<string, unknown>): Promise<RpcResult<T>> {
@@ -444,30 +443,33 @@ export function resetPaymentReminderSlots(): void {
 }
 
 /**
- * The enabled manual ways to pay this form offers (with instructions), or the club's enabled manual
- * ways to pay when the form links none.
+ * How a family can pay for this form: its enabled manual ways to pay (with instructions), and whether
+ * it takes online payment.
  */
-export async function listReminderPaymentMethods(
+export async function loadReminderPaymentOptions(
   supabase: UserClient,
   clubId: string,
   formId: string,
-): Promise<SignupPaymentReminderMethod[]> {
+): Promise<{ methods: SignupPaymentReminderMethod[]; paysOnline: boolean }> {
   const onzio = supabase.schema("onzio");
-  const [linked, methods] = await Promise.all([
+  const [linked, enabled] = await Promise.all([
     onzio.from("form_payment_methods").select("method_id").eq("club_id", clubId).eq("form_id", formId),
-    onzio.from("club_payment_methods").select("id, label, instructions, link_url")
-      .eq("club_id", clubId).eq("kind", "manual").eq("enabled", true).order("position", { ascending: true }),
+    onzio.from("club_payment_methods").select("id, kind, label, instructions, link_url")
+      .eq("club_id", clubId).eq("enabled", true).order("position", { ascending: true }),
   ]);
   if (linked.error) throw new SignupsReadError("form_payment_methods");
-  if (methods.error) throw new SignupsReadError("club_payment_methods");
+  if (enabled.error) throw new SignupsReadError("club_payment_methods");
   const linkedIds = new Set(rowsOf(linked).map((row) => str(row.method_id)));
-  const all = rowsOf(methods);
-  const formMethods = all.filter((row) => linkedIds.has(str(row.id)));
-  return (formMethods.length > 0 ? formMethods : all).map((row) => ({
-    label: str(row.label),
-    instructions: strOrNull(row.instructions),
-    linkUrl: strOrNull(row.link_url),
-  }));
+  const all = rowsOf(enabled);
+  const manual = all.filter((row) => row.kind === "manual" && linkedIds.has(str(row.id)));
+  return {
+    methods: manual.map((row) => ({
+      label: str(row.label),
+      instructions: strOrNull(row.instructions),
+      linkUrl: strOrNull(row.link_url),
+    })),
+    paysOnline: all.some((row) => row.kind === "provider" && linkedIds.has(str(row.id))),
+  };
 }
 
 export type PaymentReminderOutcome =
@@ -486,7 +488,7 @@ export async function sendPaymentReminder(
     return { ok: false, code: "REMINDER_COOLDOWN_ACTIVE" };
   }
   try {
-    const methods = await listReminderPaymentMethods(supabase, input.clubId, signup.form_id);
+    const { methods, paysOnline } = await loadReminderPaymentOptions(supabase, input.clubId, signup.form_id);
     const emailStatus = await sendSignupPaymentReminderEmail({
       signupId: signup.signup_id,
       reminderId: input.reminderId,
@@ -496,6 +498,7 @@ export async function sendPaymentReminder(
       priceLabel: signup.price_label,
       amountCents: signup.amount_cents,
       methods,
+      paysOnline,
     });
     // Only a sent reminder keeps the cooldown; a failed or skipped send can be retried at once.
     if (emailStatus.status !== "sent") releasePaymentReminderSlot(input.clubId, signup.signup_id, claimedAt);

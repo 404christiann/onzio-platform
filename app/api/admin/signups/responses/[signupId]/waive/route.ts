@@ -10,6 +10,7 @@ import {
 import { parseActionBody, reasonOnlyBodySchema } from "@/lib/signups/responses-schema";
 import { waiveSignupPayment } from "@/lib/signups/responses-service";
 import { mapSignupsRpcError } from "@/lib/signups/rpc-errors";
+import { closeOpenSignupCheckout } from "@/lib/signups/stripe-payment-provider";
 
 export const dynamic = "force-dynamic";
 
@@ -37,6 +38,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ sig
     const mapped = mapSignupsRpcError(result.error, { invalidCode: "INVALID_SIGNUP_ACTION_REQUEST" });
     return signupsFailure(mapped.code, mapped.status);
   }
+  await closeOpenSignupCheckout({ clubId: club.id, signupId: signupId.toLowerCase() });
   revalidateClub(club.id);
   return signupsJson({
     signupId: result.data.signup_id,

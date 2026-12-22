@@ -7,6 +7,7 @@ import {
   coreEmailField,
   fixedParticipantType,
   formatUsdCents,
+  coreNameField,
   SIGNUP_PENDING_PAYMENT_NOTICE,
   SIGNUP_TYPED_NAME_MAX,
   SIGNUP_TYPED_NAME_MIN,
@@ -180,6 +181,12 @@ export function PublicSignupFormClient({ clubName, form }: PublicSignupFormClien
   const paymentUnavailable = form.collectPayment && (form.paymentMethods.length === 0 || form.prices.length === 0);
   const selectedMethod = form.paymentMethods.find((method) => method.id === paymentMethodId) ?? null;
 
+  // A minor's waiver covers the participant named above; the server takes the name from there too.
+  const nameField = participantType === "minor" ? coreNameField(fields, participantType) : null;
+  const nameAnswer = nameField ? answers[nameField.key] : null;
+  const participantName = typeof nameAnswer === "string" ? nameAnswer.trim() : "";
+  const showsParticipantName = participantName !== "" || nameField?.required === true;
+
   const waiverFor = (waiverId: string): WaiverState =>
     waiverState[waiverId] ?? { agreed: false, typedName: "", signedForName: "" };
   const waiversComplete = form.waivers.every((waiver) => {
@@ -188,7 +195,7 @@ export function PublicSignupFormClient({ clubName, form }: PublicSignupFormClien
     return state.agreed &&
       name.length >= SIGNUP_TYPED_NAME_MIN &&
       name.length <= SIGNUP_TYPED_NAME_MAX &&
-      (participantType !== "minor" || state.signedForName.trim().length > 0);
+      (participantType !== "minor" || participantName !== "" || state.signedForName.trim().length > 0);
   });
   const paymentChosen = !form.collectPayment || (priceOptionId !== null && paymentMethodId !== null);
   const canSubmit = !form.isFull &&
@@ -257,7 +264,7 @@ export function PublicSignupFormClient({ clubName, form }: PublicSignupFormClien
       paymentMethodId: form.collectPayment ? paymentMethodId : null,
       inlineWaivers: form.waivers.map((waiver) => {
         const state = waiverFor(waiver.waiverId);
-        const forName = state.signedForName.trim();
+        const forName = participantName || state.signedForName.trim();
         return {
           waiverId: waiver.waiverId,
           waiverVersionId: waiver.versionId,
@@ -472,27 +479,37 @@ export function PublicSignupFormClient({ clubName, form }: PublicSignupFormClien
                   onChange={(event) => setWaiver(waiver.waiverId, { typedName: event.target.value })}
                 />
               </div>
-              <div className="grid gap-1.5">
-                <label htmlFor={`${base}-for`} className="text-sm font-medium text-gray-800">
-                  {participantType === "minor" ? "Participant's full name" : "Signing for"}
-                  {participantType !== "minor" && <span className="font-normal text-gray-500"> (optional)</span>}
-                </label>
-                <input
-                  id={`${base}-for`}
-                  type="text"
-                  required={participantType === "minor"}
-                  maxLength={SIGNUP_TYPED_NAME_MAX}
-                  autoComplete="off"
-                  className={`${inputClass} ph-no-capture`}
-                  value={state.signedForName}
-                  disabled={pending}
-                  onChange={(event) => setWaiver(waiver.waiverId, { signedForName: event.target.value })}
-                />
-              </div>
+              {showsParticipantName ? (
+                <p id={`${base}-signing-for`} className="text-sm text-gray-800">
+                  Signing for:{" "}
+                  {participantName
+                    ? <strong className="ph-no-capture font-semibold [overflow-wrap:anywhere]">{participantName}</strong>
+                    : "enter the participant's name above"}
+                </p>
+              ) : (
+                <div className="grid gap-1.5">
+                  <label htmlFor={`${base}-for`} className="text-sm font-medium text-gray-800">
+                    {participantType === "minor" ? "Participant's full name" : "Signing for"}
+                    {participantType !== "minor" && <span className="font-normal text-gray-500"> (optional)</span>}
+                  </label>
+                  <input
+                    id={`${base}-for`}
+                    type="text"
+                    required={participantType === "minor"}
+                    maxLength={SIGNUP_TYPED_NAME_MAX}
+                    autoComplete="off"
+                    className={`${inputClass} ph-no-capture`}
+                    value={state.signedForName}
+                    disabled={pending}
+                    onChange={(event) => setWaiver(waiver.waiverId, { signedForName: event.target.value })}
+                  />
+                </div>
+              )}
               <label htmlFor={`${base}-agree`} className="flex items-start gap-3 text-sm text-gray-900">
                 <input
                   id={`${base}-agree`}
                   type="checkbox"
+                  aria-describedby={showsParticipantName ? `${base}-signing-for` : undefined}
                   required
                   className="mt-0.5 size-5 shrink-0"
                   checked={state.agreed}

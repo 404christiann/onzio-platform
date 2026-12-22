@@ -33,7 +33,8 @@ function isHeldPublicSiteRequest(pathname: string, method: string, slug: string)
     isInternalClubPath(pathname, slug) ||
     (pathname === "/api/register" && method === "POST") ||
     (pathname === "/api/waivers/sign" && method === "POST") ||
-    (pathname === "/api/signups/submit" && method === "POST");
+    (pathname === "/api/signups/submit" && method === "POST") ||
+    (pathname === "/api/signups/checkout" && method === "POST");
 }
 
 /** True only when club_access positively reports an operator hold. A failed or

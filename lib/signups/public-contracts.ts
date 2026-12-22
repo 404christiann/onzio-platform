@@ -1,9 +1,9 @@
 import { z } from "zod";
 import type { PaymentProviderId } from "@/lib/signups/payment-provider";
 
-// Public sign-up contracts: the submit request, the views the public pages render, the per-field
+// Public sign-up contracts: the submit and checkout requests, the views the public pages render, the per-field
 // answer validator, the error taxonomy and the canonical spot status. Shared by the service, the
-// submit route and the public form, so the browser and the server validate the same way.
+// public routes and the public form, so the browser and the server validate the same way.
 
 export const SIGNUP_FIELD_TYPES = [
   "name",
@@ -67,6 +67,9 @@ export const submitSignupRequestSchema = z
     inlineWaivers: z.array(inlineWaiverSignatureSchema).max(50),
   })
   .strict();
+
+/** POST /api/signups/checkout: "Pay now". The status token is the only credential. */
+export const startSignupCheckoutRequestSchema = z.object({ statusToken: z.string().min(1).max(128) }).strict();
 
 export type InlineWaiverSignatureInput = z.infer<typeof inlineWaiverSignatureSchema>;
 export type SubmitSignupRequest = z.infer<typeof submitSignupRequestSchema>;
@@ -142,6 +145,9 @@ export type SubmitSignupResponse = {
   paymentAction: SignupPaymentAction;
 };
 
+/** What the browser does after "Pay now". */
+export type StartSignupCheckoutResponse = { kind: "redirect"; checkoutUrl: string } | { kind: "processing" };
+
 // ---- Status view ------------------------------------------------------------------------------
 
 export type PublicSignupStatusWaiver = {
@@ -175,8 +181,13 @@ export type PublicSignupStatusView = {
   } | null;
   manualMethods: Array<{ id: string; label: string; instructions: string | null; linkUrl: string | null }>;
   highlightedMethodId: string | null;
-  /** A provider method is enabled and no payment or hold exists yet: online checkout lands here. */
-  providerCheckoutPending: boolean;
+  /** The spots ran out before this sign-up was paid. */
+  isFull: boolean;
+  /**
+   * Paying online for an unpaid sign-up: "available" offers Pay now, "confirming" means the family
+   * just came back from checkout and the provider has not confirmed yet, null means not offered.
+   */
+  onlinePayment: "available" | "confirming" | null;
   waivers: PublicSignupStatusWaiver[];
 };
 
@@ -216,6 +227,14 @@ export function coreEmailField<T extends Pick<PublicSignupField, "type" | "isCor
   participantType: SignupParticipantType,
 ): T | null {
   return applicableFields(fields, participantType).find((field) => field.type === "email" && field.isCore) ?? null;
+}
+
+/** The applicable core question that asks for the participant's name, if the form has one. */
+export function coreNameField<T extends Pick<PublicSignupField, "type" | "isCore" | "participantScope" | "position">>(
+  fields: readonly T[],
+  participantType: SignupParticipantType,
+): T | null {
+  return applicableFields(fields, participantType).find((field) => field.type === "name" && field.isCore) ?? null;
 }
 
 /** Normalizes form_fields.options (strings, or { value, label } objects) for a dropdown. */
@@ -369,13 +388,16 @@ export const SIGNUP_PUBLIC_ERROR_STATUS = {
   WAIVER_SIGNATURE_REQUIRED: 400,
   SIGNUP_SITE_NOT_FOUND: 404,
   FORM_NOT_FOUND: 404,
+  SIGNUP_NOT_FOUND: 404,
   FORM_NOT_OPEN: 409,
   FORM_FULL: 409,
   SUBMISSION_CONFLICT: 409,
   WAIVER_VERSION_CHANGED: 409,
   WAIVER_VERSION_NOT_FOUND: 409,
   PAYMENT_METHODS_UNAVAILABLE: 409,
+  PAYMENT_NOT_DUE: 409,
   SIGNUP_OPERATION_FAILED: 500,
+  CHECKOUT_UNAVAILABLE: 503,
 } as const;
 
 export type SignupPublicErrorCode = keyof typeof SIGNUP_PUBLIC_ERROR_STATUS;
@@ -393,12 +415,15 @@ const ERROR_MESSAGES: Record<SignupPublicErrorCode, string> = {
   WAIVER_SIGNATURE_REQUIRED: "Sign every required waiver to continue.",
   SIGNUP_SITE_NOT_FOUND: "This club site was not found.",
   FORM_NOT_FOUND: "This sign-up form was not found.",
+  SIGNUP_NOT_FOUND: "This sign-up was not found.",
   FORM_NOT_OPEN: "This form is not accepting sign-ups.",
   FORM_FULL: "This form is full.",
   SUBMISSION_CONFLICT: "This submission was already used for a different form. Reload the page and try again.",
   WAIVER_VERSION_CHANGED: "A waiver was updated after this page loaded. Reload the page and review it again.",
   WAIVER_VERSION_NOT_FOUND: "A waiver was updated after this page loaded. Reload the page and review it again.",
   PAYMENT_METHODS_UNAVAILABLE: "Payment is not available for this form right now. Contact the club for help.",
+  PAYMENT_NOT_DUE: "No payment is due for this sign-up. Reload the page to see its status.",
+  CHECKOUT_UNAVAILABLE: "Online payment could not open. Try again in a minute, or contact the club.",
   SIGNUP_OPERATION_FAILED: "The sign-up could not be completed. Please try again.",
 };
 

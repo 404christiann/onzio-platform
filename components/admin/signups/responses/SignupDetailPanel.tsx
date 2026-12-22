@@ -217,7 +217,7 @@ export function SignupDetailPanel({
     }
     setBusy(kind);
     setNotice(null);
-    const result = await signupsRequest<{ hasActiveHold?: boolean }>(`${base}/${kind}` as const, {
+    const result = await signupsRequest(`${base}/${kind}` as const, {
       method: "POST",
       body: { ...payload, operationId: tracker.idFor(kind, payload) },
     });
@@ -228,14 +228,7 @@ export function SignupDetailPanel({
     }
     tracker.settle();
     setActive(null);
-    setNotice(
-      kind === "cancel" && result.data.hasActiveHold
-        ? {
-            tone: "warning",
-            text: "Sign-up canceled. A card authorization is still on hold; Onzio releases it automatically, so the family is not charged.",
-          }
-        : { tone: "success", text: SUCCESS_COPY[kind] },
-    );
+    setNotice({ tone: "success", text: SUCCESS_COPY[kind] });
     await reload();
     onChanged?.();
   }
@@ -306,7 +299,7 @@ export function SignupDetailPanel({
         {row.has_active_hold && (
           <div className="mt-3">
             <InlineNotice tone="info">
-              A card payment is on hold for this sign-up. It is settled automatically; you cannot mark it paid or waive it meanwhile.
+              A card payment is on hold for this sign-up. It is settled automatically; you cannot mark it paid, waive it or cancel the sign-up meanwhile.
             </InlineNotice>
           </div>
         )}
@@ -338,7 +331,7 @@ export function SignupDetailPanel({
             </Button>
           )}
           {!row.cancelled_at && (
-            <Button type="button" variant="outline" className="min-h-11 text-destructive" disabled={busy !== null} onClick={() => openAction("cancel")}>
+            <Button type="button" variant="outline" className="min-h-11 text-destructive" disabled={row.has_active_hold || busy !== null} onClick={() => openAction("cancel")}>
               Cancel sign-up
             </Button>
           )}
@@ -350,7 +343,6 @@ export function SignupDetailPanel({
             {active === "cancel" && (
               <p className="text-sm text-muted-foreground">
                 This releases the spot. The family keeps their sign-up record.
-                {row.has_active_hold ? " The card hold is released automatically, so they are not charged." : ""}
               </p>
             )}
             {active === "mark-paid" && (

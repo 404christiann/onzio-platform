@@ -248,6 +248,16 @@ async function attemptFor(signupId: string, checkout: string, captureMode = "man
   });
 }
 
+/** A second live checkout for one payment, as only a session opened outside create_payment_attempt could leave. */
+async function strayAttempt(paymentId: string, checkout: string): Promise<Json> {
+  const stored = await row(
+    `insert into onzio.signup_payment_attempts (club_id, payment_id, provider, environment, provider_checkout_id, capture_mode, expires_at, outcome)
+     values ($1, $2, 'stripe', 'test', $3, 'manual', now() + interval '1 hour', 'open') returning id`,
+    [ALPHA, paymentId, checkout],
+  );
+  return { attempt_id: stored.id };
+}
+
 async function authorize(checkout: string, intent: string): Promise<Json> {
   await asService();
   return rpc("record_payment_attempt_authorized", {
@@ -887,6 +897,46 @@ describe("waivers and signup_list waiver statuses", () => {
     });
     expect(view.waiver_statuses[1]).toMatchObject({ waiver_id: photo.waiver_id, match_kind: "email", signed_for_name: "Kid One" });
   });
+
+  it("never counts a minor as signed by a parent's email alone, even for a waiver attached after the sign-up", async () => {
+    const liability = await publishWaiver("Liability waiver");
+    const formId = await openForm({ waiver_ids: [liability.waiver_id] });
+    const sign = (extra: Json) =>
+      rpc("sign_waiver", {
+        p_club_id: ALPHA,
+        p_waiver_id: liability.waiver_id,
+        p_waiver_version_id: liability.version_id,
+        p_signer_email: "parent.one@example.com",
+        p_typed_name: "Pat Parent",
+        ...extra,
+      });
+    await asService();
+    await sign({ p_signed_for_name: "Kid One" });
+    const sibling = await submit(formId, { email: "parent.one@example.com", participantType: "minor" });
+    const list = async () => {
+      await asUser(OWNER);
+      return (await q("select * from onzio.signup_list where signup_id = $1", [sibling.signup_id])).rows[0];
+    };
+
+    let view = await list();
+    expect(view).toMatchObject({
+      waivers_required_count: 1,
+      waivers_signed_count: 0,
+      all_waivers_signed: false,
+      has_email_matched_waiver: false,
+      email_matched_signed_for_names: [],
+    });
+    expect(view.waiver_statuses).toEqual([
+      expect.objectContaining({ waiver_id: liability.waiver_id, signed: false, match_kind: null, signature_id: null, signed_for_name: null }),
+    ]);
+
+    // A signature made for this sign-up counts.
+    await asService();
+    await sign({ p_signed_for_name: "Kid Two", p_signup_id: sibling.signup_id });
+    view = await list();
+    expect(view).toMatchObject({ waivers_signed_count: 1, all_waivers_signed: true, has_email_matched_waiver: false });
+    expect(view.waiver_statuses[0]).toMatchObject({ match_kind: "direct", signed_for_name: "Kid Two" });
+  });
 });
 
 describe("spot limits and the authorize-first payment lifecycle", () => {
@@ -897,6 +947,41 @@ describe("spot limits and the authorize-first payment lifecycle", () => {
       prices: [{ label: "Camp", amount_cents: 20000 }],
       payment_method_ids: [methods.stripe],
     });
+
+  it("allows one live checkout per payment, and a new one once it is released", async () => {
+    const formId = await openForm({ collect_payment: true, prices: [{ label: "Full", amount_cents: 1000 }], payment_method_ids: [methods.cash] });
+    const signup = await submit(formId, { priceId: await priceId(formId, "Full") });
+    await attemptFor(signup.signup_id, "cs_live_one", "automatic");
+    const second = {
+      p_club_id: ALPHA,
+      p_signup_id: signup.signup_id,
+      p_provider: "stripe",
+      p_environment: "test",
+      p_provider_checkout_id: "cs_live_two",
+      p_capture_mode: "automatic",
+      p_expires_at: new Date(Date.now() + 3600_000).toISOString(),
+    };
+    await asService();
+    await expectRpcFailure("55000", "create_payment_attempt", second, "PAYMENT_ATTEMPT_ACTIVE");
+    expect(await attemptFor(signup.signup_id, "cs_live_one", "automatic")).toMatchObject({ outcome: "open", already_existed: true });
+    await asService();
+    await rpc("release_payment_attempt", { p_club_id: ALPHA, p_provider: "stripe", p_outcome: "expired", p_provider_checkout_id: "cs_live_one" });
+    expect(await rpc("create_payment_attempt", second)).toMatchObject({ outcome: "open", already_existed: false });
+  });
+
+  it("refunds money that arrives after staff cancelled the sign-up, even from a checkout still open", async () => {
+    const formId = await openForm({ collect_payment: true, prices: [{ label: "Full", amount_cents: 1000 }], payment_method_ids: [methods.cash] });
+    const signup = await submit(formId, { priceId: await priceId(formId, "Full") });
+    const open = await attemptFor(signup.signup_id, "cs_cancelled", "automatic");
+    await asUser(OWNER);
+    await rpc("cancel_signup", { p_club_id: ALPHA, p_signup_id: signup.signup_id });
+    expect(await confirmCaptured("pi_cancelled", "cs_cancelled")).toMatchObject({
+      action: "refund_released",
+      reason: "SIGNUP_CANCELLED",
+      attempt_id: open.attempt_id,
+    });
+    expect(await payment(signup.signup_id)).toMatchObject({ status: "unpaid", spot_confirmed_at: null });
+  });
 
   it("does not hold a spot for an unpaid signup on a capped form", async () => {
     const formId = await cappedPaid();
@@ -978,6 +1063,7 @@ describe("spot limits and the authorize-first payment lifecycle", () => {
     const a1 = await attemptFor(one.signup_id, "cs_test_one");
     expect(a1).toMatchObject({ outcome: "open", already_existed: false });
     expect(await attemptFor(one.signup_id, "cs_test_one")).toMatchObject({ attempt_id: a1.attempt_id, already_existed: true });
+    const late = await submit(formId, { priceId: price });
     const a2 = await attemptFor(two.signup_id, "cs_test_two");
     expect(await spotsTaken(formId)).toBe(0);
 
@@ -998,7 +1084,7 @@ describe("spot limits and the authorize-first payment lifecycle", () => {
       "create_payment_attempt",
       {
         p_club_id: ALPHA,
-        p_signup_id: two.signup_id,
+        p_signup_id: late.signup_id,
         p_provider: "stripe",
         p_environment: "test",
         p_provider_checkout_id: "cs_test_two_b",
@@ -1034,8 +1120,8 @@ describe("spot limits and the authorize-first payment lifecycle", () => {
     // The spot is free again: a new signup takes it through authorize, capture and confirmation.
     const three = await submit(formId, { priceId: price });
     const a4 = await attemptFor(three.signup_id, "cs_test_four");
-    const a5 = await attemptFor(three.signup_id, "cs_test_five");
-    const a6 = await attemptFor(three.signup_id, "cs_test_six");
+    const a5 = await strayAttempt(three.payment_id, "cs_test_five");
+    const a6 = await strayAttempt(three.payment_id, "cs_test_six");
     await authorize("cs_test_four", "pi_test_four");
     await asService();
     await rpc("mark_payment_attempt_capturing", { p_club_id: ALPHA, p_attempt_id: a4.attempt_id });
@@ -1362,7 +1448,7 @@ describe("money buttons: owner/admin only, fresh session, tenant isolated, idemp
     expect((await payment(signup.signup_id)).status).toBe("unpaid");
   });
 
-  it("refuses to undo a provider payment and to mark paid while a provider hold is active", async () => {
+  it("refuses to undo a provider payment, and to mark paid, waive or cancel while a provider hold is active", async () => {
     const formId = await paidForm();
     const price = await priceId(formId, "Full season");
     const provider = await submit(formId, { priceId: price });
@@ -1379,7 +1465,7 @@ describe("money buttons: owner/admin only, fresh session, tenant isolated, idemp
     await asUser(OWNER);
     await expectRpcFailure("55000", "mark_signup_payment_paid", { p_club_id: ALPHA, p_signup_id: held.signup_id }, "PAYMENT_HOLD_ACTIVE");
     await expectRpcFailure("55000", "waive_signup_payment", { p_club_id: ALPHA, p_signup_id: held.signup_id }, "PAYMENT_HOLD_ACTIVE");
-    expect(await rpc("cancel_signup", { p_club_id: ALPHA, p_signup_id: held.signup_id })).toMatchObject({ has_active_hold: true });
+    await expectRpcFailure("55000", "cancel_signup", { p_club_id: ALPHA, p_signup_id: held.signup_id }, "PAYMENT_HOLD_ACTIVE");
   });
 
   it("shows signup_list rows only to the club's own fresh-session staff", async () => {
