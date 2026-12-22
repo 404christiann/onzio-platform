@@ -14,8 +14,8 @@ import { closeOpenSignupCheckout } from "@/lib/signups/stripe-payment-provider";
 
 export const dynamic = "force-dynamic";
 
-// POST: cancel a sign-up and release its spot (onzio.cancel_signup; a repeat is a no-op). When a
-// card authorization is still held, hasActiveHold is true: the payment reconcile job releases it.
+// POST: cancel a sign-up and release its spot (onzio.cancel_signup; a repeat is a no-op). Refused
+// while a card is held. A card checkout the family still has open is closed afterwards.
 
 export async function POST(request: Request, { params }: { params: Promise<{ signupId: string }> }) {
   const auth = await requireSignupsAdminAuthorization(request, { requireSameOrigin: true });
@@ -39,7 +39,6 @@ export async function POST(request: Request, { params }: { params: Promise<{ sig
     signupId: result.data.signup_id,
     cancelledAt: result.data.cancelled_at,
     cancelledBy: result.data.cancelled_by,
-    hasActiveHold: result.data.has_active_hold === true,
     operationId,
   });
 }

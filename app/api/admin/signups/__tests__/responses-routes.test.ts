@@ -302,9 +302,9 @@ describe("money buttons and cancel call the exact M1b RPCs through the user-scop
     expect(mocks.closeOpenSignupCheckout).not.toHaveBeenCalled();
   });
 
-  it("surfaces hasActiveHold on cancel", async () => {
+  it("returns who canceled the sign-up and when", async () => {
     mocks.rpc.mockResolvedValue({
-      data: { signup_id: SIGNUP_ID, cancelled_at: "2026-12-02T00:00:00Z", cancelled_by: USER_ID, has_active_hold: true },
+      data: { signup_id: SIGNUP_ID, cancelled_at: "2026-12-02T00:00:00Z", cancelled_by: USER_ID, has_active_hold: false },
       error: null,
     });
     const response = await cancelRoute.POST(request(`/${SIGNUP_ID}/cancel`, "POST", { operationId: OPERATION_ID }), params());
@@ -312,7 +312,6 @@ describe("money buttons and cancel call the exact M1b RPCs through the user-scop
       signupId: SIGNUP_ID,
       cancelledAt: "2026-12-02T00:00:00Z",
       cancelledBy: USER_ID,
-      hasActiveHold: true,
       operationId: OPERATION_ID,
     });
     expect(mocks.rpc).toHaveBeenCalledWith("cancel_signup", { p_club_id: CLUB_ID, p_signup_id: SIGNUP_ID, p_operation_id: OPERATION_ID });
@@ -322,6 +321,7 @@ describe("money buttons and cancel call the exact M1b RPCs through the user-scop
   it.each([
     ["mark-paid", "FORM_FULL", "P0001", 409],
     ["mark-paid", "PAYMENT_HOLD_ACTIVE", "55000", 409],
+    ["cancel", "PAYMENT_HOLD_ACTIVE", "55000", 409],
     ["waive", "SIGNUP_CANCELLED", "55000", 409],
     ["undo-mark-paid", "CANNOT_UNDO_PROVIDER_PAYMENT", "55000", 409],
     ["undo-mark-paid", "PAYMENT_NOT_PAID", "55000", 409],

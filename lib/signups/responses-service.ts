@@ -340,7 +340,6 @@ export type SignupCancelResult = {
   signup_id: string;
   cancelled_at: string;
   cancelled_by: string | null;
-  has_active_hold: boolean;
 };
 
 async function callRpc<T>(name: string, args: Record<string, unknown>): Promise<RpcResult<T>> {

@@ -1448,7 +1448,7 @@ describe("money buttons: owner/admin only, fresh session, tenant isolated, idemp
     expect((await payment(signup.signup_id)).status).toBe("unpaid");
   });
 
-  it("refuses to undo a provider payment and to mark paid while a provider hold is active", async () => {
+  it("refuses to undo a provider payment, and to mark paid, waive or cancel while a provider hold is active", async () => {
     const formId = await paidForm();
     const price = await priceId(formId, "Full season");
     const provider = await submit(formId, { priceId: price });
@@ -1465,7 +1465,7 @@ describe("money buttons: owner/admin only, fresh session, tenant isolated, idemp
     await asUser(OWNER);
     await expectRpcFailure("55000", "mark_signup_payment_paid", { p_club_id: ALPHA, p_signup_id: held.signup_id }, "PAYMENT_HOLD_ACTIVE");
     await expectRpcFailure("55000", "waive_signup_payment", { p_club_id: ALPHA, p_signup_id: held.signup_id }, "PAYMENT_HOLD_ACTIVE");
-    expect(await rpc("cancel_signup", { p_club_id: ALPHA, p_signup_id: held.signup_id })).toMatchObject({ has_active_hold: true });
+    await expectRpcFailure("55000", "cancel_signup", { p_club_id: ALPHA, p_signup_id: held.signup_id }, "PAYMENT_HOLD_ACTIVE");
   });
 
   it("shows signup_list rows only to the club's own fresh-session staff", async () => {

@@ -83,7 +83,7 @@ export const SIGNUPS_ERROR_MESSAGES: Readonly<Record<string, string>> = {
   PAYMENT_NOT_UNPAID: "This payment is no longer unpaid. Reload the sign-up to see where it stands.",
   PAYMENT_NOT_PAID: "This payment is not marked paid. Reload the sign-up to see where it stands.",
   PAYMENT_HOLD_ACTIVE:
-    "A card payment is already on hold for this sign-up. Let it finish instead of marking it paid or waived.",
+    "A card payment is already on hold for this sign-up. Wait for it to finish, then try again.",
   CANNOT_UNDO_PROVIDER_PAYMENT: "This payment came through a payment provider, so it can only be refunded, not undone.",
   FORM_FULL: "This form is full. Cancel another sign-up or raise the cap before confirming this spot.",
   INVALID_REFUND_AMOUNT:

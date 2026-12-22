@@ -8,13 +8,15 @@
 --    checkout still returns the stored attempt.
 -- 3. onzio_private.confirm_payment_attempt_captured returns the money when the signup was cancelled while
 --    its checkout was still open. It was kept, with no spot.
+-- 4. onzio_private.cancel_signup is refused while a card is held (PAYMENT_HOLD_ACTIVE), as mark paid and
+--    waive already are. The hold was captured anyway, charging the family for a cancelled signup.
 --
 -- Everything is create or replace: view columns and options, function signatures, return shapes and
 -- grants are unchanged, and no table or row is touched.
 --
 -- ROLLBACK NOTES: from 20261219120000_signups_rpcs_and_views.sql, re-run the statements for
--- onzio.signup_list (as "create or replace view"), onzio_private.create_payment_attempt and
--- onzio_private.confirm_payment_attempt_captured, then notify pgrst, 'reload schema'. No data changes.
+-- onzio.signup_list (as "create or replace view"), onzio_private.create_payment_attempt,
+-- onzio_private.confirm_payment_attempt_captured and onzio_private.cancel_signup, then notify pgrst, 'reload schema'. No data changes.
 
 -- 1. Email matches are for adults -------------------------------------------------------------------
 
@@ -354,6 +356,52 @@ begin
     'action', 'confirmed', 'attempt_id', v_attempt.id, 'payment_id', v_payment.id,
     'signup_id', v_signup.id, 'spot_confirmed_at', v_signup.spot_confirmed_at, 'already_applied', false
   );
+end;
+$$;
+
+-- 4. No cancel while a card is held -------------------------------------------------------------------
+
+create or replace function onzio_private.cancel_signup(p_club_id uuid, p_signup_id uuid, p_operation_id uuid)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_receipt jsonb;
+  v_signup onzio.signups;
+  v_result jsonb;
+begin
+  perform onzio_private.assert_signups_admin(p_club_id);
+  v_receipt := onzio_private.check_signup_receipt(p_club_id, p_operation_id, 'cancel_signup');
+  if v_receipt is not null then
+    return v_receipt;
+  end if;
+
+  select s.* into v_signup from onzio.signups s where s.club_id = p_club_id and s.id = p_signup_id;
+  if not found then
+    raise exception 'SIGNUP_NOT_FOUND' using errcode = 'P0002';
+  end if;
+  perform onzio_private.lock_form(p_club_id, v_signup.form_id);
+  -- A held card is about to be captured: it would be charged for a cancelled signup.
+  if onzio_private.signup_has_active_hold(p_club_id, p_signup_id) then
+    raise exception 'PAYMENT_HOLD_ACTIVE' using errcode = '55000';
+  end if;
+  update onzio.signups s
+  set cancelled_at = coalesce(s.cancelled_at, pg_catalog.now()),
+      cancelled_by = case when s.cancelled_at is null then auth.uid() else s.cancelled_by end
+  where s.club_id = p_club_id and s.id = p_signup_id
+  returning s.* into v_signup;
+
+  -- has_active_hold is always false here; it stays for callers that read it.
+  v_result := pg_catalog.jsonb_build_object(
+    'signup_id', v_signup.id,
+    'cancelled_at', v_signup.cancelled_at,
+    'cancelled_by', v_signup.cancelled_by,
+    'has_active_hold', onzio_private.signup_has_active_hold(p_club_id, p_signup_id)
+  );
+  perform onzio_private.store_signup_receipt(p_club_id, p_operation_id, 'cancel_signup', v_result);
+  return v_result;
 end;
 $$;
 
