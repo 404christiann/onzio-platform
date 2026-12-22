@@ -7,7 +7,7 @@ import {
   coreEmailField,
   fixedParticipantType,
   formatUsdCents,
-  participantNameFromAnswers,
+  coreNameField,
   SIGNUP_PENDING_PAYMENT_NOTICE,
   SIGNUP_TYPED_NAME_MAX,
   SIGNUP_TYPED_NAME_MIN,
@@ -182,11 +182,10 @@ export function PublicSignupFormClient({ clubName, form }: PublicSignupFormClien
   const selectedMethod = form.paymentMethods.find((method) => method.id === paymentMethodId) ?? null;
 
   // A minor's waiver covers the participant named above; the server takes the name from there too.
-  const participantName = participantType === "minor"
-    ? participantNameFromAnswers(Object.fromEntries(fields.map((field) => [field.key, answers[field.key]])))
-    : "";
-  const asksParticipantName = participantType === "minor" && fields.some((field) =>
-    field.required && participantNameFromAnswers({ [field.key]: "x" }) !== "");
+  const nameField = participantType === "minor" ? coreNameField(fields, participantType) : null;
+  const nameAnswer = nameField ? answers[nameField.key] : null;
+  const participantName = typeof nameAnswer === "string" ? nameAnswer.trim() : "";
+  const showsParticipantName = participantName !== "" || nameField?.required === true;
 
   const waiverFor = (waiverId: string): WaiverState =>
     waiverState[waiverId] ?? { agreed: false, typedName: "", signedForName: "" };
@@ -480,8 +479,8 @@ export function PublicSignupFormClient({ clubName, form }: PublicSignupFormClien
                   onChange={(event) => setWaiver(waiver.waiverId, { typedName: event.target.value })}
                 />
               </div>
-              {participantName || asksParticipantName ? (
-                <p className="text-sm text-gray-800">
+              {showsParticipantName ? (
+                <p id={`${base}-signing-for`} className="text-sm text-gray-800">
                   Signing for:{" "}
                   {participantName
                     ? <strong className="ph-no-capture font-semibold [overflow-wrap:anywhere]">{participantName}</strong>
@@ -510,6 +509,7 @@ export function PublicSignupFormClient({ clubName, form }: PublicSignupFormClien
                 <input
                   id={`${base}-agree`}
                   type="checkbox"
+                  aria-describedby={showsParticipantName ? `${base}-signing-for` : undefined}
                   required
                   className="mt-0.5 size-5 shrink-0"
                   checked={state.agreed}

@@ -192,6 +192,7 @@ export type SignupPaymentStore = {
   findAttemptByCheckout(clubId: string, checkoutSessionId: string): Promise<AttemptRecord | null>;
   /** The newest checkout attempt for one payment, whatever its outcome. */
   findLatestAttempt(clubId: string, paymentId: string): Promise<AttemptRecord | null>;
+  findPaymentForSignup(clubId: string, signupId: string): Promise<{ id: string } | null>;
   findPayment(clubId: string, paymentId: string): Promise<PaymentRecord | null>;
   findPaymentByProviderId(clubId: string, providerPaymentId: string): Promise<PaymentRecord | null>;
   listReconcileCandidates(input: {
@@ -373,6 +374,11 @@ export function createSignupPaymentStore(client?: SignupPaymentsClient): SignupP
           .order("created_at", { ascending: false })
           .limit(1)
           .maybeSingle(),
+      );
+    },
+    async findPaymentForSignup(clubId, signupId) {
+      return read<{ id: string } | null>(
+        table("signup_payments").select("id").eq("club_id", clubId).eq("signup_id", signupId).maybeSingle(),
       );
     },
     async findPayment(clubId, paymentId) {

@@ -4,9 +4,9 @@ import {
 } from "@/lib/email/resend-client";
 
 // A payment reminder for one unpaid sign-up, sent by club staff from the sign-ups list. It names
-// the club, the form, the price and amount due, and how to pay (each manual way to pay the form
-// offers, or the confirmation email's link for online payment). It never carries a status link: only the hash of the status token is stored, so there
-// is no link to send, and none is ever made up.
+// the club, the form, the price and amount due, and how to pay: each manual way to pay the form offers,
+// and the confirmation email's link for online payment. It never carries a status link: only the hash
+// of the status token is stored, so there is no link to send, and none is ever made up.
 
 export type SignupPaymentReminderMethod = {
   label: string;

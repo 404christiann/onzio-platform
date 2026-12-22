@@ -36,7 +36,7 @@ describe("the poster migration", () => {
       "20261218120000_signups_expand_schema.sql",
       "20261219120000_signups_rpcs_and_views.sql",
       "20261219130000_waiver_signature_request_idempotency.sql",
-      "20261222120000_signup_list_minor_email_match.sql",
+      "20261222120000_signups_minor_match_and_single_checkout.sql",
     ]);
   });
 

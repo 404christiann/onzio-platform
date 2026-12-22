@@ -8,11 +8,11 @@ import {
 import { createStripeSignupPaymentProvider } from "@/lib/signups/stripe-payment-provider";
 import {
   coreEmailField,
+  coreNameField,
   deriveSignupSpotStatus,
   failSignup,
   isParticipantTypeAllowed,
   normalizeFieldOptions,
-  participantNameFromAnswers,
   SIGNUP_FIELD_TYPES,
   SIGNUP_PENDING_PAYMENT_NOTICE,
   signupPublicErrorFromDatabase,
@@ -42,11 +42,12 @@ import {
 import { createServiceRoleClient } from "@/lib/supabase-service-role";
 import { hashWaiverContent } from "@/lib/waiver-tokens";
 
-// Public sign-ups. The only sign-ups module on the service-role boundary: every query is scoped by
-// the club resolved from the trusted host (never a client-supplied club), reads are limited to what
-// the public form and the token-authenticated status page show, and the single write is
-// onzio.submit_signup, which is granted to service_role only. The raw status token is returned to
-// the participant once and never stored or logged; the database keeps its SHA-256 only.
+// Public sign-ups, on the service-role boundary: every query is scoped by the club resolved from the
+// trusted host (never a client-supplied club), reads are limited to what the public form and the
+// token-authenticated status page show, and the single write is onzio.submit_signup, which is granted
+// to service_role only. "Pay now" on the status page goes through the payment provider's adapter,
+// which records its own attempts. The raw status token is returned to the participant once and never
+// stored or logged; the database keeps its SHA-256 only.
 
 type DatabaseError = { code?: string; message?: string } | null;
 type QueryResult = { data: unknown; error: DatabaseError; count?: number | null };
@@ -401,7 +402,9 @@ function validateInlineWaiversOrFail(
 ) {
   // A minor's waiver covers the participant on this sign-up. The name comes from the answers, so it
   // can't differ from the sign-up; the typed name is used only when the form never asks for one.
-  const participantName = request.participantType === "minor" ? participantNameFromAnswers(answers) : "";
+  const nameField = request.participantType === "minor" ? coreNameField(form.fields, "minor") : null;
+  const nameAnswer = nameField ? answers[nameField.key] : null;
+  const participantName = typeof nameAnswer === "string" ? nameAnswer.trim() : "";
   const byWaiver = new Map<string, SubmitSignupRequest["inlineWaivers"][number]>();
   for (const signature of request.inlineWaivers) {
     if (byWaiver.has(signature.waiverId)) failSignup("INVALID_INLINE_WAIVER");
@@ -621,22 +624,35 @@ async function loadSignupByToken(onzio: Onzio, clubId: string, rawToken: string)
   );
 }
 
+type PaymentDueRow = SignupListRow & { payment_id: string; amount_cents: number };
+
+/** Whether the sign-up still owes a payment that has not started: the one rule for showing and taking it. */
+function isPaymentDue(row: SignupListRow): row is PaymentDueRow {
+  return row.form_collect_payment
+    && row.cancelled_at === null
+    && row.spot_confirmed_at === null
+    && row.payment_id !== null
+    && row.payment_status === "unpaid"
+    && row.amount_cents !== null;
+}
+
 async function isFormFull(onzio: Onzio, clubId: string, row: Pick<SignupListRow, "form_id" | "form_capacity">) {
   return row.form_capacity !== null && (await countSpotsTaken(onzio, clubId, row.form_id)) >= row.form_capacity;
 }
 
-async function hasOpenCheckout(onzio: Onzio, clubId: string, paymentId: string): Promise<boolean> {
-  const latest = readOne<{ outcome: string }>(
+/** Whether the newest checkout is unsettled and still within its lifetime. */
+async function isCheckoutConfirming(onzio: Onzio, clubId: string, paymentId: string): Promise<boolean> {
+  const latest = readOne<{ outcome: string; expires_at: string }>(
     await onzio
       .from("signup_payment_attempts")
-      .select("outcome")
+      .select("outcome,expires_at")
       .eq("club_id", clubId)
       .eq("payment_id", paymentId)
       .order("created_at", { ascending: false })
       .limit(1)
       .maybeSingle(),
   );
-  return latest?.outcome === "open";
+  return latest?.outcome === "open" && Date.parse(latest.expires_at) > Date.now();
 }
 
 /** The status page for a raw token within the verified club. Never throws for a bad token. */
@@ -694,13 +710,14 @@ export async function loadPublicSignupStatus(input: {
     spotConfirmedAt: row.spot_confirmed_at,
     hasActiveHold,
   });
-  const awaitingPayment = spotStatus === "pending_payment" && row.payment_id !== null && row.payment_status === "unpaid";
-  const isFull = awaitingPayment && (await isFormFull(onzio, clubId, row));
-  let onlinePayment: PublicSignupStatusView["onlinePayment"] = null;
-  if (awaitingPayment && !isFull && methods.some((method) => method.kind === "provider")) {
-    const confirming = input.checkoutReturned === true && (await hasOpenCheckout(onzio, clubId, row.payment_id as string));
-    onlinePayment = confirming ? "confirming" : "available";
-  }
+  const awaitingPayment = isPaymentDue(row) && !hasActiveHold;
+  // Just back from checkout: until the provider confirms, neither "Pay now" nor "Full" is known to be true.
+  const confirming = awaitingPayment
+    && input.checkoutReturned === true
+    && (await isCheckoutConfirming(onzio, clubId, row.payment_id));
+  const isFull = awaitingPayment && !confirming && (await isFormFull(onzio, clubId, row));
+  const paysOnline = awaitingPayment && !isFull && methods.some((method) => method.kind === "provider");
+  const onlinePayment = confirming ? "confirming" : paysOnline ? "available" : null;
   const manualMethods = methods
     .filter((method) => method.kind === "manual")
     .map((method) => ({ id: method.id, label: method.label, instructions: method.instructions, linkUrl: method.linkUrl }));
@@ -773,9 +790,7 @@ export async function startPublicSignupCheckout(input: {
   const onzio = serviceSchema(input.client);
   const row = await loadSignupByToken(onzio, clubId, rawToken);
   if (!row) failSignup("SIGNUP_NOT_FOUND");
-  if (row.cancelled_at !== null || row.payment_id === null || row.payment_status !== "unpaid" || row.amount_cents === null) {
-    failSignup("PAYMENT_NOT_DUE");
-  }
+  if (!isPaymentDue(row)) failSignup("PAYMENT_NOT_DUE");
   if (row.has_active_hold === true) return { kind: "processing" };
 
   const [methods, isFull] = await Promise.all([

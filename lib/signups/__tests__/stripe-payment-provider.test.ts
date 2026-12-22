@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vite
 import type { CreateProviderCheckoutInput } from "@/lib/signups/payment-provider";
 import {
   buildSignupCheckoutSessionParams,
+  closeOpenSignupCheckout,
   createStripeSignupPaymentProvider,
   SIGNUP_CHECKOUT_LIFETIME_SECONDS,
 } from "@/lib/signups/stripe-payment-provider";
@@ -44,7 +45,7 @@ function checkoutInput(overrides: Partial<CreateProviderCheckoutInput> = {}): Cr
   };
 }
 
-let store: { findConnectByClub: Mock; createAttempt: Mock; findLatestAttempt: Mock; releaseAttempt: Mock };
+let store: { findConnectByClub: Mock; createAttempt: Mock; findLatestAttempt: Mock; findPaymentForSignup: Mock; releaseAttempt: Mock };
 let stripe: { checkout: { sessions: { create: Mock; expire: Mock; retrieve: Mock } } };
 let logs: string[];
 
@@ -64,6 +65,7 @@ beforeEach(() => {
     }),
     createAttempt: vi.fn().mockResolvedValue({ attempt_id: ATTEMPT, payment_id: PAYMENT, outcome: "open", already_existed: false }),
     findLatestAttempt: vi.fn().mockResolvedValue(null),
+    findPaymentForSignup: vi.fn(),
     releaseAttempt: vi.fn().mockResolvedValue({ action: "released", attempt_id: ATTEMPT, outcome: "expired" }),
   };
   stripe = {
@@ -266,24 +268,24 @@ describe("resuming a checkout from the status page", () => {
     },
   );
 
-  it("sends identical parameters and key for a double click, so Stripe opens one session", async () => {
-    let now = NOW_MS + 10_000;
-    const clicking = createStripeSignupPaymentProvider({
-      stripe: () => stripe as unknown as SignupStripeClient,
-      store: () => store as unknown as SignupPaymentStore,
-      config: () => ({ ledgerEnvironment: "test" }),
-      now: () => now,
-    });
-    await clicking.resumeCheckout(checkoutInput());
-    now += 1_500;
-    await clicking.resumeCheckout(checkoutInput());
-    const [first, second] = stripe.checkout.sessions.create.mock.calls;
-    expect(second).toEqual(first);
-    expect(first[0].expires_at * 1000 - now).toBeGreaterThanOrEqual(30 * 60 * 1000);
+  it("never reuses a key, so a retry is not answered with a session that was already closed", async () => {
+    await provider().resumeCheckout(checkoutInput());
+    await provider().resumeCheckout(checkoutInput());
+    const keys = stripe.checkout.sessions.create.mock.calls.map(([, options]) => options.idempotencyKey);
+    expect(new Set(keys).size).toBe(2);
+  });
 
-    now += 60_000;
-    await clicking.resumeCheckout(checkoutInput());
-    expect(stripe.checkout.sessions.create.mock.calls[2][1].idempotencyKey).not.toBe(first[1].idempotencyKey);
+  it("joins the other tab's checkout when both clicked at once, and closes its own", async () => {
+    store.findLatestAttempt.mockResolvedValueOnce(null).mockResolvedValue({
+      id: ATTEMPT, club_id: CLUB, payment_id: PAYMENT, provider_checkout_id: "cs_old", outcome: "open", capture_mode: "automatic",
+    });
+    store.createAttempt.mockRejectedValue(new SignupPaymentRpcError("PAYMENT_ATTEMPT_ACTIVE", "55000"));
+    oldSession({ status: "open" });
+    expect(await provider().resumeCheckout(checkoutInput())).toEqual({
+      kind: "redirect", provider: "stripe", checkoutUrl: OLD_URL, providerCheckoutId: "cs_old",
+    });
+    expect(stripe.checkout.sessions.create).toHaveBeenCalledTimes(1);
+    expect(stripe.checkout.sessions.expire).toHaveBeenCalledWith("cs_1", {}, { stripeAccount: ACCOUNT });
   });
 
   it("returns to the session that is still open instead of opening a second payable one", async () => {
@@ -347,6 +349,57 @@ describe("resuming a checkout from the status page", () => {
     store.findConnectByClub.mockResolvedValue(null);
     expect(await provider().resumeCheckout(checkoutInput())).toMatchObject({ kind: "unavailable" });
     expect(store.findLatestAttempt).not.toHaveBeenCalled();
+  });
+});
+
+describe("closing a checkout staff no longer want paid", () => {
+  const close = () =>
+    closeOpenSignupCheckout(
+      { clubId: CLUB, signupId: SIGNUP },
+      {
+        stripe: () => stripe as unknown as SignupStripeClient,
+        store: () => store as unknown as SignupPaymentStore,
+        config: () => ({ ledgerEnvironment: "test" }),
+      },
+    );
+  const attempt = (outcome: string) =>
+    store.findLatestAttempt.mockResolvedValue({ id: ATTEMPT, provider_checkout_id: "cs_old", outcome, capture_mode: "automatic" });
+
+  beforeEach(() => {
+    store.findPaymentForSignup.mockResolvedValue({ id: PAYMENT });
+  });
+
+  it("closes the open session and releases its attempt", async () => {
+    attempt("open");
+    stripe.checkout.sessions.retrieve.mockResolvedValue({ id: "cs_old", status: "open" });
+    await close();
+    expect(store.findPaymentForSignup).toHaveBeenCalledWith(CLUB, SIGNUP);
+    expect(stripe.checkout.sessions.expire.mock.calls[0][0]).toBe("cs_old");
+    expect(store.releaseAttempt).toHaveBeenCalledWith(expect.objectContaining({ checkoutSessionId: "cs_old", outcome: "expired" }));
+  });
+
+  it("leaves a completed session to its webhook, which returns the money", async () => {
+    attempt("open");
+    stripe.checkout.sessions.retrieve.mockResolvedValue({ id: "cs_old", status: "complete" });
+    await close();
+    expect(stripe.checkout.sessions.expire).not.toHaveBeenCalled();
+    expect(store.releaseAttempt).not.toHaveBeenCalled();
+  });
+
+  it("asks Stripe nothing when no checkout is open", async () => {
+    attempt("captured");
+    await close();
+    store.findPaymentForSignup.mockResolvedValue(null);
+    await close();
+    expect(stripe.checkout.sessions.retrieve).not.toHaveBeenCalled();
+  });
+
+  it("never fails the staff action it follows", async () => {
+    attempt("open");
+    stripe.checkout.sessions.retrieve.mockRejectedValue(new Error("stripe down"));
+    await expect(close()).resolves.toBeUndefined();
+    store.findPaymentForSignup.mockRejectedValue(new Error("db down"));
+    await expect(close()).resolves.toBeUndefined();
   });
 });
 

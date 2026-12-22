@@ -512,7 +512,7 @@ describe("submitPublicSignup", () => {
     ["old waiver version", () => ({ ...FREE_REQUEST, inlineWaivers: [signature({ waiverVersionId: OLD_VERSION })] }), "WAIVER_VERSION_CHANGED"],
     ["waiver digest mismatch", () => ({ ...FREE_REQUEST, inlineWaivers: [signature({ contentSha256: hashWaiverContent("Old text") })] }), "WAIVER_VERSION_CHANGED"],
     ["minor without any name to sign for", () => {
-      (db.tables.form_fields[0] as Row).field_key = "nickname";
+      Object.assign(db.tables.form_fields[0] as Row, { field_key: "nickname", is_core: false });
       return {
         ...FREE_REQUEST,
         answers: { ...FREE_REQUEST.answers, nickname: "Pat" },
@@ -544,8 +544,21 @@ describe("submitPublicSignup", () => {
     }
   });
 
+  it("finds the participant's question whatever it was renamed to, never another name question", async () => {
+    Object.assign(db.tables.form_fields[0] as Row, { field_key: "athlete_s_full_name", label: "Athlete's full name" });
+    Object.assign(db.tables.form_fields[2] as Row, { field_key: "full_name", label: "Parent's full name" });
+    await submit({
+      ...FREE_REQUEST,
+      answers: { ...FREE_REQUEST.answers, full_name: "Sam Guardian", athlete_s_full_name: "Pat Example" },
+      inlineWaivers: [signature({ signedForName: "Someone Else" })],
+    });
+    expect((db.rpc.mock.calls[0] as [string, Row])[1].p_inline_waivers).toEqual([
+      expect.objectContaining({ signed_for_name: "Pat Example" }),
+    ]);
+  });
+
   it("keeps the typed name for a minor when the form does not ask for the participant's name", async () => {
-    (db.tables.form_fields[0] as Row).field_key = "nickname";
+    Object.assign(db.tables.form_fields[0] as Row, { field_key: "nickname", is_core: false });
     await submit({
       ...FREE_REQUEST,
       answers: { ...FREE_REQUEST.answers, nickname: "Pat" },
@@ -731,7 +744,7 @@ describe("loadPublicSignupStatus", () => {
 
   it("says the payment is being confirmed after checkout, until the attempt settles", async () => {
     seedStatus();
-    const attempt = { club_id: CLUB_A, payment_id: PAYMENT, outcome: "open" };
+    const attempt = { club_id: CLUB_A, payment_id: PAYMENT, outcome: "open", expires_at: new Date(Date.now() + 60_000).toISOString() };
     db.tables.signup_payment_attempts = [attempt];
     const onlinePayment = async (returned: boolean) => {
       const state = await loadStatus(TOKEN, null, CLUB_A, returned);
@@ -740,6 +753,13 @@ describe("loadPublicSignupStatus", () => {
     expect(await onlinePayment(true)).toBe("confirming");
     // Opened from the email instead: the checkout may simply have been left.
     expect(await onlinePayment(false)).toBe("available");
+    // Not known yet, so it must not say Full either.
+    fillSpots();
+    expect(await onlinePayment(true)).toBe("confirming");
+    db.tables.signup_list = db.tables.signup_list.slice(0, 1);
+    // A bank payment can fail days later: past the checkout's lifetime, Pay now asks the provider again.
+    db.tables.signup_payment_attempts = [{ ...attempt, expires_at: new Date(Date.now() - 1).toISOString() }];
+    expect(await onlinePayment(true)).toBe("available");
     // A released attempt took no money, so an old ?checkout=success link still lets them pay.
     db.tables.signup_payment_attempts = [{ ...attempt, outcome: "cancelled" }];
     expect(await onlinePayment(true)).toBe("available");
@@ -821,6 +841,12 @@ describe("startPublicSignupCheckout", () => {
     ["free", { payment_id: null, payment_status: null, amount_cents: null, spot_confirmed_at: NOW }],
   ] as const)("refuses a %s sign-up", async (_label, overrides) => {
     seedStatus(overrides);
+    await expectSignupError(start(), "PAYMENT_NOT_DUE");
+    expect(resumeCheckout).not.toHaveBeenCalled();
+  });
+
+  it("refuses when the form no longer collects payment", async () => {
+    seedStatus({ form_collect_payment: false });
     await expectSignupError(start(), "PAYMENT_NOT_DUE");
     expect(resumeCheckout).not.toHaveBeenCalled();
   });

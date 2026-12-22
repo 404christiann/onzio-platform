@@ -2,6 +2,7 @@
 // records the signup, then asks the provider's adapter for a checkout. An unconfigured adapter
 // answers "unavailable" and the participant is sent to the status page instead. A real adapter
 // (for example Stripe Checkout) registers here without touching the submit route or the form UI.
+// "Pay now" on the status page asks the same adapter to resume.
 
 export const PAYMENT_PROVIDER_IDS = ["stripe", "square", "paypal"] as const;
 

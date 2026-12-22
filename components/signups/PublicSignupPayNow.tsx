@@ -4,7 +4,7 @@ import { useState, useTransition } from "react";
 
 import type { StartSignupCheckoutResponse } from "@/lib/signups/public-contracts";
 
-const FALLBACK_ERROR = "Online payment could not open. You have not been charged. Please try again.";
+const FALLBACK_ERROR = "Online payment could not open. Please try again.";
 
 function errorMessage(payload: unknown): string {
   const message = (payload as { error?: { message?: unknown } } | null)?.error?.message;
@@ -47,7 +47,7 @@ export function PublicSignupPayNow({ statusToken, amountLabel }: { statusToken: 
   }
 
   return (
-    <div className="grid gap-3">
+    <div className="space-y-3">
       <button
         type="button"
         onClick={payNow}
@@ -56,14 +56,16 @@ export function PublicSignupPayNow({ statusToken, amountLabel }: { statusToken: 
       >
         {pending ? "Opening checkout…" : amountLabel ? `Pay ${amountLabel} now` : "Pay now"}
       </button>
-      {message && (
-        <p
-          role={message.tone === "error" ? "alert" : "status"}
-          className={`rounded-lg border px-3 py-2 text-sm ${message.tone === "error" ? "border-red-300 bg-red-50 text-red-800" : "border-sky-300 bg-sky-50 text-sky-900"}`}
-        >
-          {message.text}
-        </p>
+      {message?.tone === "error" && (
+        <p role="alert" className="rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-800">{message.text}</p>
       )}
+      {/* Always mounted, so screen readers announce what changes inside it. */}
+      <div role="status">
+        {pending && <span className="sr-only">Opening checkout…</span>}
+        {message?.tone === "info" && (
+          <p className="rounded-lg border border-sky-300 bg-sky-50 px-3 py-2 text-sm text-sky-900">{message.text}</p>
+        )}
+      </div>
     </div>
   );
 }

@@ -24,7 +24,7 @@ const BANNER: Record<SignupSpotStatus, { title: string; className: string }> = {
 };
 
 const FULL_BANNER = {
-  title: "Full — the spots ran out before this sign-up was paid. You have not been charged.",
+  title: "Full — the spots ran out before this sign-up was paid. Any card payment is returned to you automatically.",
   className: "border-gray-300 bg-gray-100 text-gray-800",
 };
 const CONFIRMING_BANNER = {

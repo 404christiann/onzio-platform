@@ -445,7 +445,7 @@ export function resetPaymentReminderSlots(): void {
 
 /**
  * How a family can pay for this form: its enabled manual ways to pay (with instructions), and whether
- * it takes online payment. A form that links nothing uses the club's enabled manual ways to pay.
+ * it takes online payment.
  */
 export async function loadReminderPaymentOptions(
   supabase: UserClient,
@@ -462,7 +462,7 @@ export async function loadReminderPaymentOptions(
   if (enabled.error) throw new SignupsReadError("club_payment_methods");
   const linkedIds = new Set(rowsOf(linked).map((row) => str(row.method_id)));
   const all = rowsOf(enabled);
-  const manual = all.filter((row) => row.kind === "manual" && (linkedIds.size === 0 || linkedIds.has(str(row.id))));
+  const manual = all.filter((row) => row.kind === "manual" && linkedIds.has(str(row.id)));
   return {
     methods: manual.map((row) => ({
       label: str(row.label),

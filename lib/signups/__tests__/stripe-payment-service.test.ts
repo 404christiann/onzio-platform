@@ -97,6 +97,7 @@ function makeStore(): FakeStore {
     findAttemptByIntent: vi.fn().mockResolvedValue(null),
     findAttemptByCheckout: vi.fn().mockResolvedValue(null),
     findLatestAttempt: vi.fn(),
+    findPaymentForSignup: vi.fn(),
     findPayment: vi.fn().mockResolvedValue({
       id: PAYMENT, signup_id: SIGNUP, amount_cents: AMOUNT, currency: "usd", status: "unpaid",
     }),

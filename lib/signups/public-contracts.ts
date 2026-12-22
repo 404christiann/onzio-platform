@@ -1,9 +1,9 @@
 import { z } from "zod";
 import type { PaymentProviderId } from "@/lib/signups/payment-provider";
 
-// Public sign-up contracts: the submit request, the views the public pages render, the per-field
+// Public sign-up contracts: the submit and checkout requests, the views the public pages render, the per-field
 // answer validator, the error taxonomy and the canonical spot status. Shared by the service, the
-// submit route and the public form, so the browser and the server validate the same way.
+// public routes and the public form, so the browser and the server validate the same way.
 
 export const SIGNUP_FIELD_TYPES = [
   "name",
@@ -229,6 +229,14 @@ export function coreEmailField<T extends Pick<PublicSignupField, "type" | "isCor
   return applicableFields(fields, participantType).find((field) => field.type === "email" && field.isCore) ?? null;
 }
 
+/** The applicable core question that asks for the participant's name, if the form has one. */
+export function coreNameField<T extends Pick<PublicSignupField, "type" | "isCore" | "participantScope" | "position">>(
+  fields: readonly T[],
+  participantType: SignupParticipantType,
+): T | null {
+  return applicableFields(fields, participantType).find((field) => field.type === "name" && field.isCore) ?? null;
+}
+
 /** Normalizes form_fields.options (strings, or { value, label } objects) for a dropdown. */
 export function normalizeFieldOptions(raw: unknown): SignupFieldOption[] {
   if (!Array.isArray(raw)) return [];
@@ -256,22 +264,6 @@ export function deriveSignupSpotStatus(input: {
   if (input.spotConfirmedAt !== null) return "confirmed";
   if (input.hasActiveHold) return "hold_in_progress";
   return "pending_payment";
-}
-
-// ---- Participant name -------------------------------------------------------------------------
-
-const NAME_ANSWER_KEYS = ["participant_name", "name", "full_name", "player_name", "child_name"] as const;
-
-/** The participant's name from the answers (the core participant_name question first), or "". */
-export function participantNameFromAnswers(answers: Record<string, unknown> | null | undefined): string {
-  if (!answers) return "";
-  for (const key of NAME_ANSWER_KEYS) {
-    const value = answers[key];
-    if (typeof value === "string" && value.trim()) return value.trim();
-  }
-  const first = typeof answers.first_name === "string" ? answers.first_name.trim() : "";
-  const last = typeof answers.last_name === "string" ? answers.last_name.trim() : "";
-  return [first, last].filter(Boolean).join(" ");
 }
 
 // ---- Answer validation ------------------------------------------------------------------------
@@ -431,7 +423,7 @@ const ERROR_MESSAGES: Record<SignupPublicErrorCode, string> = {
   WAIVER_VERSION_NOT_FOUND: "A waiver was updated after this page loaded. Reload the page and review it again.",
   PAYMENT_METHODS_UNAVAILABLE: "Payment is not available for this form right now. Contact the club for help.",
   PAYMENT_NOT_DUE: "No payment is due for this sign-up. Reload the page to see its status.",
-  CHECKOUT_UNAVAILABLE: "Online payment could not open. You have not been charged. Try again in a minute, or contact the club.",
+  CHECKOUT_UNAVAILABLE: "Online payment could not open. Try again in a minute, or contact the club.",
   SIGNUP_OPERATION_FAILED: "The sign-up could not be completed. Please try again.",
 };
 

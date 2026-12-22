@@ -248,6 +248,16 @@ async function attemptFor(signupId: string, checkout: string, captureMode = "man
   });
 }
 
+/** A second live checkout for one payment, as only a session opened outside create_payment_attempt could leave. */
+async function strayAttempt(paymentId: string, checkout: string): Promise<Json> {
+  const stored = await row(
+    `insert into onzio.signup_payment_attempts (club_id, payment_id, provider, environment, provider_checkout_id, capture_mode, expires_at, outcome)
+     values ($1, $2, 'stripe', 'test', $3, 'manual', now() + interval '1 hour', 'open') returning id`,
+    [ALPHA, paymentId, checkout],
+  );
+  return { attempt_id: stored.id };
+}
+
 async function authorize(checkout: string, intent: string): Promise<Json> {
   await asService();
   return rpc("record_payment_attempt_authorized", {
@@ -938,6 +948,41 @@ describe("spot limits and the authorize-first payment lifecycle", () => {
       payment_method_ids: [methods.stripe],
     });
 
+  it("allows one live checkout per payment, and a new one once it is released", async () => {
+    const formId = await openForm({ collect_payment: true, prices: [{ label: "Full", amount_cents: 1000 }], payment_method_ids: [methods.cash] });
+    const signup = await submit(formId, { priceId: await priceId(formId, "Full") });
+    await attemptFor(signup.signup_id, "cs_live_one", "automatic");
+    const second = {
+      p_club_id: ALPHA,
+      p_signup_id: signup.signup_id,
+      p_provider: "stripe",
+      p_environment: "test",
+      p_provider_checkout_id: "cs_live_two",
+      p_capture_mode: "automatic",
+      p_expires_at: new Date(Date.now() + 3600_000).toISOString(),
+    };
+    await asService();
+    await expectRpcFailure("55000", "create_payment_attempt", second, "PAYMENT_ATTEMPT_ACTIVE");
+    expect(await attemptFor(signup.signup_id, "cs_live_one", "automatic")).toMatchObject({ outcome: "open", already_existed: true });
+    await asService();
+    await rpc("release_payment_attempt", { p_club_id: ALPHA, p_provider: "stripe", p_outcome: "expired", p_provider_checkout_id: "cs_live_one" });
+    expect(await rpc("create_payment_attempt", second)).toMatchObject({ outcome: "open", already_existed: false });
+  });
+
+  it("refunds money that arrives after staff cancelled the sign-up, even from a checkout still open", async () => {
+    const formId = await openForm({ collect_payment: true, prices: [{ label: "Full", amount_cents: 1000 }], payment_method_ids: [methods.cash] });
+    const signup = await submit(formId, { priceId: await priceId(formId, "Full") });
+    const open = await attemptFor(signup.signup_id, "cs_cancelled", "automatic");
+    await asUser(OWNER);
+    await rpc("cancel_signup", { p_club_id: ALPHA, p_signup_id: signup.signup_id });
+    expect(await confirmCaptured("pi_cancelled", "cs_cancelled")).toMatchObject({
+      action: "refund_released",
+      reason: "SIGNUP_CANCELLED",
+      attempt_id: open.attempt_id,
+    });
+    expect(await payment(signup.signup_id)).toMatchObject({ status: "unpaid", spot_confirmed_at: null });
+  });
+
   it("does not hold a spot for an unpaid signup on a capped form", async () => {
     const formId = await cappedPaid();
     const price = await priceId(formId, "Camp");
@@ -1018,6 +1063,7 @@ describe("spot limits and the authorize-first payment lifecycle", () => {
     const a1 = await attemptFor(one.signup_id, "cs_test_one");
     expect(a1).toMatchObject({ outcome: "open", already_existed: false });
     expect(await attemptFor(one.signup_id, "cs_test_one")).toMatchObject({ attempt_id: a1.attempt_id, already_existed: true });
+    const late = await submit(formId, { priceId: price });
     const a2 = await attemptFor(two.signup_id, "cs_test_two");
     expect(await spotsTaken(formId)).toBe(0);
 
@@ -1038,7 +1084,7 @@ describe("spot limits and the authorize-first payment lifecycle", () => {
       "create_payment_attempt",
       {
         p_club_id: ALPHA,
-        p_signup_id: two.signup_id,
+        p_signup_id: late.signup_id,
         p_provider: "stripe",
         p_environment: "test",
         p_provider_checkout_id: "cs_test_two_b",
@@ -1074,8 +1120,8 @@ describe("spot limits and the authorize-first payment lifecycle", () => {
     // The spot is free again: a new signup takes it through authorize, capture and confirmation.
     const three = await submit(formId, { priceId: price });
     const a4 = await attemptFor(three.signup_id, "cs_test_four");
-    const a5 = await attemptFor(three.signup_id, "cs_test_five");
-    const a6 = await attemptFor(three.signup_id, "cs_test_six");
+    const a5 = await strayAttempt(three.payment_id, "cs_test_five");
+    const a6 = await strayAttempt(three.payment_id, "cs_test_six");
     await authorize("cs_test_four", "pi_test_four");
     await asService();
     await rpc("mark_payment_attempt_capturing", { p_club_id: ALPHA, p_attempt_id: a4.attempt_id });

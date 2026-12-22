@@ -115,6 +115,7 @@ beforeEach(() => {
     findAttemptByIntent: vi.fn().mockResolvedValue(null),
     findAttemptByCheckout: vi.fn().mockResolvedValue(null),
     findLatestAttempt: vi.fn(),
+    findPaymentForSignup: vi.fn(),
     findPayment: vi.fn(),
     findPaymentByProviderId: vi.fn(),
     listReconcileCandidates: vi.fn().mockResolvedValue([]),

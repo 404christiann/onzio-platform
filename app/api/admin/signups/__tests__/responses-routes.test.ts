@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   revalidateClub: vi.fn(),
   createClubWaiverRequest: vi.fn(),
   sendSignupPaymentReminderEmail: vi.fn(),
+  closeOpenSignupCheckout: vi.fn(),
   verifiedClubRequestOrigin: vi.fn(),
   rpc: vi.fn(),
   from: vi.fn(),
@@ -24,6 +25,7 @@ vi.mock("@/lib/stripe-config", () => ({ verifiedClubRequestOrigin: mocks.verifie
 vi.mock("@/lib/email/send-signup-payment-reminder-email", () => ({
   sendSignupPaymentReminderEmail: mocks.sendSignupPaymentReminderEmail,
 }));
+vi.mock("@/lib/signups/stripe-payment-provider", () => ({ closeOpenSignupCheckout: mocks.closeOpenSignupCheckout }));
 
 import * as listRoute from "@/app/api/admin/signups/responses/route";
 import * as exportRoute from "@/app/api/admin/signups/responses/export/route";
@@ -282,6 +284,24 @@ describe("money buttons and cancel call the exact M1b RPCs through the user-scop
     expect(mocks.rpc).toHaveBeenLastCalledWith("mark_signup_payment_refunded", expect.objectContaining({ p_release_spot: false }));
   });
 
+  it("closes a checkout left open once the sign-up is settled or canceled, never when the database refused", async () => {
+    const actions = [
+      () => markPaidRoute.POST(request(`/${SIGNUP_ID}/mark-paid`, "POST", { operationId: OPERATION_ID }), params()),
+      () => waiveRoute.POST(request(`/${SIGNUP_ID}/waive`, "POST", { operationId: OPERATION_ID }), params()),
+      () => cancelRoute.POST(request(`/${SIGNUP_ID}/cancel`, "POST", { operationId: OPERATION_ID }), params()),
+    ];
+    mocks.closeOpenSignupCheckout.mockClear();
+    for (const [index, action] of actions.entries()) {
+      expect((await action()).status).toBe(200);
+      expect(mocks.closeOpenSignupCheckout).toHaveBeenCalledTimes(index + 1);
+      expect(mocks.closeOpenSignupCheckout).toHaveBeenLastCalledWith({ clubId: CLUB_ID, signupId: SIGNUP_ID });
+    }
+    mocks.closeOpenSignupCheckout.mockClear();
+    mocks.rpc.mockResolvedValue({ data: null, error: { message: "PAYMENT_NOT_UNPAID", code: "55000" } });
+    for (const action of actions) expect((await action()).status).toBeGreaterThanOrEqual(400);
+    expect(mocks.closeOpenSignupCheckout).not.toHaveBeenCalled();
+  });
+
   it("surfaces hasActiveHold on cancel", async () => {
     mocks.rpc.mockResolvedValue({
       data: { signup_id: SIGNUP_ID, cancelled_at: "2026-12-02T00:00:00Z", cancelled_by: USER_ID, has_active_hold: true },
@@ -508,10 +528,10 @@ describe("payment reminders", () => {
     expect(mocks.rpc).not.toHaveBeenCalled();
   });
 
-  it("falls back to the club's manual ways to pay when the form links none", async () => {
+  it("names no way to pay the form does not offer", async () => {
     tables.form_payment_methods = { data: [], error: null };
     await remind();
-    expect(mocks.sendSignupPaymentReminderEmail.mock.calls[0][0].methods.map((method: { label: string }) => method.label)).toEqual(["Zelle", "Cash"]);
+    expect(mocks.sendSignupPaymentReminderEmail.mock.calls[0][0]).toMatchObject({ methods: [], paysOnline: false });
   });
 
   it("offers only online payment when that is all the form takes", async () => {

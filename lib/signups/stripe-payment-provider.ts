@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type Stripe from "stripe";
 import { getStripeClient } from "@/lib/stripe-client";
 import { getStripeConnectRuntimeConfig } from "@/lib/stripe-config";
@@ -91,7 +92,8 @@ function log(level: "info" | "warn", fields: Record<string, unknown>) {
 const SETTLING_OUTCOMES: readonly string[] = ["authorized", "capturing", "captured"];
 /** Final intent statuses of a completed session that took no money. */
 const FAILED_INTENT_STATUSES: readonly string[] = ["canceled", "requires_payment_method"];
-const MINUTE_MS = 60 * 1000;
+
+type StripeSignupDependencies = Pick<StripeSignupPaymentProviderDependencies, "stripe" | "store" | "config">;
 
 type CheckoutContext = {
   store: SignupPaymentStore;
@@ -104,6 +106,59 @@ type OpenedCheckout =
   | { opened: true; checkoutUrl: string; checkoutId: string }
   | { opened: false; code: string };
 
+/** The club's usable connected account, or the code that says why card payment is unavailable. */
+async function connectClub(
+  clubId: string,
+  dependencies: StripeSignupDependencies,
+): Promise<CheckoutContext | { code: string }> {
+  let ledgerEnvironment: SignupLedgerEnvironment;
+  try {
+    ledgerEnvironment = (dependencies.config ?? getStripeConnectRuntimeConfig)().ledgerEnvironment;
+  } catch (error) {
+    return { code: errorCode(error) };
+  }
+  const store = (dependencies.store ?? createSignupPaymentStore)();
+  const connect = await store.findConnectByClub(clubId);
+  if (!connect) return { code: "CONNECT_ACCOUNT_MISSING" };
+  if (connect.environment !== ledgerEnvironment) return { code: "CONNECT_ENVIRONMENT_MISMATCH" };
+  if (connect.charges_enabled !== true) return { code: "CONNECT_CHARGES_DISABLED" };
+  const stripe: SignupStripeClient = (dependencies.stripe ?? getStripeClient)();
+  return { store, stripe, stripeAccount: connect.stripe_account_id, ledgerEnvironment };
+}
+
+/**
+ * Closes the checkout still open for a sign-up after staff mark it paid, waive it or cancel it, so the
+ * family can't pay again. Best effort: it never fails the staff action. A payment that got through first
+ * is returned by its webhook.
+ */
+export async function closeOpenSignupCheckout(
+  input: { clubId: string; signupId: string },
+  dependencies: StripeSignupDependencies = {},
+): Promise<void> {
+  const { clubId, signupId } = input;
+  try {
+    const context = await connectClub(clubId, dependencies);
+    if ("code" in context) return;
+    const { store, stripe, stripeAccount } = context;
+    const payment = await store.findPaymentForSignup(clubId, signupId);
+    const latest = payment ? await store.findLatestAttempt(clubId, payment.id) : null;
+    if (latest?.outcome !== "open") return;
+    const session = await stripe.checkout.sessions.retrieve(latest.provider_checkout_id, {}, { stripeAccount });
+    if (session.status === "complete") return;
+    if (session.status === "open") await stripe.checkout.sessions.expire(session.id, {}, { stripeAccount });
+    await store.releaseAttempt({
+      clubId,
+      outcome: "expired",
+      checkoutSessionId: session.id,
+      paymentIntentId: null,
+      eventId: null,
+      reason: "closed_by_staff",
+    });
+  } catch (error) {
+    log("warn", { clubId, signupId, outcome: "close_failed", code: errorCode(error) });
+  }
+}
+
 export function createStripeSignupPaymentProvider(
   dependencies: StripeSignupPaymentProviderDependencies = {},
 ): PaymentProviderAdapter {
@@ -114,33 +169,15 @@ export function createStripeSignupPaymentProvider(
     return { kind: "unavailable", provider: "stripe", reason: "provider_not_configured", statusUrl: input.statusUrl };
   }
 
-  /** The club's usable connected account, or the code that says why card payment is unavailable. */
-  async function connectClub(clubId: string): Promise<CheckoutContext | { code: string }> {
-    let ledgerEnvironment: SignupLedgerEnvironment;
-    try {
-      ledgerEnvironment = (dependencies.config ?? getStripeConnectRuntimeConfig)().ledgerEnvironment;
-    } catch (error) {
-      return { code: errorCode(error) };
-    }
-    const store = (dependencies.store ?? createSignupPaymentStore)();
-    const connect = await store.findConnectByClub(clubId);
-    if (!connect) return { code: "CONNECT_ACCOUNT_MISSING" };
-    if (connect.environment !== ledgerEnvironment) return { code: "CONNECT_ENVIRONMENT_MISMATCH" };
-    if (connect.charges_enabled !== true) return { code: "CONNECT_CHARGES_DISABLED" };
-    const stripe: SignupStripeClient = (dependencies.stripe ?? getStripeClient)();
-    return { store, stripe, stripeAccount: connect.stripe_account_id, ledgerEnvironment };
-  }
-
   /** Creates a session and records its attempt; a session that cannot be recorded is closed again. */
   async function openSession(
     context: CheckoutContext,
     input: CreateProviderCheckoutInput,
     keySuffix: string,
-    nowMs: number,
   ): Promise<OpenedCheckout> {
     const { store, stripe, stripeAccount, ledgerEnvironment } = context;
     const session = await stripe.checkout.sessions.create(
-      buildSignupCheckoutSessionParams(input, ledgerEnvironment, nowMs),
+      buildSignupCheckoutSessionParams(input, ledgerEnvironment, now()),
       { stripeAccount, idempotencyKey: `signup-checkout:${input.clubId}:${input.paymentId}:${keySuffix}` },
     );
 
@@ -175,7 +212,7 @@ export function createStripeSignupPaymentProvider(
 
   /**
    * Settles the open attempt against its session: reuse it, wait for it, or release it so a new one
-   * can open. Two payable sessions never exist for one payment.
+   * can open.
    */
   async function settleOpenAttempt(
     context: CheckoutContext,
@@ -215,28 +252,28 @@ export function createStripeSignupPaymentProvider(
   return {
     provider: "stripe",
     async createCheckout(input): Promise<CreateProviderCheckoutResult> {
-      const context = await connectClub(input.clubId);
+      const context = await connectClub(input.clubId, dependencies);
       if ("code" in context) return unavailable(input, context.code);
-      const result = await openSession(context, input, "initial", now());
+      const result = await openSession(context, input, "initial");
       return result.opened ? redirect(result.checkoutUrl, result.checkoutId) : unavailable(input, result.code);
     },
 
     async resumeCheckout(input): Promise<ResumeProviderCheckoutResult> {
-      const context = await connectClub(input.clubId);
+      const context = await connectClub(input.clubId, dependencies);
       if ("code" in context) return unavailable(input, context.code);
 
-      const latest = await context.store.findLatestAttempt(input.clubId, input.paymentId);
-      if (latest && SETTLING_OUTCOMES.includes(latest.outcome)) return { kind: "processing", provider: "stripe" };
-      if (latest?.outcome === "open") {
-        const settled = await settleOpenAttempt(context, input, latest);
-        if (settled) return settled;
-      }
+      const joinOrSettle = async (): Promise<ResumeProviderCheckoutResult | null> => {
+        const latest = await context.store.findLatestAttempt(input.clubId, input.paymentId);
+        if (latest && SETTLING_OUTCOMES.includes(latest.outcome)) return { kind: "processing", provider: "stripe" };
+        return latest?.outcome === "open" ? settleOpenAttempt(context, input, latest) : null;
+      };
 
-      // Rounded up to the minute, so a double click sends the same key with the same expiry and Stripe
-      // answers both with one session, and a later try is never stuck on an earlier key.
-      const minute = Math.ceil(now() / MINUTE_MS);
-      const result = await openSession(context, input, `resume:${minute}`, minute * MINUTE_MS);
+      const current = await joinOrSettle();
+      if (current) return current;
+      const result = await openSession(context, input, `resume:${randomUUID()}`);
       if (result.opened) return redirect(result.checkoutUrl, result.checkoutId);
+      // Another tab got there first. The database refused ours and it is closed, so join theirs.
+      if (result.code === "PAYMENT_ATTEMPT_ACTIVE") return (await joinOrSettle()) ?? unavailable(input, result.code);
       if (result.code === "FORM_FULL") return { kind: "full", provider: "stripe" };
       if (result.code === "PAYMENT_NOT_UNPAID") return { kind: "processing", provider: "stripe" };
       return unavailable(input, result.code);
