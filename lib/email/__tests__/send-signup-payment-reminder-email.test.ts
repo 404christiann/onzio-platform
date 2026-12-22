@@ -30,6 +30,7 @@ function input(overrides: Partial<SignupPaymentReminderEmailInput> = {}): Signup
       { label: "Pay link", instructions: null, linkUrl: "https://pay.example.com/alpha" },
       { label: "<script>", instructions: "<b>bold</b>", linkUrl: "javascript:alert(1)" },
     ],
+    paysOnline: false,
     ...overrides,
   };
 }
@@ -81,8 +82,20 @@ describe("buildSignupPaymentReminderEmail", () => {
     expect(email.text).not.toContain("Price:");
   });
 
+  it("points families to their confirmation email when the form takes online payment", () => {
+    const line = "To pay online, open the link in your sign-up confirmation email.";
+    const cardOnly = buildSignupPaymentReminderEmail(input({ methods: [], paysOnline: true }));
+    expect(cardOnly.text).toContain(line);
+    expect(cardOnly.html).toContain(line);
+    expect(cardOnly.text).not.toContain("to arrange payment");
+    const both = buildSignupPaymentReminderEmail(input({ paysOnline: true }));
+    expect(both.text).toContain(line);
+    expect(both.text).toContain("- Zelle");
+    expect(buildSignupPaymentReminderEmail(input()).text).not.toContain(line);
+  });
+
   it("never carries a status link or token", () => {
-    const email = buildSignupPaymentReminderEmail(input());
+    const email = buildSignupPaymentReminderEmail(input({ paysOnline: true }));
     const all = `${email.subject}\n${email.text}\n${email.html}`;
     expect(all).not.toMatch(/status|token|\/signups\//i);
     expect(all).not.toContain(SIGNUP_ID);

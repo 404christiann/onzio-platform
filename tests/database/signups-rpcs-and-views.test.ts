@@ -887,6 +887,46 @@ describe("waivers and signup_list waiver statuses", () => {
     });
     expect(view.waiver_statuses[1]).toMatchObject({ waiver_id: photo.waiver_id, match_kind: "email", signed_for_name: "Kid One" });
   });
+
+  it("never counts a minor as signed by a parent's email alone, even for a waiver attached after the sign-up", async () => {
+    const liability = await publishWaiver("Liability waiver");
+    const formId = await openForm({ waiver_ids: [liability.waiver_id] });
+    const sign = (extra: Json) =>
+      rpc("sign_waiver", {
+        p_club_id: ALPHA,
+        p_waiver_id: liability.waiver_id,
+        p_waiver_version_id: liability.version_id,
+        p_signer_email: "parent.one@example.com",
+        p_typed_name: "Pat Parent",
+        ...extra,
+      });
+    await asService();
+    await sign({ p_signed_for_name: "Kid One" });
+    const sibling = await submit(formId, { email: "parent.one@example.com", participantType: "minor" });
+    const list = async () => {
+      await asUser(OWNER);
+      return (await q("select * from onzio.signup_list where signup_id = $1", [sibling.signup_id])).rows[0];
+    };
+
+    let view = await list();
+    expect(view).toMatchObject({
+      waivers_required_count: 1,
+      waivers_signed_count: 0,
+      all_waivers_signed: false,
+      has_email_matched_waiver: false,
+      email_matched_signed_for_names: [],
+    });
+    expect(view.waiver_statuses).toEqual([
+      expect.objectContaining({ waiver_id: liability.waiver_id, signed: false, match_kind: null, signature_id: null, signed_for_name: null }),
+    ]);
+
+    // A signature made for this sign-up counts.
+    await asService();
+    await sign({ p_signed_for_name: "Kid Two", p_signup_id: sibling.signup_id });
+    view = await list();
+    expect(view).toMatchObject({ waivers_signed_count: 1, all_waivers_signed: true, has_email_matched_waiver: false });
+    expect(view.waiver_statuses[0]).toMatchObject({ match_kind: "direct", signed_for_name: "Kid Two" });
+  });
 });
 
 describe("spot limits and the authorize-first payment lifecycle", () => {

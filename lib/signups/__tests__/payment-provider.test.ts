@@ -43,7 +43,7 @@ describe("payment provider registry", () => {
       checkoutUrl: "https://checkout.example/session/abc",
       providerCheckoutId: "cs_test_abc",
     });
-    const registry = createPaymentProviderRegistry({ stripe: { provider: "stripe", createCheckout } });
+    const registry = createPaymentProviderRegistry({ stripe: { provider: "stripe", createCheckout, resumeCheckout: vi.fn() } });
 
     await expect(registry.get("stripe").createCheckout(input)).resolves.toMatchObject({
       kind: "redirect",

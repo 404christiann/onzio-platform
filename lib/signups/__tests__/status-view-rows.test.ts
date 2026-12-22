@@ -21,7 +21,8 @@ const view: PublicSignupStatusView = {
   payment: null,
   manualMethods: [],
   highlightedMethodId: null,
-  providerCheckoutPending: false,
+  isFull: false,
+  onlinePayment: null,
   waivers: [],
 };
 

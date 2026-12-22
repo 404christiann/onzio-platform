@@ -2,6 +2,7 @@ import { sendSignupConfirmationEmail } from "@/lib/email/send-signup-confirmatio
 import {
   createPaymentProviderRegistry,
   isPaymentProviderId,
+  type PaymentCaptureMode,
   type PaymentProviderRegistry,
 } from "@/lib/signups/payment-provider";
 import { createStripeSignupPaymentProvider } from "@/lib/signups/stripe-payment-provider";
@@ -11,6 +12,7 @@ import {
   failSignup,
   isParticipantTypeAllowed,
   normalizeFieldOptions,
+  participantNameFromAnswers,
   SIGNUP_FIELD_TYPES,
   SIGNUP_PENDING_PAYMENT_NOTICE,
   signupPublicErrorFromDatabase,
@@ -28,6 +30,7 @@ import {
   type SignupParticipantScope,
   type SignupPaymentAction,
   type SignupPaymentStatus,
+  type StartSignupCheckoutResponse,
   type SubmitSignupRequest,
   type SubmitSignupResponse,
 } from "@/lib/signups/public-contracts";
@@ -100,6 +103,7 @@ type SignupListRow = {
   signup_id: string;
   form_id: string;
   form_title: string;
+  form_capacity: number | null;
   form_collect_payment: boolean;
   participant_type: "minor" | "adult";
   answers: Record<string, unknown> | null;
@@ -368,7 +372,7 @@ function validateSubmission(form: PublicSignupFormView, request: SubmitSignupReq
     if (request.paymentMethodId !== null) failSignup("UNEXPECTED_PAYMENT_METHOD");
   }
 
-  const inlineWaivers = validateInlineWaiversOrFail(form, request);
+  const inlineWaivers = validateInlineWaiversOrFail(form, request, answers);
   return { answers, price, method, inlineWaivers };
 }
 
@@ -390,7 +394,14 @@ function validateFormAnswersFor(form: PublicSignupFormView, request: SubmitSignu
   return result;
 }
 
-function validateInlineWaiversOrFail(form: PublicSignupFormView, request: SubmitSignupRequest) {
+function validateInlineWaiversOrFail(
+  form: PublicSignupFormView,
+  request: SubmitSignupRequest,
+  answers: Readonly<Record<string, unknown>>,
+) {
+  // A minor's waiver covers the participant on this sign-up. The name comes from the answers, so it
+  // can't differ from the sign-up; the typed name is used only when the form never asks for one.
+  const participantName = request.participantType === "minor" ? participantNameFromAnswers(answers) : "";
   const byWaiver = new Map<string, SubmitSignupRequest["inlineWaivers"][number]>();
   for (const signature of request.inlineWaivers) {
     if (byWaiver.has(signature.waiverId)) failSignup("INVALID_INLINE_WAIVER");
@@ -407,7 +418,7 @@ function validateInlineWaiversOrFail(form: PublicSignupFormView, request: Submit
     if (signature.waiverVersionId !== waiver.versionId || signature.contentSha256 !== waiver.contentSha256) {
       failSignup("WAIVER_VERSION_CHANGED");
     }
-    const signedForName = signature.signedForName?.trim() || null;
+    const signedForName = participantName || signature.signedForName?.trim() || null;
     if (request.participantType === "minor" && !signedForName) failSignup("INVALID_INLINE_WAIVER");
     return {
       waiver_id: waiver.waiverId,
@@ -428,6 +439,16 @@ function parseSubmitResult(data: unknown): SubmitSignupRpcResult {
     spot_confirmed_at: typeof result.spot_confirmed_at === "string" ? result.spot_confirmed_at : null,
     already_existed: result.already_existed === true,
   };
+}
+
+/** A capped form authorizes first, so the spot is held before money moves. */
+function captureModeFor(capacity: number | null): PaymentCaptureMode {
+  return capacity !== null ? "manual" : "automatic";
+}
+
+function checkoutReturnUrls(publicBaseUrl: string, rawToken: string) {
+  const statusUrl = `${publicBaseUrl.replace(/\/+$/, "")}/signup/status/${rawToken}`;
+  return { successUrl: `${statusUrl}?checkout=success`, cancelUrl: `${statusUrl}?checkout=cancelled`, statusUrl };
 }
 
 type EmailPaymentMethod = { label: string; instructions: string | null; linkUrl: string | null };
@@ -525,7 +546,6 @@ export async function submitPublicSignup(input: {
   let action: SignupPaymentAction = pending;
   const amountCents = result.amount_cents ?? price?.amountCents ?? null;
   if (result.payment_id && amountCents !== null) {
-    const statusUrl = `${baseUrl}${baseStatusPath}`;
     try {
       const checkout = await providers.get(method.provider).createCheckout({
         clubId,
@@ -536,11 +556,9 @@ export async function submitPublicSignup(input: {
         methodId: method.id,
         amountCents,
         currency: "usd",
-        captureMode: form.capacity !== null ? "manual" : "automatic",
+        captureMode: captureModeFor(form.capacity),
         contactEmail,
-        successUrl: `${statusUrl}?checkout=success`,
-        cancelUrl: `${statusUrl}?checkout=cancelled`,
-        statusUrl,
+        ...checkoutReturnUrls(input.publicBaseUrl, rawStatusToken),
       });
       if (checkout.kind === "redirect" && checkout.checkoutUrl.startsWith("https://")) {
         action = { kind: "redirect", provider: method.provider, checkoutUrl: checkout.checkoutUrl };
@@ -577,39 +595,64 @@ type WaiverStatusJson = {
 
 const stringOrNull = (value: unknown) => (typeof value === "string" ? value : null);
 
+const STATUS_ROW_COLUMNS =
+  "signup_id,form_id,form_title,form_capacity,form_collect_payment,participant_type,answers,contact_email,price_label," +
+  "amount_cents,spot_confirmed_at,cancelled_at,submitted_at,payment_id,payment_status,payment_method_label," +
+  "amount_refunded_cents,payment_confirmed_at,has_active_hold,waiver_statuses";
+
+/** The sign-up a raw status token opens within the verified club, or null. */
+async function loadSignupByToken(onzio: Onzio, clubId: string, rawToken: string): Promise<SignupListRow | null> {
+  const signup = readOne<{ id: string }>(
+    await onzio
+      .from("signups")
+      .select("id")
+      .eq("club_id", clubId)
+      .eq("status_token_hash", hashSignupStatusToken(rawToken))
+      .maybeSingle(),
+  );
+  if (!signup) return null;
+  return readOne<SignupListRow>(
+    await onzio
+      .from("signup_list")
+      .select(STATUS_ROW_COLUMNS)
+      .eq("club_id", clubId)
+      .eq("signup_id", signup.id)
+      .maybeSingle(),
+  );
+}
+
+async function isFormFull(onzio: Onzio, clubId: string, row: Pick<SignupListRow, "form_id" | "form_capacity">) {
+  return row.form_capacity !== null && (await countSpotsTaken(onzio, clubId, row.form_id)) >= row.form_capacity;
+}
+
+async function hasOpenCheckout(onzio: Onzio, clubId: string, paymentId: string): Promise<boolean> {
+  const latest = readOne<{ outcome: string }>(
+    await onzio
+      .from("signup_payment_attempts")
+      .select("outcome")
+      .eq("club_id", clubId)
+      .eq("payment_id", paymentId)
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle(),
+  );
+  return latest?.outcome === "open";
+}
+
 /** The status page for a raw token within the verified club. Never throws for a bad token. */
 export async function loadPublicSignupStatus(input: {
   clubId: string;
   rawToken: string;
   preferredMethodId?: string | null;
+  /** The family just came back from a completed provider checkout. */
+  checkoutReturned?: boolean;
   client?: SignupPublicServiceClient;
 }): Promise<PublicSignupStatusState> {
   if (!isValidSignupStatusTokenFormat(input.rawToken)) return { status: "not_found" };
   const { clubId } = input;
   const onzio = serviceSchema(input.client);
 
-  const signup = readOne<{ id: string }>(
-    await onzio
-      .from("signups")
-      .select("id")
-      .eq("club_id", clubId)
-      .eq("status_token_hash", hashSignupStatusToken(input.rawToken))
-      .maybeSingle(),
-  );
-  if (!signup) return { status: "not_found" };
-
-  const row = readOne<SignupListRow>(
-    await onzio
-      .from("signup_list")
-      .select(
-        "signup_id,form_id,form_title,form_collect_payment,participant_type,answers,contact_email,price_label," +
-          "amount_cents,spot_confirmed_at,cancelled_at,submitted_at,payment_id,payment_status,payment_method_label," +
-          "amount_refunded_cents,payment_confirmed_at,has_active_hold,waiver_statuses",
-      )
-      .eq("club_id", clubId)
-      .eq("signup_id", signup.id)
-      .maybeSingle(),
-  );
+  const row = await loadSignupByToken(onzio, clubId, input.rawToken);
   if (!row) return { status: "not_found" };
 
   const waiverStatuses = (Array.isArray(row.waiver_statuses) ? row.waiver_statuses : []) as WaiverStatusJson[];
@@ -651,6 +694,13 @@ export async function loadPublicSignupStatus(input: {
     spotConfirmedAt: row.spot_confirmed_at,
     hasActiveHold,
   });
+  const awaitingPayment = spotStatus === "pending_payment" && row.payment_id !== null && row.payment_status === "unpaid";
+  const isFull = awaitingPayment && (await isFormFull(onzio, clubId, row));
+  let onlinePayment: PublicSignupStatusView["onlinePayment"] = null;
+  if (awaitingPayment && !isFull && methods.some((method) => method.kind === "provider")) {
+    const confirming = input.checkoutReturned === true && (await hasOpenCheckout(onzio, clubId, row.payment_id as string));
+    onlinePayment = confirming ? "confirming" : "available";
+  }
   const manualMethods = methods
     .filter((method) => method.kind === "manual")
     .map((method) => ({ id: method.id, label: method.label, instructions: method.instructions, linkUrl: method.linkUrl }));
@@ -697,11 +747,66 @@ export async function loadPublicSignupStatus(input: {
       : null,
     manualMethods,
     highlightedMethodId,
-    providerCheckoutPending:
-      spotStatus === "pending_payment" &&
-      row.payment_status === "unpaid" &&
-      methods.some((method) => method.kind === "provider"),
+    isFull,
+    onlinePayment,
     waivers,
   };
   return { status: "found", view };
+}
+
+// ---- Pay now ----------------------------------------------------------------------------------
+
+/**
+ * Opens checkout again for an unpaid sign-up, from its status page. The token is the credential; the
+ * amount is the one recorded at sign-up. Nothing is written here: the provider adapter records the
+ * attempt, and create_payment_attempt re-checks the payment and the spots under the form lock.
+ */
+export async function startPublicSignupCheckout(input: {
+  clubId: string;
+  publicBaseUrl: string;
+  rawToken: string;
+  client?: SignupPublicServiceClient;
+  paymentProviders?: PaymentProviderRegistry;
+}): Promise<StartSignupCheckoutResponse> {
+  const { clubId, rawToken } = input;
+  if (!isValidSignupStatusTokenFormat(rawToken)) failSignup("SIGNUP_NOT_FOUND");
+  const onzio = serviceSchema(input.client);
+  const row = await loadSignupByToken(onzio, clubId, rawToken);
+  if (!row) failSignup("SIGNUP_NOT_FOUND");
+  if (row.cancelled_at !== null || row.payment_id === null || row.payment_status !== "unpaid" || row.amount_cents === null) {
+    failSignup("PAYMENT_NOT_DUE");
+  }
+  if (row.has_active_hold === true) return { kind: "processing" };
+
+  const [methods, isFull] = await Promise.all([
+    loadEnabledPaymentMethods(onzio, clubId, row.form_id),
+    isFormFull(onzio, clubId, row),
+  ]);
+  if (isFull) failSignup("FORM_FULL");
+  const method = methods.find((candidate) => candidate.kind === "provider");
+  if (!method || method.kind !== "provider") failSignup("PAYMENT_METHODS_UNAVAILABLE");
+
+  const checkout = await (input.paymentProviders ?? signupPaymentProviders)
+    .get(method.provider)
+    .resumeCheckout({
+      clubId,
+      signupId: row.signup_id,
+      paymentId: row.payment_id,
+      formId: row.form_id,
+      formTitle: row.form_title,
+      methodId: method.id,
+      amountCents: row.amount_cents,
+      currency: "usd",
+      captureMode: captureModeFor(row.form_capacity),
+      contactEmail: row.contact_email,
+      ...checkoutReturnUrls(input.publicBaseUrl, rawToken),
+    })
+    .catch(() => {
+      console.error("signup pay now failed", { provider: method.provider, signupId: row.signup_id });
+      return failSignup("CHECKOUT_UNAVAILABLE");
+    });
+  if (checkout.kind === "processing") return { kind: "processing" };
+  if (checkout.kind === "full") failSignup("FORM_FULL");
+  if (checkout.kind !== "redirect" || !checkout.checkoutUrl.startsWith("https://")) failSignup("CHECKOUT_UNAVAILABLE");
+  return { kind: "redirect", checkoutUrl: checkout.checkoutUrl };
 }

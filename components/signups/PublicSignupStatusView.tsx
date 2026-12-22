@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 
+import { PublicSignupPayNow } from "@/components/signups/PublicSignupPayNow";
 import {
   formatUsdCents,
   SIGNUP_PENDING_PAYMENT_NOTICE,
@@ -21,6 +22,21 @@ const BANNER: Record<SignupSpotStatus, { title: string; className: string }> = {
   pending_payment: { title: SIGNUP_PENDING_PAYMENT_NOTICE, className: "border-amber-300 bg-amber-50 text-amber-900" },
   cancelled: { title: "Sign-up cancelled", className: "border-gray-300 bg-gray-100 text-gray-800" },
 };
+
+const FULL_BANNER = {
+  title: "Full — the spots ran out before this sign-up was paid. You have not been charged.",
+  className: "border-gray-300 bg-gray-100 text-gray-800",
+};
+const CONFIRMING_BANNER = {
+  title: "We are confirming your payment. Reload this page in a minute.",
+  className: "border-sky-300 bg-sky-50 text-sky-900",
+};
+
+function bannerFor(view: Pick<StatusView, "spotStatus" | "isFull" | "onlinePayment">) {
+  if (view.isFull) return FULL_BANNER;
+  if (view.onlinePayment === "confirming") return CONFIRMING_BANNER;
+  return BANNER[view.spotStatus];
+}
 
 const PAYMENT_STATUS_LABEL = { unpaid: "Unpaid", paid: "Paid", refunded: "Refunded", waived: "Waived" } as const;
 
@@ -67,13 +83,28 @@ function Card({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-export function PublicSignupStatusView({ clubName, view }: { clubName: string; view: StatusView }) {
-  const banner = BANNER[view.spotStatus];
+export function PublicSignupStatusView({
+  clubName,
+  view,
+  statusToken,
+}: {
+  clubName: string;
+  view: StatusView;
+  statusToken: string;
+}) {
+  const banner = bannerFor(view);
   const highlighted = view.manualMethods.find((method) => method.id === view.highlightedMethodId) ?? null;
   const otherMethods = view.manualMethods.filter((method) => method.id !== view.highlightedMethodId);
   const orderedMethods = highlighted ? [highlighted, ...otherMethods] : otherMethods;
   const payment = view.payment;
   const showReceipt = payment !== null && payment.status !== "unpaid";
+
+  // Nothing to pay with once the form is full, or while a payment is being confirmed.
+  const showHowToPay =
+    view.spotStatus === "pending_payment" &&
+    !view.isFull &&
+    view.onlinePayment !== "confirming" &&
+    (orderedMethods.length > 0 || view.onlinePayment === "available");
 
   const summary = buildSignupStatusSummaryRows(clubName, view);
 
@@ -88,9 +119,15 @@ export function PublicSignupStatusView({ clubName, view }: { clubName: string; v
         {banner.title}
       </div>
 
-      {view.spotStatus === "pending_payment" && (orderedMethods.length > 0 || view.providerCheckoutPending) && (
+      {showHowToPay && (
         <Card title="How to pay">
           <div className="grid gap-4">
+            {view.onlinePayment === "available" && (
+              <PublicSignupPayNow
+                statusToken={statusToken}
+                amountLabel={view.amountCents !== null ? formatUsdCents(view.amountCents) : null}
+              />
+            )}
             {orderedMethods.map((method) => (
               <div
                 key={method.id}
@@ -117,9 +154,6 @@ export function PublicSignupStatusView({ clubName, view }: { clubName: string; v
                 )}
               </div>
             ))}
-            {view.providerCheckoutPending && (
-              <p className="text-sm text-gray-700">Online card checkout will appear here once it is available.</p>
-            )}
           </div>
         </Card>
       )}

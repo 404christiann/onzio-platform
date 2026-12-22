@@ -286,19 +286,7 @@ export type SignupResponseDetail = {
   manualPaymentMethods: SignupManualPaymentMethod[];
 };
 
-const NAME_ANSWER_KEYS =["participant_name", "name", "full_name", "player_name", "child_name"] as const;
-
-/** The participant's name from the answers (the core participant_name question first), or "". */
-export function participantNameFromAnswers(answers: Record<string, unknown> | null | undefined): string {
-  if (!answers) return "";
-  for (const key of NAME_ANSWER_KEYS) {
-    const value = answers[key];
-    if (typeof value === "string" && value.trim()) return value.trim();
-  }
-  const first = typeof answers.first_name === "string" ? answers.first_name.trim() : "";
-  const last = typeof answers.last_name === "string" ? answers.last_name.trim() : "";
-  return [first, last].filter(Boolean).join(" ");
-}
+export { participantNameFromAnswers } from "@/lib/signups/public-contracts";
 
 /** Whether a manual "Mark paid" undo applies: staff confirmed it, not a provider. */
 export function isStaffConfirmedPayment(row: Pick<SignupListRow, "payment_status" | "payment_confirmed_via" | "payment_provider">): boolean {

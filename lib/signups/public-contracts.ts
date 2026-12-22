@@ -68,6 +68,9 @@ export const submitSignupRequestSchema = z
   })
   .strict();
 
+/** POST /api/signups/checkout: "Pay now". The status token is the only credential. */
+export const startSignupCheckoutRequestSchema = z.object({ statusToken: z.string().min(1).max(128) }).strict();
+
 export type InlineWaiverSignatureInput = z.infer<typeof inlineWaiverSignatureSchema>;
 export type SubmitSignupRequest = z.infer<typeof submitSignupRequestSchema>;
 export type SignupAnswerValue = string | number | boolean;
@@ -142,6 +145,9 @@ export type SubmitSignupResponse = {
   paymentAction: SignupPaymentAction;
 };
 
+/** What the browser does after "Pay now". */
+export type StartSignupCheckoutResponse = { kind: "redirect"; checkoutUrl: string } | { kind: "processing" };
+
 // ---- Status view ------------------------------------------------------------------------------
 
 export type PublicSignupStatusWaiver = {
@@ -175,8 +181,13 @@ export type PublicSignupStatusView = {
   } | null;
   manualMethods: Array<{ id: string; label: string; instructions: string | null; linkUrl: string | null }>;
   highlightedMethodId: string | null;
-  /** A provider method is enabled and no payment or hold exists yet: online checkout lands here. */
-  providerCheckoutPending: boolean;
+  /** The spots ran out before this sign-up was paid. */
+  isFull: boolean;
+  /**
+   * Paying online for an unpaid sign-up: "available" offers Pay now, "confirming" means the family
+   * just came back from checkout and the provider has not confirmed yet, null means not offered.
+   */
+  onlinePayment: "available" | "confirming" | null;
   waivers: PublicSignupStatusWaiver[];
 };
 
@@ -245,6 +256,22 @@ export function deriveSignupSpotStatus(input: {
   if (input.spotConfirmedAt !== null) return "confirmed";
   if (input.hasActiveHold) return "hold_in_progress";
   return "pending_payment";
+}
+
+// ---- Participant name -------------------------------------------------------------------------
+
+const NAME_ANSWER_KEYS = ["participant_name", "name", "full_name", "player_name", "child_name"] as const;
+
+/** The participant's name from the answers (the core participant_name question first), or "". */
+export function participantNameFromAnswers(answers: Record<string, unknown> | null | undefined): string {
+  if (!answers) return "";
+  for (const key of NAME_ANSWER_KEYS) {
+    const value = answers[key];
+    if (typeof value === "string" && value.trim()) return value.trim();
+  }
+  const first = typeof answers.first_name === "string" ? answers.first_name.trim() : "";
+  const last = typeof answers.last_name === "string" ? answers.last_name.trim() : "";
+  return [first, last].filter(Boolean).join(" ");
 }
 
 // ---- Answer validation ------------------------------------------------------------------------
@@ -369,13 +396,16 @@ export const SIGNUP_PUBLIC_ERROR_STATUS = {
   WAIVER_SIGNATURE_REQUIRED: 400,
   SIGNUP_SITE_NOT_FOUND: 404,
   FORM_NOT_FOUND: 404,
+  SIGNUP_NOT_FOUND: 404,
   FORM_NOT_OPEN: 409,
   FORM_FULL: 409,
   SUBMISSION_CONFLICT: 409,
   WAIVER_VERSION_CHANGED: 409,
   WAIVER_VERSION_NOT_FOUND: 409,
   PAYMENT_METHODS_UNAVAILABLE: 409,
+  PAYMENT_NOT_DUE: 409,
   SIGNUP_OPERATION_FAILED: 500,
+  CHECKOUT_UNAVAILABLE: 503,
 } as const;
 
 export type SignupPublicErrorCode = keyof typeof SIGNUP_PUBLIC_ERROR_STATUS;
@@ -393,12 +423,15 @@ const ERROR_MESSAGES: Record<SignupPublicErrorCode, string> = {
   WAIVER_SIGNATURE_REQUIRED: "Sign every required waiver to continue.",
   SIGNUP_SITE_NOT_FOUND: "This club site was not found.",
   FORM_NOT_FOUND: "This sign-up form was not found.",
+  SIGNUP_NOT_FOUND: "This sign-up was not found.",
   FORM_NOT_OPEN: "This form is not accepting sign-ups.",
   FORM_FULL: "This form is full.",
   SUBMISSION_CONFLICT: "This submission was already used for a different form. Reload the page and try again.",
   WAIVER_VERSION_CHANGED: "A waiver was updated after this page loaded. Reload the page and review it again.",
   WAIVER_VERSION_NOT_FOUND: "A waiver was updated after this page loaded. Reload the page and review it again.",
   PAYMENT_METHODS_UNAVAILABLE: "Payment is not available for this form right now. Contact the club for help.",
+  PAYMENT_NOT_DUE: "No payment is due for this sign-up. Reload the page to see its status.",
+  CHECKOUT_UNAVAILABLE: "Online payment could not open. You have not been charged. Try again in a minute, or contact the club.",
   SIGNUP_OPERATION_FAILED: "The sign-up could not be completed. Please try again.",
 };
 

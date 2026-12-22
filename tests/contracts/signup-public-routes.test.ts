@@ -3,10 +3,14 @@ import { resolve } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { SignupPublicError } from "@/lib/signups/public-contracts";
 
-const mocks = vi.hoisted(() => ({ submitPublicSignup: vi.fn() }));
+const mocks = vi.hoisted(() => ({ submitPublicSignup: vi.fn(), startPublicSignupCheckout: vi.fn() }));
 
-vi.mock("@/lib/signup-public-service", () => ({ submitPublicSignup: mocks.submitPublicSignup }));
+vi.mock("@/lib/signup-public-service", () => ({
+  submitPublicSignup: mocks.submitPublicSignup,
+  startPublicSignupCheckout: mocks.startPublicSignupCheckout,
+}));
 
+import { POST as startCheckout } from "@/app/api/signups/checkout/route";
 import { POST as submitSignup } from "@/app/api/signups/submit/route";
 import { isPublicTenantPath } from "@/lib/public-tenant-paths";
 import { ROBOTS_INDEX, ROBOTS_NOINDEX, robotsDirective } from "@/lib/robots";
@@ -139,6 +143,68 @@ describe("POST /api/signups/submit", () => {
   });
 });
 
+describe("POST /api/signups/checkout", () => {
+  const pay = (payload: unknown, host = "alpha-onzio.vercel.app") =>
+    startCheckout(new Request(`https://${host}/api/signups/checkout`, {
+      method: "POST",
+      headers: { host, "content-type": "application/json" },
+      body: typeof payload === "string" ? payload : JSON.stringify(payload),
+    }));
+
+  it("starts checkout for the token within the host's club, never cached", async () => {
+    const body = { kind: "redirect", checkoutUrl: "https://checkout.example/session/new" };
+    mocks.startPublicSignupCheckout.mockResolvedValue(body);
+    const response = await pay({ statusToken: TOKEN });
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(await response.json()).toEqual(body);
+    expect(mocks.startPublicSignupCheckout).toHaveBeenCalledWith({
+      clubId: CLUB,
+      publicBaseUrl: "https://alpha-onzio.vercel.app",
+      rawToken: TOKEN,
+    });
+  });
+
+  it.each([
+    ["no token", {}],
+    ["a client amount", { statusToken: TOKEN, amountCents: 1 }],
+    ["a client club", { statusToken: TOKEN, clubId: OTHER_CLUB }],
+    ["an oversized token", { statusToken: "a".repeat(129) }],
+    ["not JSON", "{"],
+  ])("rejects %s with 400", async (_label, payload) => {
+    mocks.startPublicSignupCheckout.mockClear();
+    const response = await pay(payload);
+    expect(response.status).toBe(400);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(mocks.startPublicSignupCheckout).not.toHaveBeenCalled();
+  });
+
+  it("answers 404 for an unknown or closed club site", async () => {
+    for (const host of ["unknown.example", "bravo-onzio.vercel.app"]) {
+      expect((await pay({ statusToken: TOKEN }, host)).status).toBe(404);
+    }
+  });
+
+  it.each([
+    ["SIGNUP_NOT_FOUND", 404],
+    ["PAYMENT_NOT_DUE", 409],
+    ["FORM_FULL", 409],
+    ["CHECKOUT_UNAVAILABLE", 503],
+  ] as const)("maps %s to %i", async (code, status) => {
+    mocks.startPublicSignupCheckout.mockRejectedValue(new SignupPublicError(code));
+    const response = await pay({ statusToken: TOKEN });
+    expect(response.status).toBe(status);
+    expect(await response.json()).toMatchObject({ error: { code, message: expect.any(String) } });
+  });
+
+  it("never echoes the token in a failure", async () => {
+    mocks.startPublicSignupCheckout.mockRejectedValue(new Error(`leaked ${TOKEN}`));
+    const response = await pay({ statusToken: TOKEN });
+    expect(response.status).toBe(500);
+    expect(await response.text()).not.toContain(TOKEN);
+  });
+});
+
 describe("public sign-up path wiring", () => {
   it("matches /signup/<slug> and /signup/status/<token> only when well formed", () => {
     expect(isPublicTenantPath("/signup/spring-camp")).toBe(true);
@@ -173,10 +239,12 @@ describe("public sign-up path wiring", () => {
     expect(robotsDirective({ ...live, path: `/signup/status/${TOKEN}` })).toBe(ROBOTS_NOINDEX);
   });
 
-  it("holds the public submit API with the site and keeps it off the tenant fallback", () => {
+  it("holds the public sign-up APIs with the site and keeps them off the tenant fallback", () => {
     expect(requiresTenantFallback("/api/signups/submit")).toBe(false);
+    expect(requiresTenantFallback("/api/signups/checkout")).toBe(false);
     const source = readFileSync(resolve(process.cwd(), "middleware.ts"), "utf8");
     expect(source).toContain('(pathname === "/api/signups/submit" && method === "POST")');
+    expect(source).toContain('(pathname === "/api/signups/checkout" && method === "POST")');
   });
 
   it("keeps both pages dynamic and never sets robots directives itself", () => {
@@ -184,6 +252,7 @@ describe("public sign-up path wiring", () => {
       "app/%5Fclubs/[slug]/signup/[formSlug]/page.tsx",
       "app/%5Fclubs/[slug]/signup/status/[token]/page.tsx",
       "app/api/signups/submit/route.ts",
+      "app/api/signups/checkout/route.ts",
     ]) {
       const source = readFileSync(resolve(process.cwd(), file), "utf8");
       expect(source).toContain('export const dynamic = "force-dynamic";');

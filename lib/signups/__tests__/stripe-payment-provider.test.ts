@@ -44,8 +44,8 @@ function checkoutInput(overrides: Partial<CreateProviderCheckoutInput> = {}): Cr
   };
 }
 
-let store: { findConnectByClub: Mock; createAttempt: Mock };
-let stripe: { checkout: { sessions: { create: Mock; expire: Mock } } };
+let store: { findConnectByClub: Mock; createAttempt: Mock; findLatestAttempt: Mock; releaseAttempt: Mock };
+let stripe: { checkout: { sessions: { create: Mock; expire: Mock; retrieve: Mock } } };
 let logs: string[];
 
 function provider(config: () => { ledgerEnvironment: "test" | "production" } = () => ({ ledgerEnvironment: "test" })) {
@@ -63,6 +63,8 @@ beforeEach(() => {
       club_id: CLUB, stripe_account_id: ACCOUNT, environment: "test", charges_enabled: true,
     }),
     createAttempt: vi.fn().mockResolvedValue({ attempt_id: ATTEMPT, payment_id: PAYMENT, outcome: "open", already_existed: false }),
+    findLatestAttempt: vi.fn().mockResolvedValue(null),
+    releaseAttempt: vi.fn().mockResolvedValue({ action: "released", attempt_id: ATTEMPT, outcome: "expired" }),
   };
   stripe = {
     checkout: {
@@ -71,6 +73,7 @@ beforeEach(() => {
           id: "cs_1", url: "https://checkout.stripe.com/c/pay/cs_1", expires_at: EXPIRES_AT_S, payment_intent: null,
         }),
         expire: vi.fn().mockResolvedValue({ id: "cs_1", status: "expired" }),
+        retrieve: vi.fn(),
       },
     },
   };
@@ -233,6 +236,117 @@ describe("Stripe sign-ups Checkout adapter", () => {
       expect(line).not.toContain("checkout.stripe.com");
       expect(() => JSON.parse(line)).not.toThrow();
     }
+  });
+});
+
+describe("resuming a checkout from the status page", () => {
+  const OLD_URL = "https://checkout.stripe.com/c/pay/cs_old";
+  const latest = (outcome: string, captureMode = "automatic") => {
+    store.findLatestAttempt.mockResolvedValue({
+      id: ATTEMPT, club_id: CLUB, payment_id: PAYMENT, provider_checkout_id: "cs_old", outcome, capture_mode: captureMode,
+    });
+  };
+  const oldSession = (session: Record<string, unknown>) =>
+    stripe.checkout.sessions.retrieve.mockResolvedValue({ id: "cs_old", url: OLD_URL, payment_intent: null, ...session });
+  const newRedirect = {
+    kind: "redirect", provider: "stripe", checkoutUrl: "https://checkout.stripe.com/c/pay/cs_1", providerCheckoutId: "cs_1",
+  };
+
+  it.each([[null], ["expired"], ["cancelled"], ["duplicate_cancelled"]])(
+    "opens a new session when the last attempt is %s",
+    async (outcome) => {
+      if (outcome) latest(outcome);
+      expect(await provider().resumeCheckout(checkoutInput())).toEqual(newRedirect);
+      expect(store.findLatestAttempt).toHaveBeenCalledWith(CLUB, PAYMENT);
+      expect(store.createAttempt).toHaveBeenCalledWith(expect.objectContaining({ checkoutSessionId: "cs_1", methodId: METHOD }));
+      const [, options] = stripe.checkout.sessions.create.mock.calls[0];
+      expect(options.stripeAccount).toBe(ACCOUNT);
+      // Never the first checkout's key: Stripe would replay that session or refuse the new parameters.
+      expect(options.idempotencyKey).not.toContain(":initial");
+    },
+  );
+
+  it("sends identical parameters and key for a double click, so Stripe opens one session", async () => {
+    let now = NOW_MS + 10_000;
+    const clicking = createStripeSignupPaymentProvider({
+      stripe: () => stripe as unknown as SignupStripeClient,
+      store: () => store as unknown as SignupPaymentStore,
+      config: () => ({ ledgerEnvironment: "test" }),
+      now: () => now,
+    });
+    await clicking.resumeCheckout(checkoutInput());
+    now += 1_500;
+    await clicking.resumeCheckout(checkoutInput());
+    const [first, second] = stripe.checkout.sessions.create.mock.calls;
+    expect(second).toEqual(first);
+    expect(first[0].expires_at * 1000 - now).toBeGreaterThanOrEqual(30 * 60 * 1000);
+
+    now += 60_000;
+    await clicking.resumeCheckout(checkoutInput());
+    expect(stripe.checkout.sessions.create.mock.calls[2][1].idempotencyKey).not.toBe(first[1].idempotencyKey);
+  });
+
+  it("returns to the session that is still open instead of opening a second payable one", async () => {
+    latest("open");
+    oldSession({ status: "open" });
+    expect(await provider().resumeCheckout(checkoutInput())).toEqual({
+      kind: "redirect", provider: "stripe", checkoutUrl: OLD_URL, providerCheckoutId: "cs_old",
+    });
+    expect(stripe.checkout.sessions.create).not.toHaveBeenCalled();
+    expect(store.createAttempt).not.toHaveBeenCalled();
+  });
+
+  it("closes an open session that would skip the spot limit the form has now", async () => {
+    latest("open", "automatic");
+    oldSession({ status: "open" });
+    expect(await provider().resumeCheckout(checkoutInput({ captureMode: "manual" }))).toEqual(newRedirect);
+    expect(stripe.checkout.sessions.expire).toHaveBeenCalledWith("cs_old", {}, { stripeAccount: ACCOUNT });
+    expect(store.releaseAttempt).toHaveBeenCalledWith(expect.objectContaining({ checkoutSessionId: "cs_old", outcome: "expired" }));
+  });
+
+  it("releases an expired session's attempt, then opens a new one", async () => {
+    latest("open");
+    oldSession({ status: "expired", url: null });
+    expect(await provider().resumeCheckout(checkoutInput())).toEqual(newRedirect);
+    expect(store.releaseAttempt).toHaveBeenCalledWith(expect.objectContaining({ clubId: CLUB, checkoutSessionId: "cs_old", outcome: "expired" }));
+  });
+
+  it.each(["authorized", "capturing", "captured"])("never asks for a second payment while the last one is %s", async (outcome) => {
+    latest(outcome);
+    expect(await provider().resumeCheckout(checkoutInput())).toEqual({ kind: "processing", provider: "stripe" });
+    expect(stripe.checkout.sessions.create).not.toHaveBeenCalled();
+  });
+
+  it.each(["succeeded", "requires_capture", "processing"])(
+    "never asks for a second payment when Stripe has the payment (%s) but its webhook has not arrived",
+    async (status) => {
+      latest("open");
+      oldSession({ status: "complete", url: null, payment_intent: { id: "pi_1", status } });
+      expect(await provider().resumeCheckout(checkoutInput())).toEqual({ kind: "processing", provider: "stripe" });
+      expect(stripe.checkout.sessions.create).not.toHaveBeenCalled();
+      expect(store.releaseAttempt).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(["canceled", "requires_payment_method"])("opens a new session when the completed payment failed (%s)", async (status) => {
+    latest("open");
+    oldSession({ status: "complete", url: null, payment_intent: { id: "pi_1", status } });
+    expect(await provider().resumeCheckout(checkoutInput())).toEqual(newRedirect);
+    expect(store.releaseAttempt).toHaveBeenCalledWith(
+      expect.objectContaining({ checkoutSessionId: "cs_old", paymentIntentId: "pi_1", outcome: "cancelled" }),
+    );
+  });
+
+  it("reports a form that filled up while the session was opening, and closes that session", async () => {
+    store.createAttempt.mockRejectedValue(new SignupPaymentRpcError("FORM_FULL", "P0001"));
+    expect(await provider().resumeCheckout(checkoutInput({ captureMode: "manual" }))).toEqual({ kind: "full", provider: "stripe" });
+    expect(stripe.checkout.sessions.expire).toHaveBeenCalledWith("cs_1", {}, { stripeAccount: ACCOUNT });
+  });
+
+  it("is unavailable when the club cannot take card payments", async () => {
+    store.findConnectByClub.mockResolvedValue(null);
+    expect(await provider().resumeCheckout(checkoutInput())).toMatchObject({ kind: "unavailable" });
+    expect(store.findLatestAttempt).not.toHaveBeenCalled();
   });
 });
 

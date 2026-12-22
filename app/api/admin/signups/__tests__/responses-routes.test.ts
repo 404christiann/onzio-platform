@@ -470,13 +470,16 @@ describe("CSV export", () => {
 });
 
 describe("payment reminders", () => {
+  const CARD_METHOD_ID = "99999999-9999-4999-8999-999999999998";
+
   beforeEach(() => {
     tables.signup_list = { data: signupRow(), error: null };
     tables.form_payment_methods = { data: [{ method_id: METHOD_ID }], error: null };
     tables.club_payment_methods = {
       data: [
-        { id: METHOD_ID, label: "Zelle", instructions: "Send to pay@example.com", link_url: null },
-        { id: "99999999-9999-4999-8999-999999999999", label: "Cash", instructions: null, link_url: null },
+        { id: METHOD_ID, kind: "manual", label: "Zelle", instructions: "Send to pay@example.com", link_url: null },
+        { id: "99999999-9999-4999-8999-999999999999", kind: "manual", label: "Cash", instructions: null, link_url: null },
+        { id: CARD_METHOD_ID, kind: "provider", label: "Card", instructions: null, link_url: null },
       ],
       error: null,
     };
@@ -497,9 +500,10 @@ describe("payment reminders", () => {
       priceLabel: "Season",
       amountCents: 12500,
       methods: [{ label: "Zelle", instructions: "Send to pay@example.com", linkUrl: null }],
+      paysOnline: false,
     });
     expect(JSON.stringify(mocks.sendSignupPaymentReminderEmail.mock.calls)).not.toMatch(/token|status_/i);
-    expect(queries.club_payment_methods[0].calls).toEqual(expect.arrayContaining([["eq", "kind", "manual"], ["eq", "enabled", true]]));
+    expect(queries.club_payment_methods[0].calls).toEqual(expect.arrayContaining([["eq", "club_id", CLUB_ID], ["eq", "enabled", true]]));
     expect(mocks.revalidateClub).toHaveBeenCalledWith(CLUB_ID);
     expect(mocks.rpc).not.toHaveBeenCalled();
   });
@@ -508,6 +512,12 @@ describe("payment reminders", () => {
     tables.form_payment_methods = { data: [], error: null };
     await remind();
     expect(mocks.sendSignupPaymentReminderEmail.mock.calls[0][0].methods.map((method: { label: string }) => method.label)).toEqual(["Zelle", "Cash"]);
+  });
+
+  it("offers only online payment when that is all the form takes", async () => {
+    tables.form_payment_methods = { data: [{ method_id: CARD_METHOD_ID }], error: null };
+    await remind();
+    expect(mocks.sendSignupPaymentReminderEmail.mock.calls[0][0]).toMatchObject({ methods: [], paysOnline: true });
   });
 
   it("allows one reminder per sign-up every five minutes", async () => {

@@ -5,7 +5,7 @@ import {
 
 // A payment reminder for one unpaid sign-up, sent by club staff from the sign-ups list. It names
 // the club, the form, the price and amount due, and how to pay (each manual way to pay the form
-// offers). It never carries a status link: only the hash of the status token is stored, so there
+// offers, or the confirmation email's link for online payment). It never carries a status link: only the hash of the status token is stored, so there
 // is no link to send, and none is ever made up.
 
 export type SignupPaymentReminderMethod = {
@@ -24,7 +24,11 @@ export type SignupPaymentReminderEmailInput = {
   priceLabel: string | null;
   amountCents: number;
   methods: readonly SignupPaymentReminderMethod[];
+  /** The form takes online payment, which opens from the sign-up's own page. */
+  paysOnline: boolean;
 };
+
+const PAY_ONLINE = "To pay online, open the link in your sign-up confirmation email.";
 
 export type SignupPaymentReminderEmailStatus =
   | { status: "sent"; messageId: string }
@@ -65,6 +69,7 @@ export function buildSignupPaymentReminderEmail(input: SignupPaymentReminderEmai
     ...(input.priceLabel ? [`Price: ${input.priceLabel}`] : []),
     `Amount due: ${amount}`,
     "",
+    ...(input.paysOnline ? [PAY_ONLINE, ...(methods.length > 0 ? [""] : [])] : []),
     ...(methods.length > 0
       ? [
           "How to pay:",
@@ -74,7 +79,7 @@ export function buildSignupPaymentReminderEmail(input: SignupPaymentReminderEmai
             ...(method.linkUrl ? [`  Pay here: ${method.linkUrl}`] : []),
           ]),
         ]
-      : [`Contact ${input.clubName} to arrange payment.`]),
+      : input.paysOnline ? [] : [`Contact ${input.clubName} to arrange payment.`]),
     "",
     "If you have already paid, you can ignore this email.",
   ].join("\n");
@@ -93,7 +98,7 @@ export function buildSignupPaymentReminderEmail(input: SignupPaymentReminderEmai
         )
         .join("") +
       `</ul>`
-    : `<p>Contact <strong>${escapeHtml(input.clubName)}</strong> to arrange payment.</p>`;
+    : input.paysOnline ? "" : `<p>Contact <strong>${escapeHtml(input.clubName)}</strong> to arrange payment.</p>`;
 
   const html =
     `<div style="font-family:Arial,sans-serif;line-height:1.6;color:#18181b;max-width:600px;margin:0 auto">` +
@@ -102,6 +107,7 @@ export function buildSignupPaymentReminderEmail(input: SignupPaymentReminderEmai
     `<p style="margin:0 0 12px"><strong>Form:</strong> ${escapeHtml(input.formTitle)}<br>` +
     (input.priceLabel ? `<strong>Price:</strong> ${escapeHtml(input.priceLabel)}<br>` : "") +
     `<strong>Amount due:</strong> ${escapeHtml(amount)}</p>` +
+    (input.paysOnline ? `<p>${PAY_ONLINE}</p>` : "") +
     methodsHtml +
     `<p style="font-size:13px;color:#52525b;margin-top:24px">If you have already paid, you can ignore this email.</p>` +
     `</div>`;
