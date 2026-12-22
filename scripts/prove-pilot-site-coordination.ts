@@ -43,7 +43,7 @@ async function published(site: Site, worker?: string): Promise<Published> {
 async function run() {
   mkdirSync(resolve("test-results"), { recursive: true });
   const output = mkdtempSync(resolve("test-results/pilot-site-coordination-"));
-  const proof = await openCoordinationProof();
+  const proof = await openCoordinationProof({ identity: "pilot" });
   let outcome: unknown;
   let primaryFailure: { error: unknown } | null = null;
   try {

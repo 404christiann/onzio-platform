@@ -5,6 +5,7 @@ import { z } from "zod";
 import { generateRegistrationStatusToken, hashRegistrationStatusToken } from "../../lib/registration-status-token";
 import type { Database, TablesInsert } from "../../lib/database.generated";
 import { academyProofParametersSchema, type AcademyProofParameters } from "../../scripts/pilot-academy-documents";
+import { coordinationProofTenant, ownedCoordinationProofTenant } from "./coordination-proof-identity";
 
 const hash = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 const identifier = z.string().regex(/^[a-z][a-z0-9_]*$/);
@@ -60,15 +61,18 @@ export async function academySchemaFingerprint(db: Client, proofSchema: string) 
   return hash(rows);
 }
 
-async function ownedClub(db: Client, clubId: string) {
+// The club's slug when it is a disposable proof club, or false when the club does not exist.
+async function ownedClub(db: Client, clubId: string): Promise<string | false> {
   const rows = (await db.query("select id,kind,slug from onzio.clubs where id=$1", [z.uuid().parse(clubId)])).rows;
   if (!rows.length) return false;
-  assert.deepEqual(rows, [{ id: clubId, kind: "test", slug: "pilot" }], "Full Academy fixtures require their own disposable test club");
-  return true;
+  const slug = (ownedCoordinationProofTenant(clubId, rows[0].slug) ?? coordinationProofTenant(clubId)).slug;
+  assert.deepEqual(rows, [{ id: clubId, kind: "test", slug }], "Full Academy fixtures require their own disposable test club");
+  return slug;
 }
 
 export async function populateAcademyContent(db: Client, clubId: string): Promise<AcademyProofParameters> {
-  assert(await ownedClub(db, clubId), "Disposable club must exist before fixture population");
+  const slug = await ownedClub(db, clubId);
+  assert(slug, "Disposable club must exist before fixture population");
   async function insert<T extends Table>(table: T, row: TablesInsert<T> & object) {
     identifier.parse(table);
     const entries = Object.entries(row);
@@ -82,7 +86,7 @@ export async function populateAcademyContent(db: Client, clubId: string): Promis
   const parameters = academyProofParametersSchema.parse({ programSlug: "proof-academy-program", formSlug: "proof-academy-registration", playerId, fixtureId, confirmationToken: token });
   await db.query("begin");
   try {
-    await db.query("update onzio.clubs set name='Academy proof club',store_enabled=true where id=$1 and kind='test' and slug='pilot'", [clubId]);
+    await db.query("update onzio.clubs set name='Academy proof club',store_enabled=true where id=$1 and kind='test' and slug=$2", [clubId, slug]);
     await db.query("insert into onzio.homepage_hero_content(club_id,headline_line_one,headline_line_two,intro) values($1,'Academy','proof home','A populated local proof homepage.') on conflict(club_id) do update set headline_line_one=excluded.headline_line_one,headline_line_two=excluded.headline_line_two,intro=excluded.intro", [clubId]);
     await db.query("insert into onzio.homepage_story_section(club_id,heading,body_primary,body_secondary,visible) values($1,'Academy proof story','A populated homepage story.','Current club content survives rollback.',true) on conflict(club_id) do update set heading=excluded.heading,body_primary=excluded.body_primary,body_secondary=excluded.body_secondary,visible=true", [clubId]);
     await insert("site_branding", { club_id: clubId, club_logo_path: clubLogo, inverse_logo_path: clubLogo, footer_tagline: "Academy proof footer" });
