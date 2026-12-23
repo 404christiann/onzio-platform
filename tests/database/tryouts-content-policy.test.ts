@@ -84,7 +84,7 @@ async function asset(changes: { owner?: string; surface?: string; status?: strin
 async function links(id: string = club) {
   await db.query("reset role"); const program = randomUUID(), form = randomUUID();
   await db.query("insert into onzio.programs(id,club_id,slug,nav_label,display_title) values($1,$2,$3,'First','First team')", [program, id, `first-${program}`]);
-  await db.query("insert into onzio.registration_forms(id,club_id,slug,title,status) values($1,$2,$3,'Evaluation','draft')", [form, id, `form-${form}`]);
+  await db.query("insert into onzio.forms(id,club_id,slug,title,status) values($1,$2,$3,'Evaluation','draft')", [form, id, `form-${form}`]);
   await actor(); return { program_id: program, registration_form_id: form };
 }
 async function newClub() {
@@ -127,17 +127,16 @@ describe("Tryouts content independent of display", () => {
     expect((await save(await request({ page: null }))).page).toEqual(saved.page);
   });
   it("adds, reorders, edits and deletes a complete roster while preserving linked forms", async () => {
-    const linked = await links(), price = randomUUID(), registration = randomUUID();
+    const linked = await links(), signup = randomUUID();
     await db.query("reset role");
-    await db.query("insert into onzio.registration_price_options(id,club_id,form_id,label,amount_cents) values($1,$2,$3,'Free',0)", [price, club, linked.registration_form_id]);
-    await db.query("insert into onzio.registrations(id,club_id,form_id,answers,registrant_email,price_option_id,price_label,amount_cents,waiver_accepted_at,status_token_hash,participant_type) values($1,$2,$3,'{}','synthetic@example.test',$4,'Free',0,now(),$5,'adult')", [registration, club, linked.registration_form_id, price, randomUUID().replaceAll('-', '') + randomUUID().replaceAll('-', '')]);
-    const originalRegistration = (await db.query("select to_jsonb(r) as data from onzio.registrations r where id=$1", [registration])).rows[0].data;
+    await db.query("insert into onzio.signups(id,club_id,form_id,submission_id,participant_type,answers,contact_email,status_token_hash) values($1,$2,$3,$4,'adult','{}','synthetic@example.test',$5)", [signup, club, linked.registration_form_id, randomUUID(), randomUUID().replaceAll('-', '') + randomUUID().replaceAll('-', '')]);
+    const originalSignup = (await db.query("select to_jsonb(r) as data from onzio.signups r where id=$1", [signup])).rows[0].data;
     await actor(); const first = await save(await request({ events: [...rows((await load()).events), { ...event, ...linked, sort_order: (await load()).events.length }, { ...event, headline: "Second", sort_order: (await load()).events.length + 1 }] }));
     const added = first.events.slice(-2), deleted = added[0].id;
     const ordered: Record<string, unknown>[] = [added[1], ...first.events.slice(0, -2)].map((row, index) => ({ ...rows([row])[0], sort_order: index, headline: index === 0 ? "Edited second" : row.headline }));
     const saved = await save(await request({ events: ordered, deletedIds: [deleted] })); expect(saved.events.map((row: any) => row.id)).toEqual(ordered.map(row => row.id)); expect(saved.events[0].headline).toBe("Edited second");
-    await db.query("reset role"); expect((await db.query("select count(*)::int as count from onzio.registration_forms where id=$1", [linked.registration_form_id])).rows).toEqual([{ count: 1 }]);
-    expect((await db.query("select to_jsonb(r) as data from onzio.registrations r where id=$1", [registration])).rows).toEqual([{ data: originalRegistration }]);
+    await db.query("reset role"); expect((await db.query("select count(*)::int as count from onzio.forms where id=$1", [linked.registration_form_id])).rows).toEqual([{ count: 1 }]);
+    expect((await db.query("select to_jsonb(r) as data from onzio.signups r where id=$1", [signup])).rows).toEqual([{ data: originalSignup }]);
   });
   it.each([null, 0, true, [], "invalid"].map(value => ({ value })))("rejects invalid envelope $value", async ({ value }) => { await denied(value); });
   it.each(["root extra", "missing operation", "missing revision", "missing page", "missing events", "missing deletedIds", "operation invalid", "operation null", "page extra", "page missing", "page array", "events object", "deleted object", "event extra", "event missing", "event scalar", "event UUID", "event date", "event status", "event order", "events ceiling", "deleted ceiling"])("preserves strict %s denial", async kind => {
@@ -286,7 +285,7 @@ it("commits a hidden full aggregate through loopback PostgREST, retries, reads s
     try {
       await db.query("lock table onzio.presentation_documents in access exclusive mode"); await db.query("delete from onzio.presentation_state where club_id=$1", [id]);
       await db.query("alter table onzio.presentation_documents disable trigger presentation_documents_immutable"); await db.query("delete from onzio.presentation_documents where club_id=$1", [id]); await db.query("alter table onzio.presentation_documents enable trigger presentation_documents_immutable");
-      for (const table of ["tryouts", "tryouts_page_content", "programs", "registration_forms", "media_assets", "club_members", "audit_events"]) await db.query(`delete from onzio.${table} where club_id=$1`, [id]);
+      for (const table of ["tryouts", "tryouts_page_content", "programs", "forms", "media_assets", "club_members", "audit_events"]) await db.query(`delete from onzio.${table} where club_id=$1`, [id]);
       await db.query("delete from onzio.clubs where id=$1", [id]);
       for (const table of ["onzio.clubs", "onzio.presentation_documents", "onzio_private.tryouts_page_revisions", "onzio_private.tryouts_page_save_receipts"]) expect((await db.query(`select count(*)::int as count from ${table} where ${table === "onzio.clubs" ? "id" : "club_id"}=$1`, [id])).rows).toEqual([{ count: 0 }]);
       await db.query("commit");

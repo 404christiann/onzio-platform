@@ -56,15 +56,14 @@ describe("Programs public-page editor contract", () => {
     expect(frame).toContain("onProgramLink?.(");
   });
 
-  it("shows the linked open registration form in the detail canvas", () => {
+  it("shows the linked open sign-up form in the detail canvas", () => {
     const page = source("app/admin/(protected)/programs/page.tsx");
     const route = source("app/api/admin/programs-preview-forms/route.ts");
     expect(page).toContain('fetch("/api/admin/programs-preview-forms", { cache: "no-store" })');
-    expect(page).toContain("nativeRegistration: linkedForm");
+    expect(page).toContain("signupForm: linkedForm");
     expect(route).toContain("requireFreshClubSession");
     expect(route).toContain('!club || codeSiteFor(club) !== "diverse-city"');
-    expect(route).toContain('eq("club_id", club.id).eq("status", "open")');
-    expect(route).toContain("loadLinkedOpenRegistrationForms");
+    expect(route).toContain("loadEditorSignupForms(supabase.schema(\"onzio\"), club.id)");
   });
 
   it("stages order and visibility until one directory Save", () => {

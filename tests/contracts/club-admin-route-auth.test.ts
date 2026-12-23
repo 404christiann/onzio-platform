@@ -22,8 +22,8 @@ vi.mock("@/lib/supabase-server", () => ({
   createClient: mocks.createClient,
 }));
 
-import { requireRegistrationRouteAuthorization } from
-  "@/lib/registration-route-auth";
+import { requireClubAdminRouteAuthorization } from
+  "@/lib/club-admin-route-auth";
 
 const clubId = "11111111-1111-4111-8111-111111111111";
 const userId = "22222222-2222-4222-8222-222222222222";
@@ -35,7 +35,7 @@ beforeEach(() => {
   mocks.authorizeAdminAccess.mockResolvedValue({ allowed: true });
 });
 
-describe("registration route authorization", () => {
+describe("club admin route authorization", () => {
   it.each(["owner", "admin"] as const)(
     "uses the standard fresh AAL1 content boundary for an active %s",
     async (role) => {
@@ -45,7 +45,7 @@ describe("registration route authorization", () => {
         lifecycle: "active",
       });
 
-      const result = await requireRegistrationRouteAuthorization(
+      const result = await requireClubAdminRouteAuthorization(
         new Request("https://alpha.localhost/admin/registrations", {
           headers: { host: "alpha.localhost" },
         }),
@@ -74,7 +74,7 @@ describe("registration route authorization", () => {
 
   it("contains no registration-specific MFA assurance lookup", async () => {
     const source = await readFile(
-      resolve(process.cwd(), "lib/registration-route-auth.ts"),
+      resolve(process.cwd(), "lib/club-admin-route-auth.ts"),
       "utf8",
     );
     expect(source).not.toMatch(/auth\.mfa|getAuthenticatorAssuranceLevel|aal2/i);

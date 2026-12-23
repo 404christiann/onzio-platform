@@ -6,7 +6,7 @@ const mocks = vi.hoisted(() => ({
   createClient: vi.fn(),
   getClubContext: vi.fn(),
   requireFreshClubSession: vi.fn(),
-  loadLinkedOpenRegistrationForms: vi.fn(),
+  loadEditorSignupForms: vi.fn(),
 }));
 
 vi.mock("@/lib/authorization", () => ({
@@ -16,7 +16,7 @@ vi.mock("@/lib/authorization", () => ({
 vi.mock("@/lib/auth-session", () => ({ requireFreshClubSession: mocks.requireFreshClubSession }));
 vi.mock("@/lib/club-context", () => ({ getClubContext: mocks.getClubContext }));
 vi.mock("@/lib/supabase-server", () => ({ createClient: mocks.createClient }));
-vi.mock("@/lib/queries", () => ({ loadLinkedOpenRegistrationForms: mocks.loadLinkedOpenRegistrationForms }));
+vi.mock("@/lib/signups/linked-forms", () => ({ loadEditorSignupForms: mocks.loadEditorSignupForms }));
 vi.mock("@/lib/media-assets", () => ({ resolveMediaReferences: async (events: unknown[]) => events }));
 
 const clubId = "11111111-1111-4111-8111-111111111111";
@@ -31,7 +31,7 @@ beforeEach(() => {
   mocks.requireFreshClubSession.mockResolvedValue({ userId, claims: {} });
   mocks.getClubContext.mockResolvedValue({ id: clubId, role: "owner", lifecycle: "active", presentationTemplateKey: "academy@1" });
   mocks.authorizeAdminAccess.mockResolvedValue({ allowed: true, role: "owner" });
-  mocks.loadLinkedOpenRegistrationForms.mockResolvedValue(new Map());
+  mocks.loadEditorSignupForms.mockResolvedValue({ open: {}, options: [] });
 });
 
 describe("page editor API RPC client binding", () => {
@@ -77,6 +77,6 @@ describe("page editor API RPC client binding", () => {
     const response = await GET(request("/api/admin/tryouts-page"));
 
     expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({ revision: "1", events: [], registrationForms: {} });
+    expect(await response.json()).toMatchObject({ revision: "1", events: [], signupForms: { open: {}, options: [] } });
   });
 });

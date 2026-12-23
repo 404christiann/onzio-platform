@@ -3541,7 +3541,7 @@ export type Database = {
             foreignKeyName: "programs_registration_form_tenant_fkey"
             columns: ["club_id", "registration_form_id"]
             isOneToOne: false
-            referencedRelation: "registration_forms"
+            referencedRelation: "forms"
             referencedColumns: ["club_id", "id"]
           },
         ]
@@ -4792,7 +4792,7 @@ export type Database = {
             foreignKeyName: "tryouts_registration_form_tenant_fkey"
             columns: ["club_id", "registration_form_id"]
             isOneToOne: false
-            referencedRelation: "registration_forms"
+            referencedRelation: "forms"
             referencedColumns: ["club_id", "id"]
           },
         ]
@@ -5231,6 +5231,21 @@ export type Database = {
       }
     }
     Functions: {
+      apply_connect_account_event: {
+        Args: {
+          p_charges_enabled: boolean
+          p_club_id: string
+          p_details_submitted: boolean
+          p_environment: string
+          p_event_id: string
+          p_event_type: string
+          p_payload_digest: string
+          p_payouts_enabled: boolean
+          p_stripe_account_id: string
+          p_stripe_created_at: string
+        }
+        Returns: Json
+      }
       apply_provider_refund_event: {
         Args: {
           p_amount_refunded_cents: number
@@ -5401,14 +5416,6 @@ export type Database = {
         }
         Returns: Json
       }
-      copy_program: {
-        Args: { p_club_id: string; p_request: Json }
-        Returns: Json
-      }
-      copy_tryout: {
-        Args: { p_club_id: string; p_request: Json }
-        Returns: Json
-      }
       create_payment_attempt: {
         Args: {
           p_capture_mode: string
@@ -5448,10 +5455,6 @@ export type Database = {
         }
         Returns: Json
       }
-      delete_tryout: {
-        Args: { p_club_id: string; p_request: Json }
-        Returns: Json
-      }
       expire_registration: {
         Args: { p_club_id: string; p_registration_id: string }
         Returns: undefined
@@ -5464,6 +5467,10 @@ export type Database = {
           p_rejection_code?: string
         }
         Returns: undefined
+      }
+      form_accepting: {
+        Args: { p_club_id: string; p_form_id: string }
+        Returns: boolean
       }
       get_club_runtime_access: { Args: { p_club_id: string }; Returns: string }
       hero_video_event: {
@@ -5855,10 +5862,6 @@ export type Database = {
         Args: { p_club_id: string; p_request: Json }
         Returns: Json
       }
-      save_program_sign_up: {
-        Args: { p_club_id: string; p_request: Json }
-        Returns: Json
-      }
       save_robinson_editor: {
         Args: { p_club_id: string; p_request: Json }
         Returns: Json
@@ -5876,10 +5879,6 @@ export type Database = {
         Returns: Json
       }
       save_tickets_editor: {
-        Args: { p_club_id: string; p_request: Json }
-        Returns: Json
-      }
-      save_tryout: {
         Args: { p_club_id: string; p_request: Json }
         Returns: Json
       }

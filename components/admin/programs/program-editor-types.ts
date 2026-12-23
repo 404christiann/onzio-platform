@@ -1,8 +1,7 @@
-import type { DBProgram, DBProgramMedia, DBRegistrationForm } from "@/lib/db-types";
+import type { DBProgram, DBProgramMedia } from "@/lib/db-types";
 import type { ProgramDraft, ProgramValidationErrors, ProgramsPageDraft } from "@/lib/program-admin";
 
 export type MediaRole = "hero" | "detail";
-export type RegistrationFormOption = Pick<DBRegistrationForm, "id" | "title" | "status">;
 export type ProgramPageView = "directory" | "detail" | "manage";
 export type SavedProgramPage = { program: DBProgram; gallery: DBProgramMedia[] };
 export type DirectorySaveRequest = { operationId: string; expected: Array<{ id: string | null; updatedAt: string | undefined }>; programs: Array<{ id: string | null; sortOrder: number; status: "active" | "hidden" }> };

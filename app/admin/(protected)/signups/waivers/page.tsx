@@ -8,9 +8,9 @@ import { canMutateClubContent } from "@/lib/admin-tab-page";
 import { requireFreshClubSession } from "@/lib/auth-session";
 import { getClubContext } from "@/lib/club-context";
 import {
-  buildDefaultRegistrationWaiverText,
-  REGISTRATION_WAIVER_LEGAL_HINT,
-} from "@/lib/registration-waiver";
+  buildDefaultWaiverText,
+  WAIVER_LEGAL_HINT,
+} from "@/lib/waiver-template";
 import { createClient } from "@/lib/supabase-server";
 // The write-free read module: the admin import graph must not reach a write on a passed-in client.
 import { listClubWaivers } from "@/lib/waiver-admin-queries";
@@ -48,8 +48,8 @@ export default async function WaiversAdminPage() {
           embedded
           clubName={club.name}
           initialWaivers={waivers}
-          starterBody={buildDefaultRegistrationWaiverText(club.name)}
-          legalHint={REGISTRATION_WAIVER_LEGAL_HINT}
+          starterBody={buildDefaultWaiverText(club.name)}
+          legalHint={WAIVER_LEGAL_HINT}
           loadError={loadError}
         />
       </SignupsShell>
@@ -60,8 +60,8 @@ export default async function WaiversAdminPage() {
     <WaiversManagerClient
       clubName={club.name}
       initialWaivers={waivers}
-      starterBody={buildDefaultRegistrationWaiverText(club.name)}
-      legalHint={REGISTRATION_WAIVER_LEGAL_HINT}
+      starterBody={buildDefaultWaiverText(club.name)}
+      legalHint={WAIVER_LEGAL_HINT}
       loadError={loadError}
     />
   );

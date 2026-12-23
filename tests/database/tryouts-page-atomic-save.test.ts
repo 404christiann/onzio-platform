@@ -104,11 +104,11 @@ describe("atomic Tryouts public-page save", () => {
     expect((await load(payload.operationId)).operation).toEqual({ status: "not-committed" });
   });
 
-  it("deletes only the selected event and preserves its linked registration form", async () => {
+  it("deletes only the selected event and preserves its linked sign-up form", async () => {
     const formId = randomUUID();
     const eventId = randomUUID();
     await db.query("reset role");
-    await db.query("insert into onzio.registration_forms(id,club_id,slug,title) values($1,$2,$3,$4)",
+    await db.query("insert into onzio.forms(id,club_id,slug,title) values($1,$2,$3,$4)",
       [formId, clubId, `atomic-${formId.slice(0, 8)}`, "Evaluation registration"]);
     await db.query("insert into onzio.tryouts(id,club_id,headline,registration_form_id) values($1,$2,$3,$4)",
       [eventId, clubId, "Linked tryout", formId]);
@@ -118,7 +118,7 @@ describe("atomic Tryouts public-page save", () => {
     await save(payload);
     expect((await load()).events.some((row) => row.id === eventId)).toBe(false);
     await db.query("reset role");
-    expect((await db.query("select count(*)::int as count from onzio.registration_forms where id=$1", [formId])).rows[0].count).toBe(1);
+    expect((await db.query("select count(*)::int as count from onzio.forms where id=$1", [formId])).rows[0].count).toBe(1);
   });
 
   it("returns only no-longer-referenced event photos for safe post-commit retirement", async () => {

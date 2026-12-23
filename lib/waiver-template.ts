@@ -1,4 +1,4 @@
-export const REGISTRATION_WAIVER_TEMPLATE = `LIABILITY WAIVER AND CONSENT
+export const WAIVER_TEMPLATE = `LIABILITY WAIVER AND CONSENT
 
 By submitting this registration, I acknowledge and agree to the following on behalf of the registrant named above:
 
@@ -14,12 +14,12 @@ By submitting this registration, I acknowledge and agree to the following on beh
 
 I have read and understood this waiver and agree to its terms.`;
 
-export const REGISTRATION_WAIVER_LEGAL_HINT =
+export const WAIVER_LEGAL_HINT =
   "This is a general starting template, not legal advice. Have it reviewed by your own attorney before publishing a live paid registration form.";
 
-export function buildDefaultRegistrationWaiverText(clubName: string): string {
+export function buildDefaultWaiverText(clubName: string): string {
   const normalizedClubName = clubName.trim();
   return normalizedClubName
-    ? REGISTRATION_WAIVER_TEMPLATE.replaceAll("[Club Name]", normalizedClubName)
-    : REGISTRATION_WAIVER_TEMPLATE;
+    ? WAIVER_TEMPLATE.replaceAll("[Club Name]", normalizedClubName)
+    : WAIVER_TEMPLATE;
 }

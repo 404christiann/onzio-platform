@@ -13,8 +13,8 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("@/lib/admin-portal", () => ({ readAdminPortal: mocks.readPortal }));
-vi.mock("@/lib/registration-route-auth", () => ({ requireRegistrationRouteAuthorization: mocks.requireAuth }));
-vi.mock("@/lib/registration-service", () => ({ getClubConnectRecord: mocks.getRecord, saveClubConnectRecord: mocks.saveRecord }));
+vi.mock("@/lib/club-admin-route-auth", () => ({ requireClubAdminRouteAuthorization: mocks.requireAuth }));
+vi.mock("@/lib/stripe-connect-accounts", () => ({ getClubConnectRecord: mocks.getRecord, saveClubConnectRecord: mocks.saveRecord }));
 vi.mock("@/lib/stripe-client", () => ({ getStripeClient: () => ({ accounts: { create: mocks.accountCreate, retrieve: mocks.accountRetrieve }, accountLinks: { create: mocks.accountLinkCreate } }) }));
 vi.mock("@/lib/stripe-connect", () => ({ createStandardConnectAccount: mocks.createStandard, createConnectOnboardingLink: mocks.createOnboardingLink, mapConnectAccountStatus: mocks.mapStatus }));
 vi.mock("@/lib/stripe-config", () => ({ getStripeRegistrationRuntimeConfig: () => mocks.config, verifiedClubRequestOrigin: () => "https://alpha.example" }));

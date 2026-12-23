@@ -4,6 +4,7 @@ import { expect, test, type Page, type Route } from "@playwright/test";
 import type { ViteDevServer } from "vite";
 import { emptyTryoutDraft, tryoutDraftToRow } from "@/lib/tryout-admin";
 import type { DBTryout } from "@/lib/db-types";
+import type { EditorSignupForms } from "../../lib/signups/linked-form-choices";
 import type { TryoutsPageSaveRequest } from "@/lib/tryouts-page-editor/contract";
 
 const repo = process.cwd();
@@ -44,7 +45,7 @@ test.beforeAll(async () => {
 });
 test.afterAll(async () => { await server?.close(); });
 
-type Snapshot = { revision: string; page: Record<string, string>; events: DBTryout[]; registrationForms: Record<string, never> };
+type Snapshot = { revision: string; page: Record<string, string>; events: DBTryout[]; signupForms: EditorSignupForms };
 type Control = {
   snapshot: Snapshot; requests: TryoutsPageSaveRequest[]; cleanups: string[];
   media: string[]; unknownNext: boolean; conflictNext: boolean; rejectNext: boolean;
@@ -52,6 +53,7 @@ type Control = {
   releaseUpload?: () => void; holdUpload: boolean; errors: string[]; expectedHttpErrors: number;
 };
 const controls = new WeakMap<Page, Control>();
+const signupForms: EditorSignupForms = { open: {}, options: [{ id: formId, title: "Winter form", status: "open" }] };
 function initial(empty = false): Snapshot {
   return { revision: "7", page: { intro_with_tryouts: "Saved intro", intro_no_tryouts: "Saved no events" },
     events: empty ? [] : [first, second].map((id, sortOrder) => ({
@@ -62,7 +64,7 @@ function initial(empty = false): Snapshot {
       }),
       hidden: false, stays_open_after_date: true, sign_up_by_contact: false,
       created_at: "2026-11-14T10:11:12.123456Z", updated_at: "2026-11-14T10:11:12.654321Z",
-    })), registrationForms: {} };
+    })), signupForms };
 }
 function apply(control: Control, request: TryoutsPageSaveRequest): Snapshot {
   const previous = control.snapshot;
@@ -75,13 +77,13 @@ function apply(control: Control, request: TryoutsPageSaveRequest): Snapshot {
       hidden: false, stays_open_after_date: true, sign_up_by_contact: false,
       hero_media_url: row.hero_media_asset_id ? origin + "/cl22-image.png" : undefined,
       created_at: "2026-11-14T10:11:12.123456Z", updated_at: "2026-11-15T10:11:12.654321Z",
-    })), registrationForms: {},
+    })), signupForms,
   };
   control.snapshot = next;
   return next;
 }
 async function json(route: Route, body: unknown, status = 200) { await route.fulfill({ status, json: body }); }
-async function open(page: Page, theme: string, options: { empty?: boolean; single?: boolean; long?: boolean; delay?: number; unsupported?: boolean } = {}) {
+async function open(page: Page, theme: string, options: { empty?: boolean; single?: boolean; long?: boolean; delay?: number; unsupported?: boolean; signupsOff?: boolean } = {}) {
   const control: Control = { snapshot: initial(options.empty), requests: [], cleanups: [], media: [],
     unknownNext: false, conflictNext: false, rejectNext: false, loadDelay: options.delay ?? 0,
     holdPost: false, holdUpload: false, errors: controls.get(page)?.errors ?? [], expectedHttpErrors: 0 };
@@ -117,9 +119,8 @@ async function open(page: Page, theme: string, options: { empty?: boolean; singl
     const request = route.request().postDataJSON();
     expect(request.operation).toBe("select");
     const rows = request.table === "programs" ? [] : request.table === "contact_profile"
-      ? [{ public_email: "owner@example.test" }] : request.table === "registration_forms"
-        ? [{ id: formId, title: "Winter form", status: "open" }] : null;
-    expect(rows, "Only the original three local read tables may be requested").not.toBeNull();
+      ? [{ public_email: "owner@example.test" }] : null;
+    expect(rows, "Only the two local read tables may be requested").not.toBeNull();
     await json(route, { data: rows, error: null, count: rows!.length });
   });
   const receipts = new Map<string, Snapshot>();
@@ -179,6 +180,7 @@ async function open(page: Page, theme: string, options: { empty?: boolean; singl
   await page.context().addCookies([{ name: "onzio-admin-theme", value: theme, domain: "127.0.0.1", path: "/admin", sameSite: "Lax" }]);
   const response = await page.goto(origin + "/admin/cl22-fixture?" + new URLSearchParams({
     ...(options.unsupported ? { unsupported: "1" } : {}),
+    ...(options.signupsOff ? { signupsOff: "1" } : {}),
   }));
   expect(response?.status()).toBe(200);
   await expect(page.locator(".admin-theme").first()).toHaveAttribute("data-admin-theme", theme);
@@ -240,7 +242,7 @@ for (const width of [390, 1280]) for (const theme of ["light", "dark"] as const)
       await dialog.getByLabel("Location", { exact: true }).fill("North training field");
       await dialog.getByRole("button", { name: "Sign-up", exact: true }).click();
       await dialog.getByLabel("Sign-ups", { exact: true }).selectOption("closed");
-      await dialog.getByLabel("Onzio registration form", { exact: true }).selectOption(formId);
+      await dialog.getByLabel("Sign-up form", { exact: true }).selectOption(formId);
       await dialog.getByLabel("Button text", { exact: true }).fill("Join evaluations");
       await dialog.getByLabel("External registration destination", { exact: true }).fill("https://registration.example.test/evaluate");
       await dialog.getByLabel("Closed message", { exact: true }).fill("Next dates soon");
@@ -634,3 +636,13 @@ for (const variant of [{ width: 390, theme: "light", motion: "no-preference" }, 
     });
   });
 }
+
+test("offers no sign-up form while the club's Sign-ups switch is off", async ({ page }) => {
+  const control = await open(page, "light", { signupsOff: true }); await ready(page);
+  await page.getByRole("button", { name: "Add event", exact: true }).click();
+  const dialog = page.getByRole("dialog").filter({ has: page.getByRole("navigation", { name: "Event editor sections" }) });
+  await dialog.getByRole("button", { name: "Sign-up", exact: true }).click();
+  await expect(dialog.getByLabel("External registration destination", { exact: true })).toBeVisible();
+  await expect(dialog.getByLabel("Sign-up form", { exact: true })).toHaveCount(0);
+  expect(control.errors).toEqual([]);
+});

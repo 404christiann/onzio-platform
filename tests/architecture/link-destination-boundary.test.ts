@@ -94,7 +94,7 @@ const SQL_SAVE_FUNCTIONS = [
   "onzio_private.check_cinematic_contact_content", "onzio_private.check_ticket_page_link", "onzio_private.check_cinematic_partners_pages",
   "onzio_private.check_cinematic_news_content", "onzio_private.check_tickets_content", "onzio_private.check_cinematic_homepage",
   "onzio.save_homepage", "onzio_private.validate_shop_section", "onzio.save_shop_page", "onzio_private.validate_cinematic_shop_content",
-  "onzio.save_program_page", "onzio.save_tryouts_page", "onzio_private.is_sign_up_link",
+  "onzio.save_program_page", "onzio.save_tryouts_page",
 ];
 
 describe("link destinations go through lib/link-destination.ts", () => {

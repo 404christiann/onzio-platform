@@ -18,8 +18,8 @@ const mocks = vi.hoisted(() => ({
   updates: [] as Array<{ table: string; values: Row; filters: Array<[string, unknown]> }>,
 }));
 
-vi.mock("@/lib/registration-route-auth", () => ({
-  requireRegistrationRouteAuthorization: mocks.requireAuth,
+vi.mock("@/lib/club-admin-route-auth", () => ({
+  requireClubAdminRouteAuthorization: mocks.requireAuth,
 }));
 
 vi.mock("@/lib/revalidate-club", () => ({ revalidateClub: mocks.revalidateClub }));

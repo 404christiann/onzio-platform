@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({ requireAuth: vi.fn(), buildCsv: vi.fn() }));
-vi.mock("@/lib/registration-route-auth", () => ({ requireRegistrationRouteAuthorization: mocks.requireAuth }));
+vi.mock("@/lib/club-admin-route-auth", () => ({ requireClubAdminRouteAuthorization: mocks.requireAuth }));
 vi.mock("@/lib/registration-export", () => ({ buildRegistrationExportCsv: mocks.buildCsv }));
 import { GET } from "@/app/api/admin/registrations/export/route";
 

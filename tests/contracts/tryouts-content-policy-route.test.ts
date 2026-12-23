@@ -6,7 +6,7 @@ const mocks = vi.hoisted(() => ({
   authorizeAdminAccess: vi.fn(), authorizeMutation: vi.fn(), createClient: vi.fn(),
   getClubContext: vi.fn(), requireFreshClubSession: vi.fn(),
   retirePublishedMedia: vi.fn(), resolveMediaReferences: vi.fn(),
-  loadLinkedOpenRegistrationForms: vi.fn(), rpc: vi.fn(), schema: vi.fn(), formsResult: vi.fn(),
+  loadEditorSignupForms: vi.fn(), rpc: vi.fn(), schema: vi.fn(),
 }));
 vi.mock("@/lib/authorization", () => ({ authorizeAdminAccess: mocks.authorizeAdminAccess, authorizeMutation: mocks.authorizeMutation }));
 vi.mock("@/lib/auth-session", () => ({ requireFreshClubSession: mocks.requireFreshClubSession }));
@@ -14,7 +14,7 @@ vi.mock("@/lib/club-context", () => ({ getClubContext: mocks.getClubContext }));
 vi.mock("@/lib/supabase-server", () => ({ createClient: mocks.createClient }));
 vi.mock("@/lib/media-processing", () => ({ retirePublishedMedia: mocks.retirePublishedMedia }));
 vi.mock("@/lib/media-assets", () => ({ resolveMediaReferences: mocks.resolveMediaReferences }));
-vi.mock("@/lib/queries", () => ({ loadLinkedOpenRegistrationForms: mocks.loadLinkedOpenRegistrationForms }));
+vi.mock("@/lib/signups/linked-forms", () => ({ loadEditorSignupForms: mocks.loadEditorSignupForms }));
 
 const clubId = "11111111-1111-4111-8111-111111111111";
 const userId = "22222222-2222-4222-8222-222222222222";
@@ -38,10 +38,8 @@ beforeEach(() => {
   mocks.authorizeMutation.mockResolvedValue({ allowed: true });
   mocks.retirePublishedMedia.mockResolvedValue({ status: "retired" });
   mocks.resolveMediaReferences.mockImplementation(async (events: unknown) => events);
-  mocks.loadLinkedOpenRegistrationForms.mockResolvedValue(new Map());
-  mocks.formsResult.mockResolvedValue({ data: [], error: null });
-  const forms = { select: () => ({ eq: () => ({ eq: () => ({ limit: mocks.formsResult }) }) }) };
-  mocks.schema.mockReturnValue({ rpc: mocks.rpc, from: () => forms });
+  mocks.loadEditorSignupForms.mockResolvedValue({ open: {}, options: [] });
+  mocks.schema.mockReturnValue({ rpc: mocks.rpc });
   mocks.createClient.mockResolvedValue({ schema: mocks.schema });
   mocks.rpc.mockResolvedValue({ data: snapshot(), error: null });
 });
@@ -58,7 +56,7 @@ describe("exported Tryouts handlers separate content maintenance from display", 
       expect(mocks.rpc).toHaveBeenNthCalledWith(1, "load_tryouts_page", { p_club_id: clubId, p_operation_id: null });
       expect(mocks.rpc).toHaveBeenNthCalledWith(2, "save_tryouts_page", { p_club_id: clubId, p_request: body });
       expect(mocks.authorizeMutation).toHaveBeenCalledWith(expect.objectContaining({ feature: "tryouts", memberships: [{ userId, clubId, role, status: "active" }] }));
-      expect(await saved.json()).toMatchObject({ events: [], registrationForms: {} });
+      expect(await saved.json()).toMatchObject({ events: [], signupForms: { open: {}, options: [] } });
     });
   }
   it.each(["session", "expired", "tenant", "tenant exception", "authorization"])("denies %s before SQL on load, status and save", async kind => {

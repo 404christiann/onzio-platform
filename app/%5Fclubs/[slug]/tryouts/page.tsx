@@ -13,6 +13,7 @@ import {
   fetchTryouts,
   fetchTryoutsPageContent,
 } from "@/lib/queries";
+import { loadLinkedSignupForms } from "@/lib/signup-public-service";
 import { createPublicClient } from "@/lib/supabase-server";
 import { renderableLink } from "@/lib/link-destination";
 
@@ -35,7 +36,7 @@ export default async function TenantTryoutsPage({
   // A tryout closes the day after its date in the club's own time zone.
   const today = clubToday(await failOpen("time zone", () => readPublicClubTimeZone(club.id), DEFAULT_CLUB_TIME_ZONE));
   const [tryouts, contactProfile, content] = await Promise.all([
-    cachedPublicClubRead(club.id, ["tryouts", today], () => fetchTryouts(club.id, onzio, today)),
+    cachedPublicClubRead(club.id, ["tryouts", today], () => fetchTryouts(club.id, onzio, today, loadLinkedSignupForms)),
     cachedPublicClubRead(club.id, ["contact-profile"], () => fetchContactProfile(club.id, onzio)),
     cachedPublicClubRead(club.id, ["tryouts-page-content"], () => fetchTryoutsPageContent(club.id, onzio)),
   ]);

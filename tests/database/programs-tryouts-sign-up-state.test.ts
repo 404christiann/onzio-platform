@@ -4,11 +4,10 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { CLUB_IDS, USER_IDS } from "../fixtures/entities";
 import { assertSafeTestEnvironment } from "../helpers/environment";
 
-// ADMIN-RE-12b (20261110180000_programs_tryouts_sign_up_state.sql): a sign-up
-// form takes sign-ups only while a program or tryout using it does; a tryout
-// closes the day after its date in club time; at most 500 tryouts per club on
-// every write path; the reimagined page's RPCs. Every test runs in one
-// transaction that is rolled back.
+// ADMIN-RE-12b (20261110180000_programs_tryouts_sign_up_state.sql) and SIGNUPS P10-1
+// (20261223120000_signups_programs_tryouts_link.sql): a sign-up form takes sign-ups only while a
+// program or tryout using it does; a tryout closes the day after its date in club time; at most 500
+// tryouts per club on every write path. Every test runs in one transaction that is rolled back.
 
 let db: Client;
 const clubId = CLUB_IDS.alpha;
@@ -21,9 +20,6 @@ async function asOwner(userId: string = USER_IDS.ownerAal2) {
   })]);
   await db.query("set local role authenticated");
 }
-async function asPostgres() {
-  await db.query("reset role");
-}
 async function one<T = Record<string, unknown>>(text: string, values: unknown[] = []): Promise<T> {
   return (await db.query(text, values)).rows[0] as T;
 }
@@ -33,13 +29,11 @@ async function rejects(action: () => Promise<unknown>, message: string) {
   finally { await db.query("rollback to savepoint expected_failure"); }
 }
 
-/** An open-shaped form with one price option, owned by Alpha. Inserted as postgres. */
+/** An open, free form owned by Alpha. Inserted as postgres. */
 async function form(slug = `re12-${randomUUID().slice(0, 8)}`) {
   const id = randomUUID();
-  await db.query("insert into onzio.registration_forms(id,club_id,slug,title,status) values($1,$2,$3,'RE-12 form','draft')", [id, clubId, slug]);
-  const price = randomUUID();
-  await db.query("insert into onzio.registration_price_options(id,club_id,form_id,label,amount_cents) values($1,$2,$3,'Player',2500)", [price, clubId, id]);
-  return { id, price };
+  await db.query("insert into onzio.forms(id,club_id,slug,title,status) values($1,$2,$3,'RE-12 form','open')", [id, clubId, slug]);
+  return { id };
 }
 async function program(overrides: Record<string, unknown> = {}) {
   const values = { slug: `re12-${randomUUID().slice(0, 8)}`, display_title: "RE-12 camp", status: "active", ...overrides };
@@ -58,7 +52,7 @@ async function tryout(overrides: Record<string, unknown> = {}) {
   );
 }
 async function accepting(formId: string) {
-  return (await one<{ ok: boolean }>("select onzio_private.registration_form_accepting($1,$2) as ok", [clubId, formId])).ok;
+  return (await one<{ ok: boolean }>("select onzio_private.form_accepting($1,$2) as ok", [clubId, formId])).ok;
 }
 async function clubToday() {
   return (await one<{ d: string }>("select onzio_private.club_today($1)::text as d", [clubId])).d;
@@ -66,17 +60,18 @@ async function clubToday() {
 async function daysFromToday(days: number) {
   return (await one<{ d: string }>("select (onzio_private.club_today($1) + $2::int)::text as d", [clubId, days])).d;
 }
-async function pendingSignUp(formId: string, priceId: string, status = "pending") {
-  await db.query(
-    `insert into onzio.registrations(club_id,form_id,status,answers,registrant_email,participant_type,price_option_id,
-       price_label,amount_cents,waiver_accepted_at,status_token_hash,paid_at)
-     values($1,$2,$3,'{}'::jsonb,'parent@example.test','adult',$4,'Player',2500,now(),$5,
-       case when $3 = 'paid' then now() end)`,
-    [clubId, formId, status, priceId, randomUUID().replaceAll("-", "").padEnd(64, "0").slice(0, 64)],
-  );
+async function asService() {
+  await db.query("reset role");
+  await db.query("set local role service_role");
 }
-async function rpc(name: string, request: Record<string, unknown>, target: string = clubId) {
-  return (await one<{ data: Record<string, unknown> }>(`select onzio.${name}($1,$2::jsonb) as data`, [target, JSON.stringify(request)])).data;
+async function submit(formId: string, submissionId: string = randomUUID()) {
+  await asService();
+  try {
+    return (await one<{ r: Record<string, unknown> }>(
+      "select onzio.submit_signup($1,$2,$3,'adult','{}'::jsonb,'parent@example.test',null,$4,'[]'::jsonb) as r",
+      [clubId, formId, submissionId, randomUUID().replaceAll("-", "").padEnd(64, "0")],
+    )).r;
+  } finally { await db.query("reset role").catch(() => undefined); }
 }
 
 beforeEach(async () => {
@@ -160,21 +155,44 @@ describe("a sign-up form takes sign-ups only while something using it does", () 
     expect(await accepting(f.id)).toBe(true);
   });
 
-  it("refuses a new pending sign-up at the database, and still records a paid one an import writes", async () => {
+  it("refuses a submission while everything using the form is closed, and takes it again once reopened", async () => {
     const f = await form();
-    await program({ registration_form_id: f.id, status: "hidden" });
-    await rejects(() => pendingSignUp(f.id, f.price), "REGISTRATION_FORM_CLOSED");
-    await pendingSignUp(f.id, f.price, "paid");
-    expect((await one("select count(*)::int as n from onzio.registrations where form_id=$1", [f.id])).n).toBe(1);
+    const p = await program({ registration_form_id: f.id });
+    const submissionId = randomUUID();
+    const first = await submit(f.id, submissionId);
+    expect(first).toMatchObject({ already_existed: false });
+
+    await db.query("update onzio.programs set sign_ups_closed=true where id=$1", [p.id]);
+    await rejects(() => submit(f.id), "FORM_NOT_OPEN");
+    // A retry of a submission that already went through still gets its answer.
+    expect(await submit(f.id, submissionId)).toMatchObject({ already_existed: true, signup_id: first.signup_id });
+
+    await db.query("update onzio.programs set sign_ups_closed=false where id=$1", [p.id]);
+    expect(await submit(f.id)).toMatchObject({ already_existed: false });
+    expect((await one("select count(*)::int as n from onzio.signups where form_id=$1", [f.id])).n).toBe(2);
+  });
+
+  it("refuses a submission for a tryout whose date has passed", async () => {
+    const f = await form();
+    await tryout({ registration_form_id: f.id, event_date: await daysFromToday(-1) });
+    await rejects(() => submit(f.id), "FORM_NOT_OPEN");
+  });
+
+  it("does not let another club's program or tryout close a form", async () => {
+    const f = await form();
+    const { rows } = await db.query("select onzio_private.form_accepting($1,$2) as ok", [CLUB_IDS.bravo, f.id]);
+    expect(rows[0].ok).toBe(true);
+    await program({ registration_form_id: f.id });
+    expect(await accepting(f.id)).toBe(true);
   });
 
   it("is callable by the service role only", async () => {
     const f = await form();
     await asOwner();
-    await rejects(() => db.query("select onzio.registration_form_accepting($1,$2)", [clubId, f.id]), "permission denied");
+    await rejects(() => db.query("select onzio.form_accepting($1,$2)", [clubId, f.id]), "permission denied");
     await db.query("reset role");
     await db.query("set local role service_role");
-    expect((await one("select onzio.registration_form_accepting($1,$2) as ok", [clubId, f.id])).ok).toBe(true);
+    expect((await one("select onzio.form_accepting($1,$2) as ok", [clubId, f.id])).ok).toBe(true);
   });
 });
 
@@ -191,120 +209,5 @@ describe("at most 500 tryouts per club", () => {
     expect((await one("select count(*)::int as n from onzio.tryouts where club_id=$1", [clubId])).n).toBe(500);
     // Another club is counted on its own.
     await db.query("insert into onzio.tryouts(club_id,headline) values($1,'Bravo tryout')", [CLUB_IDS.bravo]);
-  });
-});
-
-describe("save_tryout", () => {
-  const blank = {
-    headline: "Spring tryouts", event_date: "2027-03-07", location: "Riverside Fields", cost_text: "",
-    cta_label: "", registration_href: "", registration_form_id: null, sign_up_by_contact: false,
-    closed: false, hidden: false, stays_open_after_date: false,
-  };
-
-  it("adds one after the others, then changes it, keeping the columns the new page never shows", async () => {
-    const f = await form();
-    await asOwner();
-    const added = (await rpc("save_tryout", { operationId: randomUUID(), id: null, expectedUpdatedAt: null, tryout: { ...blank, registration_form_id: f.id } })).tryout as Record<string, unknown>;
-    expect(added).toMatchObject({ headline: "Spring tryouts", status: "open", registration_form_id: f.id, hidden: false });
-    await asPostgres();
-    await db.query("update onzio.tryouts set intro='Kept', closed_message='Kept too' where id=$1", [added.id]);
-    const baseline = await one<{ stamp: string }>("select updated_at::text as stamp from onzio.tryouts where id=$1", [added.id]);
-    await asOwner();
-    const changed = (await rpc("save_tryout", {
-      operationId: randomUUID(), id: added.id, expectedUpdatedAt: baseline.stamp,
-      tryout: { ...blank, closed: true, sign_up_by_contact: true, cost_text: "$25 at the field" },
-    })).tryout as Record<string, unknown>;
-    expect(changed).toMatchObject({ status: "closed", sign_up_by_contact: true, registration_form_id: null, intro: "Kept", closed_message: "Kept too" });
-  });
-
-  it("reopens a closed tryout as open, and refuses a stale save", async () => {
-    await asPostgres();
-    const t = await tryout({ status: "closed" });
-    await asOwner();
-    const reopened = (await rpc("save_tryout", { operationId: randomUUID(), id: t.id, expectedUpdatedAt: t.stamp, tryout: blank })).tryout as Record<string, unknown>;
-    expect(reopened.status).toBe("open");
-    await rejects(() => rpc("save_tryout", { operationId: randomUUID(), id: t.id, expectedUpdatedAt: t.stamp, tryout: blank }), "CONTENT_CHANGED");
-  });
-
-  it("returns the same answer for a retried request and refuses a reused id with other content", async () => {
-    await asOwner();
-    const request = { operationId: randomUUID(), id: null, expectedUpdatedAt: null, tryout: blank };
-    const first = await rpc("save_tryout", request);
-    expect(await rpc("save_tryout", request)).toEqual(first);
-    await asPostgres();
-    expect((await one("select count(*)::int as n from onzio.tryouts where headline='Spring tryouts' and club_id=$1", [clubId])).n).toBe(1);
-    await asOwner();
-    await rejects(() => rpc("save_tryout", { ...request, tryout: { ...blank, headline: "Other" } }), "OPERATION_REUSED");
-  });
-
-  it("refuses a form another program or tryout already uses, a bad link, a blank name, and another club", async () => {
-    const f = await form();
-    await program({ registration_form_id: f.id });
-    await asOwner();
-    const add = (tryout: Record<string, unknown>) => () => rpc("save_tryout", { operationId: randomUUID(), id: null, expectedUpdatedAt: null, tryout: { ...blank, ...tryout } });
-    await rejects(add({ registration_form_id: f.id }), "SIGN_UP_FORM_IN_USE");
-    await rejects(add({ registration_href: "javascript:alert(1)", cta_label: "Go" }), "INVALID_SIGN_UP_PAYLOAD");
-    await rejects(add({ headline: "   " }), "INVALID_SIGN_UP_PAYLOAD");
-    await rejects(() => rpc("save_tryout", { operationId: randomUUID(), id: null, expectedUpdatedAt: null, tryout: blank }, CLUB_IDS.bravo), "NOT_AUTHORIZED");
-  });
-});
-
-describe("save_program_sign_up", () => {
-  it("sets the way, closes, hides and shows a program, and nothing else", async () => {
-    const f = await form();
-    const p = await program({ summary: "Kept summary" });
-    await asOwner();
-    let saved = (await rpc("save_program_sign_up", {
-      operationId: randomUUID(), id: p.id, expectedUpdatedAt: p.stamp,
-      program: { external_cta_label: "", external_cta_href: "", registration_form_id: f.id, sign_up_by_contact: false, sign_ups_closed: false, hidden: true },
-    })).program as Record<string, unknown>;
-    expect(saved).toMatchObject({ status: "hidden", registration_form_id: f.id, summary: "Kept summary" });
-    saved = (await rpc("save_program_sign_up", {
-      operationId: randomUUID(), id: p.id, expectedUpdatedAt: saved.updated_at,
-      program: { external_cta_label: "Sign up", external_cta_href: "https://example.test", registration_form_id: null, sign_up_by_contact: false, sign_ups_closed: true, hidden: false },
-    })).program as Record<string, unknown>;
-    expect(saved).toMatchObject({ status: "active", sign_ups_closed: true, registration_form_id: null, external_cta_href: "https://example.test" });
-  });
-});
-
-describe("Make a copy", () => {
-  it("copies a program after the original, hidden, with no sign-up way and its photos shared", async () => {
-    const f = await form();
-    const p = await program({ slug: "summer-camp", display_title: "Summer Camp", registration_form_id: f.id, external_cta_label: "Go", external_cta_href: "https://example.test", sign_up_by_contact: true });
-    await db.query("insert into onzio.program_media(club_id,program_id,url,alt,sort_order) values($1,$2,'/one.webp','One',0)", [clubId, p.id]);
-    await asOwner();
-    const copy = (await rpc("copy_program", { operationId: randomUUID(), id: p.id })).program as Record<string, unknown>;
-    expect(copy).toMatchObject({
-      slug: "summer-camp-copy", display_title: "Summer Camp (copy)", status: "hidden", registration_form_id: null,
-      external_cta_href: "", sign_up_by_contact: false, sign_ups_closed: false, sort_order: p.sort_order + 1,
-    });
-    const second = (await rpc("copy_program", { operationId: randomUUID(), id: copy.id })).program as Record<string, unknown>;
-    expect(second.slug).toBe("summer-camp-copy-2");
-    await asPostgres();
-    expect((await one("select count(*)::int as n from onzio.program_media where program_id=$1 and url='/one.webp'", [copy.id])).n).toBe(1);
-  });
-
-  it("copies a tryout after the original, hidden, without its date or form", async () => {
-    const f = await form();
-    const t = await tryout({ headline: "Fall tryouts", event_date: "2026-10-04", location: "Lincoln Park", registration_form_id: f.id, cta_label: "Go", registration_href: "https://example.test" });
-    await asOwner();
-    const copy = (await rpc("copy_tryout", { operationId: randomUUID(), id: t.id })).tryout as Record<string, unknown>;
-    expect(copy).toMatchObject({
-      headline: "Fall tryouts (copy)", event_date: null, location: "Lincoln Park", registration_form_id: null,
-      registration_href: "", hidden: true, status: "open", sort_order: t.sort_order + 1,
-    });
-  });
-});
-
-describe("delete_tryout", () => {
-  it("deletes one tryout and leaves its form", async () => {
-    const f = await form();
-    const t = await tryout({ registration_form_id: f.id });
-    await asOwner();
-    const result = await rpc("delete_tryout", { operationId: randomUUID(), id: t.id, expectedUpdatedAt: t.stamp });
-    expect(result).toMatchObject({ deletedId: t.id, retiredMediaAssetIds: [] });
-    await asPostgres();
-    expect((await one("select count(*)::int as n from onzio.tryouts where id=$1", [t.id])).n).toBe(0);
-    expect((await one("select count(*)::int as n from onzio.registration_forms where id=$1", [f.id])).n).toBe(1);
   });
 });

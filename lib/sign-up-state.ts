@@ -3,17 +3,38 @@
 // "Taking sign-ups", "Not taking sign-ups yet", "Closed", "Hidden from your
 // website"). The public site, the classic previews and the reimagined list all
 // read it from here. The database applies the same rule to new sign-ups in
-// onzio_private.registration_form_accepting
-// (20261110180000_programs_tryouts_sign_up_state.sql).
+// onzio_private.form_accepting (20261223120000_signups_programs_tryouts_link.sql)
+// and refuses a full form in onzio_private.submit_signup.
+
+import { publicSignupFormPath } from "@/lib/signups/public-form-link";
 
 export type SignUpState = "taking" | "not-yet" | "closed" | "hidden";
 
 /** How families sign up, in the order the public page picks one. */
 export type SignUpWay = "form" | "link" | "contact" | "none";
 
+/** An open sign-up form (onzio.forms) that a program or tryout links to: only what the public pages show. */
+export type LinkedSignupForm = Readonly<{
+  id: string;
+  slug: string;
+  /** Active prices, or none when the form doesn't collect payment. */
+  amountsCents: readonly number[];
+  /** Every spot is taken. */
+  full: boolean;
+}>;
+
+/** The button that opens a linked form's page. A full form shows "Full" instead of a button. */
+export type SignupFormAction = Readonly<{ href: string; label: string; full: boolean }>;
+
+export function signupFormAction(form: LinkedSignupForm, buttonLabel: string): SignupFormAction {
+  return { href: publicSignupFormPath(form.slug), label: buttonLabel.trim() || "Register now", full: form.full };
+}
+
 export type SignUpWayInput = Readonly<{
   /** A sign-up form is linked and open. A draft or closed form doesn't count. */
   hasOpenForm: boolean;
+  /** The linked open form has no spots left, which closes sign-ups. */
+  formFull?: boolean;
   /** A link with both a button label and a safe address. */
   hasLink: boolean;
   /** The owner chose "They contact you". */
@@ -41,6 +62,8 @@ export type TryoutSignUp = Readonly<{
   way: SignUpWay;
   /** Closed because the date passed (the list says "Closed after Sat, Mar 7" and offers Reopen). */
   closedByDate: boolean;
+  /** Closed only because the form has no spots left. */
+  full: boolean;
 }>;
 
 /**
@@ -50,12 +73,13 @@ export type TryoutSignUp = Readonly<{
  */
 export function tryoutSignUp(input: TryoutSignUpInput, today: string): TryoutSignUp {
   const way = signUpWay(input);
-  if (input.hidden) return { state: "hidden", way, closedByDate: false };
-  if (input.status === "closed") return { state: "closed", way, closedByDate: false };
+  if (input.hidden) return { state: "hidden", way, closedByDate: false, full: false };
+  if (input.status === "closed") return { state: "closed", way, closedByDate: false, full: false };
   if (input.eventDate && input.eventDate < today && !input.staysOpenAfterDate) {
-    return { state: "closed", way, closedByDate: true };
+    return { state: "closed", way, closedByDate: true, full: false };
   }
-  return { state: way === "none" ? "not-yet" : "taking", way, closedByDate: false };
+  if (way === "form" && input.formFull) return { state: "closed", way, closedByDate: false, full: true };
+  return { state: way === "none" ? "not-yet" : "taking", way, closedByDate: false, full: false };
 }
 
 export type ProgramSignUpInput = SignUpWayInput &
@@ -65,14 +89,20 @@ export type ProgramSignUpInput = SignUpWayInput &
     signUpsClosed: boolean;
   }>;
 
-export type ProgramSignUp = Readonly<{ state: SignUpState; way: SignUpWay }>;
+export type ProgramSignUp = Readonly<{
+  state: SignUpState;
+  way: SignUpWay;
+  /** Closed only because the form has no spots left. */
+  full: boolean;
+}>;
 
 /** Hiding a program also stops its sign-ups (group 2 decision 10). */
 export function programSignUp(input: ProgramSignUpInput): ProgramSignUp {
   const way = signUpWay(input);
-  if (input.status === "hidden") return { state: "hidden", way };
-  if (input.signUpsClosed) return { state: "closed", way };
-  return { state: way === "none" ? "not-yet" : "taking", way };
+  if (input.status === "hidden") return { state: "hidden", way, full: false };
+  if (input.signUpsClosed) return { state: "closed", way, full: false };
+  if (way === "form" && input.formFull) return { state: "closed", way, full: true };
+  return { state: way === "none" ? "not-yet" : "taking", way, full: false };
 }
 
 /**

@@ -15,15 +15,19 @@ import { type ProgramEditorTab } from "./program-editor-types";
 import type { ProgramsEditor } from "./useProgramsEditor";
 import { ClassicFormField as FormField, fieldError } from "./ProgramFormField";
 import { LINK_DESTINATION_HINT } from "@/lib/link-destination";
+import { useAdminPortal } from "@/components/admin/AdminPortalProvider";
+import { offersSignupFormChoice, signupFormChoices } from "@/lib/signups/linked-form-choices";
 
 export function ProgramFields({ editor, section, disabled = false }: { editor: ProgramsEditor; section?: ProgramEditorTab; disabled?: boolean }) {
   const { hidesSlugField } = editor.policy;
   const { draft, errors, activeTab: editorTab, updateDraft, derivedSlugForNewProgram, addHighlight, setHighlight, reorderHighlight, removeHighlight } = editor.program;
   const { gallery, uploadingRole, uploadingGallery, uploadMedia, uploadGalleryImage, setGalleryAlt, reorderGallery, removeGalleryImage } = editor.media;
-  const { registrationForms } = editor;
+  const { signupFormOptions } = editor;
+  const { flags } = useAdminPortal();
   const activeTab = section ?? editorTab;
   const mediaBusy = disabled || editor.state.pickerPending || uploadingRole !== null || uploadingGallery;
   if (!draft) return null;
+  const formChoice = offersSignupFormChoice(flags, draft.registrationFormId);
   const content = <>
               {activeTab === "content" && (
               <>
@@ -206,10 +210,12 @@ export function ProgramFields({ editor, section, disabled = false }: { editor: P
                     Registration destination
                   </h3>
                   <p className="mt-1 max-w-2xl font-body text-xs leading-5 text-muted-foreground">
-                    Where the registration band sends visitors. An open Onzio
-                    form takes priority when selected. A draft or closed form
-                    falls back to the button link below; with neither
-                    available, visitors see the &ldquo;coming soon&rdquo; text.
+                    Where the registration band sends visitors.{" "}
+                    {formChoice
+                      ? "A sign-up form that is open comes first. Without one, the button link below is used. "
+                      : ""}
+                    Without a destination, visitors see the &ldquo;coming
+                    soon&rdquo; text.
                   </p>
 
                   <label className="mt-4 flex items-start gap-3 rounded-xl border border-border bg-muted/40 p-4">
@@ -232,22 +238,22 @@ export function ProgramFields({ editor, section, disabled = false }: { editor: P
                     </span>
                   </label>
 
-                  <div className="mt-5">
-                    <FormField label="Onzio registration form">
+                  {formChoice && <div className="mt-5">
+                    <FormField label="Sign-up form">
                       <NativeSelect chevronIcon={AdminSelectChevron} value={draft.registrationFormId ?? ""} onChange={(event) => updateDraft("registrationFormId", event.target.value || null)}>
-                        <NativeSelectOption value="">No native form — use the button link below</NativeSelectOption>
-                        {registrationForms.map((form) => (
-                          <NativeSelectOption key={form.id} value={form.id}>{form.title} — {form.status}</NativeSelectOption>
+                        <NativeSelectOption value="">No sign-up form, use the button link below</NativeSelectOption>
+                        {signupFormChoices(signupFormOptions, draft.registrationFormId).map((form) => (
+                          <NativeSelectOption key={form.id} value={form.id}>{form.label}</NativeSelectOption>
                         ))}
                       </NativeSelect>
                     </FormField>
                     <p className="mt-2 font-body text-xs leading-5 text-muted-foreground">
-                      Only an open form launches the native registration modal. Draft and closed forms preserve the external-link fallback.
+                      The button opens this form while it is open, and says Full when every spot is taken. Visitors don&apos;t see a draft or closed form.
                     </p>
-                  </div>
+                  </div>}
 
-                  {/* These fields remain the fallback whenever no linked Onzio
-                      form resolves open. */}
+                  {/* These fields remain the fallback whenever no linked
+                      form is open. */}
                   <div className="mt-5 grid gap-5 sm:grid-cols-2">
                     <FormField label="Button label" error={fieldError(errors, "externalCtaLabel")}>
                       <input className={ADMIN_INPUT_CLASS} value={draft.externalCtaLabel} onChange={(event) => updateDraft("externalCtaLabel", event.target.value)} maxLength={40} placeholder="Register" />
