@@ -1,5 +1,5 @@
 import type Stripe from "stripe";
-import { revalidateClub } from "@/lib/revalidate-club";
+import { spotsChanged } from "@/lib/signups/spots-changed";
 import { createServiceRoleClient } from "@/lib/supabase-service-role";
 
 // Sign-ups v2 Stripe Connect payments. Every sign-ups write goes through the eight M1b payment RPCs
@@ -219,18 +219,6 @@ function databaseError(error: NonNullable<DatabaseError>): SignupPaymentRpcError
 function objectResult<T>(data: unknown): T {
   if (!data || typeof data !== "object") throw new SignupPaymentRpcError("DATABASE_OPERATION_FAILED", null);
   return data as T;
-}
-
-/**
- * A payment took or freed a spot, so the club's program and tryout pages may say "Full" wrongly. The
- * payment is already recorded: a cache failure must not fail it, and those pages expire on their own.
- */
-function spotsChanged(clubId: string): void {
-  try {
-    revalidateClub(clubId);
-  } catch {
-    console.warn("signup payment: public pages not refreshed", { clubId });
-  }
 }
 
 /** The store over the M1b RPCs. Defaults to the service-role client, created on first use. */

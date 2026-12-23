@@ -19,6 +19,9 @@ const db = vi.hoisted(() => ({
   queries: [] as string[],
 }));
 
+const revalidateClub = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/revalidate-club", () => ({ revalidateClub }));
+
 function fakeFrom(table: string) {
   db.queries.push(table);
   const filters: Array<(row: Row) => boolean> = [];
@@ -484,6 +487,30 @@ describe("submitPublicSignup", () => {
     const failed = await submit({ ...PAID_REQUEST, paymentMethodId: METHOD_STRIPE }, throwing);
     expect(failed.httpStatus).toBe(201);
     expect(failed.body.paymentAction.kind).toBe("provider_pending");
+  });
+
+  it("refreshes the club's pages when a free sign-up takes one of a limited number of spots", async () => {
+    revalidateClub.mockReset();
+    await submit(FREE_REQUEST);
+    // No limit, so the form can't fill up.
+    expect(revalidateClub).not.toHaveBeenCalled();
+
+    (db.tables.forms[0] as Row).capacity = 2;
+    expect((await submit(FREE_REQUEST)).httpStatus).toBe(201);
+    expect(revalidateClub.mock.calls).toEqual([[CLUB_A]]);
+
+    // An unpaid sign-up holds no spot yet; its payment refreshes the pages.
+    revalidateClub.mockClear();
+    await submit(PAID_REQUEST);
+    expect(revalidateClub).not.toHaveBeenCalled();
+  });
+
+  it("keeps a recorded sign-up when the pages can't be refreshed", async () => {
+    revalidateClub.mockReset();
+    revalidateClub.mockImplementationOnce(() => { throw new Error("no cache here"); });
+    (db.tables.forms[0] as Row).capacity = 2;
+    expect((await submit(FREE_REQUEST)).httpStatus).toBe(201);
+    expect(sendEmail).toHaveBeenCalledTimes(1);
   });
 
   it("replays an existing submission with 200, no status link and no second email", async () => {

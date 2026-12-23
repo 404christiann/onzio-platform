@@ -40,6 +40,7 @@ import {
   isValidSignupStatusTokenFormat,
 } from "@/lib/signups/public-tokens";
 import { countSpotsTaken, readLinkedSignupForms } from "@/lib/signups/linked-forms";
+import { spotsChanged } from "@/lib/signups/spots-changed";
 import type { LinkedSignupForm } from "@/lib/sign-up-state";
 import { createServiceRoleClient } from "@/lib/supabase-service-role";
 import { hashWaiverContent } from "@/lib/waiver-tokens";
@@ -516,6 +517,8 @@ export async function submitPublicSignup(input: {
       body: { signupId: result.signup_id, alreadyExisted: true, spotStatus, statusUrl: null, paymentAction: { kind: "none" } },
     };
   }
+
+  if (spotStatus === "confirmed" && form.capacity !== null) spotsChanged(clubId);
 
   const baseUrl = input.publicBaseUrl.replace(/\/+$/, "");
   const baseStatusPath = `/signup/status/${rawStatusToken}`;
