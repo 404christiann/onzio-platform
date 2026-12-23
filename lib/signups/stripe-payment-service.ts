@@ -1,4 +1,5 @@
 import type Stripe from "stripe";
+import { revalidateClub } from "@/lib/revalidate-club";
 import { createServiceRoleClient } from "@/lib/supabase-service-role";
 
 // Sign-ups v2 Stripe Connect payments. Every sign-ups write goes through the eight M1b payment RPCs
@@ -220,6 +221,18 @@ function objectResult<T>(data: unknown): T {
   return data as T;
 }
 
+/**
+ * A payment took or freed a spot, so the club's program and tryout pages may say "Full" wrongly. The
+ * payment is already recorded: a cache failure must not fail it, and those pages expire on their own.
+ */
+function spotsChanged(clubId: string): void {
+  try {
+    revalidateClub(clubId);
+  } catch {
+    console.warn("signup payment: public pages not refreshed", { clubId });
+  }
+}
+
 /** The store over the M1b RPCs. Defaults to the service-role client, created on first use. */
 export function createSignupPaymentStore(client?: SignupPaymentsClient): SignupPaymentStore {
   let resolved = client;
@@ -285,7 +298,7 @@ export function createSignupPaymentStore(client?: SignupPaymentsClient): SignupP
       );
     },
     async recordAuthorized(input) {
-      return objectResult<AuthorizedResult>(
+      const result = objectResult<AuthorizedResult>(
         await call("record_payment_attempt_authorized", {
           p_club_id: input.clubId,
           p_provider: PROVIDER,
@@ -296,12 +309,14 @@ export function createSignupPaymentStore(client?: SignupPaymentsClient): SignupP
           p_provider_event_id: input.eventId ?? undefined,
         }),
       );
+      if (result.action === "capture_intent" && !result.already_applied) spotsChanged(input.clubId);
+      return result;
     },
     async markCapturing(clubId, attemptId) {
       await call("mark_payment_attempt_capturing", { p_club_id: clubId, p_attempt_id: attemptId });
     },
     async confirmCaptured(input) {
-      return objectResult<ConfirmResult>(
+      const result = objectResult<ConfirmResult>(
         await call("confirm_payment_attempt_captured", {
           p_club_id: input.clubId,
           p_provider: PROVIDER,
@@ -310,9 +325,11 @@ export function createSignupPaymentStore(client?: SignupPaymentsClient): SignupP
           p_provider_event_id: input.eventId ?? undefined,
         }),
       );
+      if (result.action === "confirmed" && !result.already_applied) spotsChanged(input.clubId);
+      return result;
     },
     async releaseAttempt(input) {
-      return objectResult<ReleaseResult>(
+      const result = objectResult<ReleaseResult>(
         await call("release_payment_attempt", {
           p_club_id: input.clubId,
           p_provider: PROVIDER,
@@ -323,6 +340,8 @@ export function createSignupPaymentStore(client?: SignupPaymentsClient): SignupP
           p_reason: input.reason,
         }),
       );
+      if (result.action === "released") spotsChanged(input.clubId);
+      return result;
     },
     async applyRefund(input) {
       return objectResult<RefundResult>(

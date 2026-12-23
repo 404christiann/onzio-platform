@@ -471,8 +471,9 @@ describe("DCFC-303 protected Tryouts admin surface", () => {
   });
 
   it("offers a sign-up form with external fallback and stores no submission data here", () => {
-    expect(pageSource).toContain('label="Sign-up form"');
-    expect(pageSource).toContain("A draft or closed form");
+    // Clubs with Sign-ups off are not offered one; the browser spec opens the editor that way.
+    expect(pageSource).toMatch(/\{offersSignupFormChoice\(flags, selectedEvent\.registrationFormId\) && <>\s*<Field label="Sign-up form">/);
+    expect(pageSource).toContain("see a draft or closed form");
     expect(pageSource).not.toContain("<form");
     for (const forbidden of [
       "participant_name",

@@ -83,7 +83,7 @@ function apply(control: Control, request: TryoutsPageSaveRequest): Snapshot {
   return next;
 }
 async function json(route: Route, body: unknown, status = 200) { await route.fulfill({ status, json: body }); }
-async function open(page: Page, theme: string, options: { empty?: boolean; single?: boolean; long?: boolean; delay?: number; unsupported?: boolean } = {}) {
+async function open(page: Page, theme: string, options: { empty?: boolean; single?: boolean; long?: boolean; delay?: number; unsupported?: boolean; signupsOff?: boolean } = {}) {
   const control: Control = { snapshot: initial(options.empty), requests: [], cleanups: [], media: [],
     unknownNext: false, conflictNext: false, rejectNext: false, loadDelay: options.delay ?? 0,
     holdPost: false, holdUpload: false, errors: controls.get(page)?.errors ?? [], expectedHttpErrors: 0 };
@@ -180,6 +180,7 @@ async function open(page: Page, theme: string, options: { empty?: boolean; singl
   await page.context().addCookies([{ name: "onzio-admin-theme", value: theme, domain: "127.0.0.1", path: "/admin", sameSite: "Lax" }]);
   const response = await page.goto(origin + "/admin/cl22-fixture?" + new URLSearchParams({
     ...(options.unsupported ? { unsupported: "1" } : {}),
+    ...(options.signupsOff ? { signupsOff: "1" } : {}),
   }));
   expect(response?.status()).toBe(200);
   await expect(page.locator(".admin-theme").first()).toHaveAttribute("data-admin-theme", theme);
@@ -635,3 +636,13 @@ for (const variant of [{ width: 390, theme: "light", motion: "no-preference" }, 
     });
   });
 }
+
+test("offers no sign-up form while the club's Sign-ups switch is off", async ({ page }) => {
+  const control = await open(page, "light", { signupsOff: true }); await ready(page);
+  await page.getByRole("button", { name: "Add event", exact: true }).click();
+  const dialog = page.getByRole("dialog").filter({ has: page.getByRole("navigation", { name: "Event editor sections" }) });
+  await dialog.getByRole("button", { name: "Sign-up", exact: true }).click();
+  await expect(dialog.getByLabel("External registration destination", { exact: true })).toBeVisible();
+  await expect(dialog.getByLabel("Sign-up form", { exact: true })).toHaveCount(0);
+  expect(control.errors).toEqual([]);
+});

@@ -358,7 +358,7 @@ describe("DCFC-301 protected Programs admin surface", () => {
       resolve(process.cwd(), "components/sites/diverse-city/AcademyProgramDetailPage.tsx"),
       "utf8",
     );
-    expect(detailSource).toContain("program.signupForm !== null");
+    expect(detailSource).toContain("Boolean(program.signupForm)");
     expect(detailSource).toContain(": program.externalCta ? (");
     // A new program still defaults to the registration section switched off.
     expect(emptyProgramDraft(0).registrationEnabled).toBe(false);

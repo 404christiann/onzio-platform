@@ -1,4 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+
+const revalidateClub = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/revalidate-club", () => ({ revalidateClub }));
+
 import {
   captureBeforeIso,
   createSignupPaymentStore,
@@ -772,6 +776,38 @@ describe("logging", () => {
 });
 
 describe("createSignupPaymentStore", () => {
+  describe("the club's public pages, which say when a form is full", () => {
+    const authorized = { clubId: CLUB, checkoutSessionId: "cs_1", paymentIntentId: "pi_1", captureBefore: null, eventId: null };
+    const captured = { clubId: CLUB, checkoutSessionId: "cs_1", paymentIntentId: "pi_1", eventId: null };
+    const released = { clubId: CLUB, outcome: "cancelled", checkoutSessionId: "cs_1", paymentIntentId: null, eventId: null, reason: "x" } as const;
+
+    beforeEach(() => { revalidateClub.mockReset(); });
+
+    it.each([
+      ["a hold", { action: "capture_intent", already_applied: false }, (store: SignupPaymentStore) => store.recordAuthorized(authorized)],
+      ["a captured payment", { action: "confirmed", already_applied: false }, (store: SignupPaymentStore) => store.confirmCaptured(captured)],
+      ["a released hold", { action: "released" }, (store: SignupPaymentStore) => store.releaseAttempt(released)],
+    ])("are refreshed after %s", async (_name, data, act) => {
+      await act(createSignupPaymentStore(fakeClient(data).client));
+      expect(revalidateClub.mock.calls).toEqual([[CLUB]]);
+    });
+
+    it.each([
+      ["a repeated hold", { action: "capture_intent", already_applied: true }, (store: SignupPaymentStore) => store.recordAuthorized(authorized)],
+      ["a repeated capture", { action: "confirmed", already_applied: true }, (store: SignupPaymentStore) => store.confirmCaptured(captured)],
+      ["a release that changed nothing", { action: "none" }, (store: SignupPaymentStore) => store.releaseAttempt(released)],
+    ])("are left alone after %s", async (_name, data, act) => {
+      await act(createSignupPaymentStore(fakeClient(data).client));
+      expect(revalidateClub).not.toHaveBeenCalled();
+    });
+
+    it("never fail a payment that is already recorded", async () => {
+      revalidateClub.mockImplementation(() => { throw new Error("no cache here"); });
+      const data = { action: "confirmed", already_applied: false };
+      await expect(createSignupPaymentStore(fakeClient(data).client).confirmCaptured(captured)).resolves.toEqual(data);
+    });
+  });
+
   function fakeClient(data: unknown = {}) {
     const rpc = vi.fn().mockResolvedValue({ data, error: null });
     const client = { schema: vi.fn(() => ({ rpc, from: vi.fn() })) } as unknown as SignupPaymentsClient;
