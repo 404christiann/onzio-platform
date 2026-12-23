@@ -47,9 +47,9 @@ describe("DCFC-304 reusable public route acceptance", () => {
     // anonymous. Both halves are the contract, so assert the full call.
     for (const query of [
       "fetchPrograms(club.id, onzio)",
-      "fetchProgramBySlug(club.id, programSlug, onzio)",
+      "fetchProgramBySlug(club.id, programSlug, onzio, loadLinkedSignupForms)",
       "fetchContactContent(club.id, onzio)",
-      "fetchTryouts(club.id, onzio, today)",
+      "fetchTryouts(club.id, onzio, today, loadLinkedSignupForms)",
     ]) {
       expect(joined).toContain(query);
     }

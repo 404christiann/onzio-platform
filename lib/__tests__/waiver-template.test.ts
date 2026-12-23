@@ -1,14 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import {
-  buildDefaultRegistrationWaiverText,
-  REGISTRATION_WAIVER_LEGAL_HINT,
-  REGISTRATION_WAIVER_TEMPLATE,
-} from "@/lib/registration-waiver";
+  buildDefaultWaiverText,
+  WAIVER_LEGAL_HINT,
+  WAIVER_TEMPLATE,
+} from "@/lib/waiver-template";
 
-describe("registration waiver starter content", () => {
+describe("waiver starter content", () => {
   it("personalizes every club token while preserving the full editable draft", () => {
-    const waiver = buildDefaultRegistrationWaiverText("  Alpha FC  ");
+    const waiver = buildDefaultWaiverText("  Alpha FC  ");
 
     expect(waiver).toContain("LIABILITY WAIVER AND CONSENT");
     expect(waiver).toContain("1. Assumption of Risk.");
@@ -21,14 +21,14 @@ describe("registration waiver starter content", () => {
   });
 
   it("retains the visible token when no club name is available", () => {
-    expect(buildDefaultRegistrationWaiverText("   ")).toBe(
-      REGISTRATION_WAIVER_TEMPLATE,
+    expect(buildDefaultWaiverText("   ")).toBe(
+      WAIVER_TEMPLATE,
     );
-    expect(REGISTRATION_WAIVER_TEMPLATE.match(/\[Club Name\]/g)).toHaveLength(2);
+    expect(WAIVER_TEMPLATE.match(/\[Club Name\]/g)).toHaveLength(2);
   });
 
   it("warns admins that the starter text is not legal advice", () => {
-    expect(REGISTRATION_WAIVER_LEGAL_HINT).toBe(
+    expect(WAIVER_LEGAL_HINT).toBe(
       "This is a general starting template, not legal advice. Have it reviewed by your own attorney before publishing a live paid registration form.",
     );
   });
@@ -59,9 +59,9 @@ describe("registration waiver starter content", () => {
       "utf8",
     );
 
-    expect(sqlTemplate).toBe(REGISTRATION_WAIVER_TEMPLATE);
-    expect(editorModel).toContain("buildDefaultRegistrationWaiverText(clubName)");
-    expect(formFields).toContain("{REGISTRATION_WAIVER_LEGAL_HINT}");
+    expect(sqlTemplate).toBe(WAIVER_TEMPLATE);
+    expect(editorModel).toContain("buildDefaultWaiverText(clubName)");
+    expect(formFields).toContain("{WAIVER_LEGAL_HINT}");
     expect(formFields).toContain('aria-describedby="registration-waiver-guidance"');
   });
 });

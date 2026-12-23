@@ -254,7 +254,7 @@ describe("Tryouts page intro copy", () => {
     }
     // The name, the status, the logistics, and the action all still render.
     expect(component).toContain('{tryout.headline || "Tryout opportunity"}');
-    expect(component).toContain("{tryout.status}");
+    expect(component).toContain(": tryout.status}");
     expect(component).toContain("tryout.action");
   });
 
@@ -470,9 +470,9 @@ describe("DCFC-303 protected Tryouts admin surface", () => {
     expect(migrationSource).toContain("when 'tryouts' then 'tryouts'");
   });
 
-  it("offers native registration with external fallback and stores no submission data here", () => {
-    expect(pageSource).toContain('label="Onzio registration form"');
-    expect(pageSource).toContain("Draft, closed, or");
+  it("offers a sign-up form with external fallback and stores no submission data here", () => {
+    expect(pageSource).toContain('label="Sign-up form"');
+    expect(pageSource).toContain("A draft or closed form");
     expect(pageSource).not.toContain("<form");
     for (const forbidden of [
       "participant_name",

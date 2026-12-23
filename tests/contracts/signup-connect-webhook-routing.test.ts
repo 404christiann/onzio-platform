@@ -38,14 +38,16 @@ vi.mock("@/lib/stripe-client", () => ({ getStripeClient: mocks.getStripeClient }
 vi.mock("@/lib/stripe-event-routing", () => ({ verifyWebhookEvent: mocks.verifyWebhookEvent }));
 vi.mock("@/lib/stripe-connect", () => ({ mapConnectAccountStatus: mocks.mapStatus }));
 vi.mock("@/lib/supabase-service-role", () => ({ createServiceRoleClient: mocks.createServiceRoleClient }));
-vi.mock("@/lib/registration-service", () => ({
+vi.mock("@/lib/stripe-connect-accounts", () => ({
   stripeEventExists: mocks.eventExists,
   getClubConnectRecordByAccount: mocks.getConnect,
+  applyConnectAccountEvent: mocks.applyConnect,
+  recordStripeEventRejection: mocks.recordRejection,
+}));
+vi.mock("@/lib/registration-service", () => ({
   getRegistrationPaymentProjection: mocks.getRegistration,
   applyRegistrationCheckoutEvent: mocks.applyCheckout,
   applyRegistrationRefundEvent: mocks.applyRefund,
-  applyRegistrationConnectEvent: mocks.applyConnect,
-  recordRegistrationStripeRejection: mocks.recordRejection,
 }));
 vi.mock("@/lib/email/send-registration-notifications", () => ({
   sendRegistrationNotifications: mocks.sendNotifications,

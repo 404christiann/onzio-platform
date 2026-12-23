@@ -353,13 +353,12 @@ describe("DCFC-301 protected Programs admin surface", () => {
     expect(previewSource).toContain("onProgramLink");
   });
 
-  it("adds an opt-in native registration mechanism with the old CTA fallback", () => {
+  it("adds an opt-in sign-up form with the old CTA fallback", () => {
     const detailSource = readFileSync(
       resolve(process.cwd(), "components/sites/diverse-city/AcademyProgramDetailPage.tsx"),
       "utf8",
     );
-    expect(detailSource).toContain("program.nativeRegistration !== null");
-    expect(detailSource).toContain("<RegistrationCtaButton");
+    expect(detailSource).toContain("program.signupForm !== null");
     expect(detailSource).toContain(": program.externalCta ? (");
     // A new program still defaults to the registration section switched off.
     expect(emptyProgramDraft(0).registrationEnabled).toBe(false);

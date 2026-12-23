@@ -62,7 +62,7 @@ async function asset(changes: { owner?: string; surface?: string; status?: strin
 async function form(id: string = club) {
   await db.query("reset role");
   const formId = randomUUID();
-  await db.query("insert into onzio.registration_forms(id,club_id,slug,title,status) values($1,$2,$3,'Registration','draft')", [formId, id, `form-${formId}`]);
+  await db.query("insert into onzio.forms(id,club_id,slug,title,status) values($1,$2,$3,'Registration','draft')", [formId, id, `form-${formId}`]);
   await actor();
   return formId;
 }
@@ -558,7 +558,7 @@ it("commits a hidden full program through loopback PostgREST, retries, reads sta
     try {
       await db.query("lock table onzio.presentation_documents in access exclusive mode"); await db.query("delete from onzio.presentation_state where club_id=$1", [id]);
       await db.query("alter table onzio.presentation_documents disable trigger presentation_documents_immutable"); await db.query("delete from onzio.presentation_documents where club_id=$1", [id]); await db.query("alter table onzio.presentation_documents enable trigger presentation_documents_immutable");
-      for (const table of ["program_media", "programs", "registration_forms", "media_assets", "club_members", "audit_events"]) await db.query(`delete from onzio.${table} where club_id=$1`, [id]);
+      for (const table of ["program_media", "programs", "forms", "media_assets", "club_members", "audit_events"]) await db.query(`delete from onzio.${table} where club_id=$1`, [id]);
       await db.query("delete from onzio.clubs where id=$1", [id]);
       for (const table of ["onzio.clubs", "onzio.presentation_documents", "onzio_private.program_page_receipts", "onzio_private.program_directory_receipts"]) expect((await db.query(`select count(*)::int as count from ${table} where ${table === "onzio.clubs" ? "id" : "club_id"}=$1`, [id])).rows).toEqual([{ count: 0 }]);
       await db.query("commit");

@@ -377,7 +377,7 @@ export function programDraftToContent(
     heroMediaUrl: draft.heroMediaPreviewUrl,
     detailMediaUrl: draft.detailMediaPreviewUrl,
     externalCta: href && label ? { label, href } : null,
-    nativeRegistration: null,
+    signupForm: null,
     signUpsClosed: false,
     contactCta: null,
     registration: resolveProgramRegistration({

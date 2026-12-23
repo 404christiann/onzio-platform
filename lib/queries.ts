@@ -93,7 +93,10 @@ import {
   formPriceText,
   programSignUp,
   publicTryoutStatus,
+  signupFormAction,
   tryoutSignUp,
+  type LinkedSignupForm,
+  type SignupFormAction,
 } from "@/lib/sign-up-state";
 import {
   normalizeProgramMedia,
@@ -101,15 +104,6 @@ import {
   type ProgramMediaItem,
   type ProgramRegistrationContent,
 } from "@/lib/program-content";
-import {
-  toPublicRegistrationForm,
-  type PublicRegistrationForm,
-} from "@/lib/registration-public";
-import type {
-  RegistrationFieldRecord,
-  RegistrationFormRecord,
-  RegistrationPriceRecord,
-} from "@/lib/registration-service";
 
 const TEST_CLUB_ID = "11111111-1111-4111-8111-111111111111";
 
@@ -241,8 +235,8 @@ export type ProgramContent = {
   heroMediaUrl: string;
   detailMediaUrl: string;
   externalCta: { label: string; href: string } | null;
-  /** An open native form takes precedence over the external CTA when linked. */
-  nativeRegistration: NativeRegistrationAction | null;
+  /** An open sign-up form takes precedence over the external CTA when linked. */
+  signupForm: SignupFormAction | null;
   /**
    * ADMIN-RE-12b: the owner closed sign-ups. The page stays up; its form and
    * link don't show (and its form takes no sign-ups for it).
@@ -277,11 +271,6 @@ export type TryoutAction =
   | { kind: "registration"; label: string; href: string }
   | { kind: "contact"; label: "Contact the club"; href: string };
 
-export type NativeRegistrationAction = {
-  form: PublicRegistrationForm;
-  label: string;
-};
-
 export type TryoutContent = {
   id: string;
   programId: string | null;
@@ -301,8 +290,8 @@ export type TryoutContent = {
   closedMessage: string;
   sortOrder: number;
   action: TryoutAction | null;
-  /** An open native form takes precedence over `action` for events that aren't closed. */
-  nativeRegistration: NativeRegistrationAction | null;
+  /** An open sign-up form takes precedence over `action` for events that aren't closed. */
+  signupForm: SignupFormAction | null;
 };
 
 type HydratedProgram = DBProgram & {
@@ -338,7 +327,7 @@ function stringArray(value: unknown): string[] {
 
 function mapProgram(
   row: HydratedProgram,
-  nativeForm: PublicRegistrationForm | undefined,
+  form: LinkedSignupForm | undefined,
   email?: unknown,
 ): ProgramContent {
   const href = renderableLink(row.external_cta_href);
@@ -347,11 +336,13 @@ function mapProgram(
   const signUp = programSignUp({
     status: row.status,
     signUpsClosed: row.sign_ups_closed === true,
-    hasOpenForm: Boolean(nativeForm),
+    hasOpenForm: Boolean(form),
+    formFull: form?.full,
     hasLink: Boolean(href && label),
     byContact: row.sign_up_by_contact === true,
   });
-  const closed = signUp.state === "closed";
+  // A full form keeps its place on the page and says so there.
+  const closed = signUp.state === "closed" && !signUp.full;
   return {
     id: row.id,
     slug: row.slug,
@@ -366,9 +357,7 @@ function mapProgram(
     heroMediaUrl: row.hero_media_url ?? "",
     detailMediaUrl: row.detail_media_url ?? "",
     externalCta: !closed && href && label ? { label, href } : null,
-    nativeRegistration: !closed && nativeForm
-      ? { form: nativeForm, label: label || "Register now" }
-      : null,
+    signupForm: !closed && form ? signupFormAction(form, label) : null,
     signUpsClosed: closed,
     contactCta: !closed && signUp.way === "contact" && contact
       ? { label: "Contact the club", href: contact }
@@ -379,92 +368,25 @@ function mapProgram(
   };
 }
 
-type LinkedRegistrationFormRecord = RegistrationFormRecord & {
-  status: "draft" | "open" | "closed";
-};
-
-type LinkedRegistrationFieldRecord = RegistrationFieldRecord & {
-  form_id: string;
-};
-
-type LinkedRegistrationPriceRecord = RegistrationPriceRecord & {
-  form_id: string;
-};
-
 /**
- * Resolves only open forms referenced by already tenant-scoped public rows.
- * The explicit club/status predicates complement registration RLS, and the
- * empty-ID fast path means clubs that have not opted in keep their old query
- * shape and rendering behavior.
+ * Loads the open sign-up forms with these ids. onzio.forms has no public read
+ * policy, so the server pages pass the one in lib/signup-public-service.ts.
  */
-export async function loadLinkedOpenRegistrationForms(
+export type LinkedSignupFormLoader = (
+  clubId: string,
+  formIds: readonly string[],
+) => Promise<ReadonlyMap<string, LinkedSignupForm>>;
+
+/** Nothing linked means no lookup, so a club without linked forms keeps its old queries. */
+async function linkedSignupForms(
   rows: ReadonlyArray<{ registration_form_id?: string | null }>,
   tenantId: string,
-  client: typeof supabase,
-): Promise<Map<string, PublicRegistrationForm>> {
-  const linkedIds = [...new Set(rows
-    .map((row) => row.registration_form_id)
-    .filter((id): id is string => typeof id === "string" && id.length > 0))];
-  if (linkedIds.length === 0) return new Map();
-
-  const { data: formData, error: formError } = await client
-    .from("registration_forms")
-    .select("id,club_id,slug,title,description,participant_mode,waiver_text,status")
-    .eq("club_id", tenantId)
-    .in("id", linkedIds)
-    .eq("status", "open");
-  if (formError) {
-    throw new Error(`loadLinkedOpenRegistrationForms: ${formError.message}`);
-  }
-
-  const forms = ((formData ?? []) as LinkedRegistrationFormRecord[]).filter(
-    (form) => form.status === "open" && linkedIds.includes(form.id),
-  );
-  if (forms.length === 0) return new Map();
-
-  const openIds = forms.map((form) => form.id);
-  const [fieldsResult, pricesResult] = await Promise.all([
-    client
-      .from("registration_form_fields")
-      .select("id,form_id,field_key,label,field_type,options,required,is_core,participant_scope,position")
-      .eq("club_id", tenantId)
-      .in("form_id", openIds)
-      .order("position", { ascending: true }),
-    client
-      .from("registration_price_options")
-      .select("id,form_id,label,amount_cents,position")
-      .eq("club_id", tenantId)
-      .in("form_id", openIds)
-      .eq("active", true)
-      .order("position", { ascending: true }),
-  ]);
-  const relatedError = fieldsResult.error ?? pricesResult.error;
-  if (relatedError) {
-    throw new Error(`loadLinkedOpenRegistrationForms: ${relatedError.message}`);
-  }
-
-  const fieldsByForm = new Map<string, RegistrationFieldRecord[]>();
-  for (const field of (fieldsResult.data ?? []) as LinkedRegistrationFieldRecord[]) {
-    const fields = fieldsByForm.get(field.form_id) ?? [];
-    fields.push(field);
-    fieldsByForm.set(field.form_id, fields);
-  }
-  const pricesByForm = new Map<string, RegistrationPriceRecord[]>();
-  for (const price of (pricesResult.data ?? []) as LinkedRegistrationPriceRecord[]) {
-    const prices = pricesByForm.get(price.form_id) ?? [];
-    prices.push(price);
-    pricesByForm.set(price.form_id, prices);
-  }
-
-  return new Map(forms.map((form) => [
-    form.id,
-    toPublicRegistrationForm({
-      form,
-      fields: fieldsByForm.get(form.id) ?? [],
-      prices: pricesByForm.get(form.id) ?? [],
-      connect: null,
-    }),
-  ]));
+  loadForms: LinkedSignupFormLoader | undefined,
+): Promise<(formId: string | null | undefined) => LinkedSignupForm | undefined> {
+  const ids = [...new Set(rows.map((row) => row.registration_form_id).filter((id): id is string => Boolean(id)))];
+  if (ids.length === 0 || !loadForms) return () => undefined;
+  const forms = await loadForms(tenantId, ids);
+  return (formId) => (formId ? forms.get(formId) : undefined);
 }
 
 /**
@@ -537,11 +459,12 @@ function contactHref(email: unknown): string {
  * day after, in club time; `today` is clubToday) shows no form or link, only
  * the contact fallback, as Closed always has. With a sign-up form the Cost is
  * the form's price; the typed cost note is for a link or contacting the club.
+ * A full form closes the tryout too, but the card keeps the price and says Full.
  */
 export function mapTryout(
   row: HydratedTryout,
   email: unknown,
-  nativeForm: PublicRegistrationForm | undefined,
+  form: LinkedSignupForm | undefined,
   today: string,
 ): TryoutContent {
   const registrationHref = renderableLink(row.registration_href);
@@ -553,7 +476,8 @@ export function mapTryout(
       status: row.status,
       eventDate: row.event_date,
       staysOpenAfterDate: row.stays_open_after_date === true,
-      hasOpenForm: Boolean(nativeForm),
+      hasOpenForm: Boolean(form),
+      formFull: form?.full,
       hasLink: Boolean(registrationHref && registrationLabel),
       byContact: row.sign_up_by_contact === true,
     },
@@ -574,9 +498,7 @@ export function mapTryout(
             href: fallbackHref,
           }
         : null;
-  const formPrice = open && nativeForm
-    ? formPriceText(nativeForm.prices.map((price) => price.amountCents))
-    : null;
+  const shownForm = open || signUp.full ? form : undefined;
 
   return {
     id: row.id,
@@ -592,21 +514,22 @@ export function mapTryout(
     preparationCopy: row.preparation_copy,
     eventDate: row.event_date,
     location: row.location,
-    costText: formPrice ?? row.cost_text,
+    costText: (shownForm && formPriceText(shownForm.amountsCents)) ?? row.cost_text,
     closedMessage: row.closed_message,
     sortOrder: row.sort_order,
     action,
-    nativeRegistration:
-      open && nativeForm
-        ? { form: nativeForm, label: registrationLabel || "Register now" }
-        : null,
+    signupForm: shownForm ? signupFormAction(shownForm, registrationLabel) : null,
   };
 }
 
 
 // ── Queries ───────────────────────────────────────────────────
 
-/** Fetches active Programs content for one already-verified tenant. */
+/**
+ * Fetches active Programs content for one already-verified tenant. The lists
+ * built from it link to each program's page and never show its sign-up form,
+ * so `signupForm` is always null here; fetchProgramBySlug fills it in.
+ */
 export async function fetchPrograms(
   clubId: string,
   client: typeof supabase = supabase,
@@ -621,24 +544,17 @@ export async function fetchPrograms(
   if (error) throw new Error(`fetchPrograms: ${error.message}`);
 
   const rawRows = (data ?? []) as DBProgram[];
-  const [withMedia, nativeForms] = await Promise.all([
-    resolveMediaReferences(
-      rawRows,
-      tenantId,
-      [
-        { assetId: "hero_media_asset_id", url: "hero_media_url" },
-        { assetId: "detail_media_asset_id", url: "detail_media_url" },
-      ],
-      client,
-    ).then((rows) => attachProgramMedia(rows as HydratedProgram[], tenantId, client)),
-    loadLinkedOpenRegistrationForms(rawRows, tenantId, client),
-  ]);
-  return withMedia.map((row) => mapProgram(
-    row,
-    row.registration_form_id
-      ? nativeForms.get(row.registration_form_id)
-      : undefined,
-  ));
+  const rows = await resolveMediaReferences(
+    rawRows,
+    tenantId,
+    [
+      { assetId: "hero_media_asset_id", url: "hero_media_url" },
+      { assetId: "detail_media_asset_id", url: "detail_media_url" },
+    ],
+    client,
+  );
+  const withMedia = await attachProgramMedia(rows as HydratedProgram[], tenantId, client);
+  return withMedia.map((row) => mapProgram(row, undefined));
 }
 
 /** Fetches one active Program by tenant-scoped slug, or null when unavailable. */
@@ -646,6 +562,7 @@ export async function fetchProgramBySlug(
   clubId: string,
   slug: string,
   client: typeof supabase = supabase,
+  loadForms?: LinkedSignupFormLoader,
 ): Promise<ProgramContent | null> {
   const tenantId = requireVerifiedClubId(clubId);
   if (!/^[a-z][a-z0-9-]*$/.test(slug)) return null;
@@ -659,7 +576,7 @@ export async function fetchProgramBySlug(
     .limit(1);
   if (error) throw new Error(`fetchProgramBySlug: ${error.message}`);
   const rawRows = (data ?? []) as DBProgram[];
-  const [rows, nativeForms] = await Promise.all([
+  const [rows, formFor] = await Promise.all([
     resolveMediaReferences(
       rawRows,
       tenantId,
@@ -669,7 +586,7 @@ export async function fetchProgramBySlug(
       ],
       client,
     ),
-    loadLinkedOpenRegistrationForms(rawRows, tenantId, client),
+    linkedSignupForms(rawRows, tenantId, loadForms),
   ]);
   const row = (rows as HydratedProgram[])[0];
   if (!row) return null;
@@ -685,13 +602,7 @@ export async function fetchProgramBySlug(
   const email = (
     (contactResult.data ?? []) as Pick<DBContactProfile, "public_email">[]
   )[0]?.public_email;
-  return mapProgram(
-    withMedia,
-    withMedia.registration_form_id
-      ? nativeForms.get(withMedia.registration_form_id)
-      : undefined,
-    email,
-  );
+  return mapProgram(withMedia, formFor(withMedia.registration_form_id), email);
 }
 
 /** Fetches canonical Contact data, page copy, and shared social destinations. */
@@ -794,6 +705,7 @@ export async function fetchTryouts(
   clubId: string,
   client: typeof supabase = supabase,
   today: string = clubToday(DEFAULT_CLUB_TIME_ZONE),
+  loadForms?: LinkedSignupFormLoader,
 ): Promise<TryoutContent[]> {
   const tenantId = requireVerifiedClubId(clubId);
   const [tryoutsResult, contactResult] = await Promise.all([
@@ -813,27 +725,20 @@ export async function fetchTryouts(
   if (error) throw new Error(`fetchTryouts: ${error.message}`);
 
   const rawRows = (tryoutsResult.data ?? []) as DBTryout[];
-  const [rows, nativeForms] = await Promise.all([
+  const [rows, formFor] = await Promise.all([
     resolveMediaReferences(
       rawRows,
       tenantId,
       [{ assetId: "hero_media_asset_id", url: "hero_media_url" }],
       client,
     ),
-    loadLinkedOpenRegistrationForms(rawRows, tenantId, client),
+    linkedSignupForms(rawRows, tenantId, loadForms),
   ]);
   const email = (
     (contactResult.data ?? []) as Pick<DBContactProfile, "public_email">[]
   )[0]?.public_email;
   return (rows as HydratedTryout[])
-    .map((row) => mapTryout(
-      row,
-      email,
-      row.registration_form_id
-        ? nativeForms.get(row.registration_form_id)
-        : undefined,
-      today,
-    ))
+    .map((row) => mapTryout(row, email, formFor(row.registration_form_id), today))
     .sort(compareTryoutsByDate);
 }
 

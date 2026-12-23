@@ -26,6 +26,7 @@ vi.mock("@/lib/queries", () => ({ fetchTryouts: mocks.tryouts, fetchContactProfi
 vi.mock("@/components/cinematic/CinematicDestination", () => ({ default: () => null }));
 
 import TenantTryoutsPage from "@/app/%5Fclubs/[slug]/tryouts/page";
+import { loadLinkedSignupForms } from "@/lib/signup-public-service";
 
 const render = () => TenantTryoutsPage({ params: Promise.resolve({ slug: "diverse-city" }) });
 
@@ -50,7 +51,7 @@ describe("academy tryouts page time zone fails open", () => {
     expect(html).toContain("Join Diverse City FC");
     // "2027-06-10" here would mean a UTC fallback; a rejection above would mean no fallback at all.
     expect(mocks.tryouts).toHaveBeenCalledTimes(1);
-    expect(mocks.tryouts).toHaveBeenCalledWith(ACADEMY.id, mocks.onzio, "2027-06-09");
+    expect(mocks.tryouts).toHaveBeenCalledWith(ACADEMY.id, mocks.onzio, "2027-06-09", loadLinkedSignupForms);
     expect(mocks.homepage).not.toHaveBeenCalled();
   });
 
@@ -60,7 +61,7 @@ describe("academy tryouts page time zone fails open", () => {
     const html = renderToStaticMarkup(await render());
 
     expect(html).toContain("Join Diverse City FC");
-    expect(mocks.tryouts).toHaveBeenCalledWith(ACADEMY.id, mocks.onzio, "2027-06-10");
+    expect(mocks.tryouts).toHaveBeenCalledWith(ACADEMY.id, mocks.onzio, "2027-06-10", loadLinkedSignupForms);
     expect(errorSpy).not.toHaveBeenCalled();
   });
 });

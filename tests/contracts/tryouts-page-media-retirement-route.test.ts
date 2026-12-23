@@ -5,7 +5,7 @@ const mocks = vi.hoisted(() => ({
   authorizeAdminAccess: vi.fn(), authorizeMutation: vi.fn(), createClient: vi.fn(),
   getClubContext: vi.fn(), requireFreshClubSession: vi.fn(),
   retirePublishedMedia: vi.fn(), resolveMediaReferences: vi.fn(),
-  loadLinkedOpenRegistrationForms: vi.fn(), rpc: vi.fn(), schema: vi.fn(), formsResult: vi.fn(),
+  loadEditorSignupForms: vi.fn(), rpc: vi.fn(), schema: vi.fn(),
 }));
 vi.mock("@/lib/authorization", () => ({ authorizeAdminAccess: mocks.authorizeAdminAccess, authorizeMutation: mocks.authorizeMutation }));
 vi.mock("@/lib/auth-session", () => ({ requireFreshClubSession: mocks.requireFreshClubSession }));
@@ -13,7 +13,7 @@ vi.mock("@/lib/club-context", () => ({ getClubContext: mocks.getClubContext }));
 vi.mock("@/lib/supabase-server", () => ({ createClient: mocks.createClient }));
 vi.mock("@/lib/media-processing", () => ({ retirePublishedMedia: mocks.retirePublishedMedia }));
 vi.mock("@/lib/media-assets", () => ({ resolveMediaReferences: mocks.resolveMediaReferences }));
-vi.mock("@/lib/queries", () => ({ loadLinkedOpenRegistrationForms: mocks.loadLinkedOpenRegistrationForms }));
+vi.mock("@/lib/signups/linked-forms", () => ({ loadEditorSignupForms: mocks.loadEditorSignupForms }));
 
 const clubId = "11111111-1111-4111-8111-111111111111";
 const userId = "22222222-2222-4222-8222-222222222222";
@@ -35,10 +35,8 @@ beforeEach(() => {
   mocks.authorizeMutation.mockResolvedValue({ allowed: true });
   mocks.retirePublishedMedia.mockResolvedValue({ status: "retired" });
   mocks.resolveMediaReferences.mockImplementation(async (events: unknown) => events);
-  mocks.loadLinkedOpenRegistrationForms.mockResolvedValue(new Map());
-  mocks.formsResult.mockResolvedValue({ data: [], error: null });
-  const forms = { select: () => ({ eq: () => ({ eq: () => ({ limit: mocks.formsResult }) }) }) };
-  mocks.schema.mockReturnValue({ rpc: mocks.rpc, from: () => forms });
+  mocks.loadEditorSignupForms.mockResolvedValue({ open: {}, options: [] });
+  mocks.schema.mockReturnValue({ rpc: mocks.rpc });
   mocks.createClient.mockResolvedValue({ schema: mocks.schema });
   mocks.rpc.mockResolvedValue({ data: snapshot(), error: null });
 });
@@ -58,7 +56,7 @@ describe("Tryouts event photo retirement", () => {
     const response = await POST(request("POST", payload()));
     expect(response.status).toBe(200);
     expect(mocks.retirePublishedMedia).toHaveBeenCalledExactlyOnceWith({ clubId, actorId: userId, assetId });
-    expect(await response.json()).toEqual({ ...snapshot(), registrationForms: {} });
+    expect(await response.json()).toEqual({ ...snapshot(), signupForms: { open: {}, options: [] } });
   });
 
   it("retries retirement from a committed operation receipt after response loss", async () => {
@@ -72,9 +70,8 @@ describe("Tryouts event photo retirement", () => {
     expect((await response.json()).operation.receipt.retiredMediaAssetIds).toBeUndefined();
   });
 
-  it.each(["query", "hydration"])("keeps a confirmed Save successful if form %s fails", async (failure) => {
-    if (failure === "query") mocks.formsResult.mockResolvedValue({ data: null, error: { message: "temporary read failure" } });
-    else mocks.loadLinkedOpenRegistrationForms.mockRejectedValue(new Error("temporary hydration failure"));
+  it("keeps a confirmed Save successful if the forms fail to load", async () => {
+    mocks.loadEditorSignupForms.mockRejectedValue(new Error("temporary read failure"));
     const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
     try {
       const { POST } = await import("@/app/api/admin/tryouts-page/route");
@@ -85,9 +82,9 @@ describe("Tryouts event photo retirement", () => {
     } finally { log.mockRestore(); }
   });
 
-  it("returns a committed receipt even if registration previews cannot refresh", async () => {
+  it("returns a committed receipt even if form previews cannot refresh", async () => {
     mocks.rpc.mockResolvedValue({ data: { ...snapshot(), operation: { status: "committed", receipt: snapshot() } }, error: null });
-    mocks.formsResult.mockResolvedValue({ data: null, error: { message: "temporary read failure" } });
+    mocks.loadEditorSignupForms.mockRejectedValue(new Error("temporary read failure"));
     const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
     try {
       const { GET } = await import("@/app/api/admin/tryouts-page/route");
@@ -97,8 +94,8 @@ describe("Tryouts event photo retirement", () => {
     } finally { log.mockRestore(); }
   });
 
-  it("rejects an incomplete initial load if registration previews are unavailable", async () => {
-    mocks.formsResult.mockResolvedValue({ data: null, error: { message: "temporary read failure" } });
+  it("rejects an incomplete initial load if form previews are unavailable", async () => {
+    mocks.loadEditorSignupForms.mockRejectedValue(new Error("temporary read failure"));
     const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
     try {
       const { GET } = await import("@/app/api/admin/tryouts-page/route");
@@ -115,7 +112,7 @@ describe("Tryouts event photo retirement", () => {
     const { POST } = await import("@/app/api/admin/tryouts-page/route");
     const response = await POST(request("POST", payload()));
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ ...snapshot(), registrationForms: {} });
+    expect(await response.json()).toEqual({ ...snapshot(), signupForms: { open: {}, options: [] } });
     expect(log).toHaveBeenCalledOnce();
     log.mockRestore();
   });

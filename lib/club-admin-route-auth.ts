@@ -4,7 +4,7 @@ import { getClubContext } from "@/lib/club-context";
 import { createClient } from "@/lib/supabase-server";
 
 /** Requires the standard fresh club session for an active owner or admin. */
-export async function requireRegistrationRouteAuthorization(request: Request) {
+export async function requireClubAdminRouteAuthorization(request: Request) {
   const supabase = await createClient();
   const { userId } = await requireFreshClubSession(supabase);
   const club = await getClubContext({

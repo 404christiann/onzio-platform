@@ -2,12 +2,12 @@ import { NextResponse } from "next/server";
 import { readAdminPortal } from "@/lib/admin-portal";
 import { isLegacyRegistrationsReplaced } from "@/lib/admin-route-manifest";
 import { ContractError } from "@/lib/contract-error";
-import { requireRegistrationRouteAuthorization } from "@/lib/registration-route-auth";
+import { requireClubAdminRouteAuthorization } from "@/lib/club-admin-route-auth";
+import { getStripeClient } from "@/lib/stripe-client";
 import {
   getClubConnectRecord,
   saveClubConnectRecord,
-} from "@/lib/registration-service";
-import { getStripeClient } from "@/lib/stripe-client";
+} from "@/lib/stripe-connect-accounts";
 import {
   createConnectOnboardingLink,
   createStandardConnectAccount,
@@ -119,7 +119,7 @@ async function readExistingConnectAccount(
 }
 
 async function onboardingResponse(request: Request) {
-  const { club } = await requireRegistrationRouteAuthorization(request);
+  const { club } = await requireClubAdminRouteAuthorization(request);
   const config = getStripeRegistrationRuntimeConfig();
   const account = await canonicalConnectAccount(club.id, config);
   const origin = verifiedClubRequestOrigin({
@@ -149,7 +149,7 @@ export async function GET(request: Request) {
     const action = new URL(request.url).searchParams.get("action") ?? "status";
     if (action === "refresh") return onboardingResponse(request);
 
-    const { supabase, club } = await requireRegistrationRouteAuthorization(request);
+    const { supabase, club } = await requireClubAdminRouteAuthorization(request);
     const account = await readExistingConnectAccount(
       club.id,
       getStripeRegistrationRuntimeConfig(),

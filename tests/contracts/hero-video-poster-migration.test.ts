@@ -29,6 +29,7 @@ describe("the poster migration", () => {
     // The grace-by-clock migration (2026-12-03) also sorts after it and does not touch hero video functions.
     // The signups expand-schema migration (2026-12-18) also sorts after it and does not touch hero video functions.
     // The signups functions-and-view migration (2026-12-19) also sorts after it and does not touch hero video functions.
+    // The signups programs-and-tryouts link migration (2026-12-23) also sorts after it and does not touch hero video functions.
     expect(others.filter((file) => file > NAME)).toEqual([
       "20261127120000_link_destination_normalizer.sql",
       "20261201020000_club_access_decider.sql",
@@ -37,6 +38,7 @@ describe("the poster migration", () => {
       "20261219120000_signups_rpcs_and_views.sql",
       "20261219130000_waiver_signature_request_idempotency.sql",
       "20261222120000_signups_minor_match_and_single_checkout.sql",
+      "20261223120000_signups_programs_tryouts_link.sql",
     ]);
   });
 

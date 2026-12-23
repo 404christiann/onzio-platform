@@ -11,7 +11,7 @@ vi.mock("@/lib/club-context", () => ({ getClubContext: mocks.getClubContext }));
 vi.mock("@/lib/supabase-server", () => ({ createClient: mocks.createClient }));
 vi.mock("@/lib/media-processing", () => ({ retirePublishedMedia: mocks.retirePublishedMedia }));
 vi.mock("@/lib/media-assets", () => ({ resolveMediaReferences: async (rows: unknown[]) => rows }));
-vi.mock("@/lib/queries", () => ({ loadLinkedOpenRegistrationForms: async () => new Map() }));
+vi.mock("@/lib/signups/linked-forms", () => ({ loadEditorSignupForms: async () => ({ open: {}, options: [] }) }));
 
 const clubId = "11111111-1111-4111-8111-111111111111";
 const userId = "22222222-2222-4222-8222-222222222222";

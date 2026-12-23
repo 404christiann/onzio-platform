@@ -6,15 +6,11 @@ import {
   recordRegistrationNotificationFailure,
   sendRegistrationNotifications,
 } from "@/lib/email/send-registration-notifications";
-import { RegistrationInfrastructureError } from "@/lib/registration-infrastructure-error";
+import { InfrastructureError } from "@/lib/infrastructure-error";
 import {
   applyRegistrationCheckoutEvent,
-  applyRegistrationConnectEvent,
   applyRegistrationRefundEvent,
-  getClubConnectRecordByAccount,
   getRegistrationPaymentProjection,
-  recordRegistrationStripeRejection,
-  stripeEventExists,
 } from "@/lib/registration-service";
 import {
   handleSignupChargeRefunded,
@@ -30,6 +26,12 @@ import {
 } from "@/lib/signups/stripe-payment-service";
 import { getStripeClient } from "@/lib/stripe-client";
 import { mapConnectAccountStatus } from "@/lib/stripe-connect";
+import {
+  applyConnectAccountEvent,
+  getClubConnectRecordByAccount,
+  recordStripeEventRejection,
+  stripeEventExists,
+} from "@/lib/stripe-connect-accounts";
 import { getStripeRegistrationRuntimeConfig } from "@/lib/stripe-config";
 import { verifyWebhookEvent } from "@/lib/stripe-event-routing";
 
@@ -80,7 +82,7 @@ function infrastructureFailure(error: unknown) {
 }
 
 function isInfrastructureFailure(error: unknown): boolean {
-  return error instanceof RegistrationInfrastructureError ||
+  return error instanceof InfrastructureError ||
     !(error instanceof ContractError);
 }
 
@@ -312,7 +314,7 @@ export async function POST(request: Request) {
       ) {
         throw new ContractError("CONNECT_ACCOUNT_MISMATCH");
       }
-      result = await applyRegistrationConnectEvent({
+      result = await applyConnectAccountEvent({
         eventId: event.id,
         stripeCreatedAt,
         clubId: connect.club_id,
@@ -331,7 +333,7 @@ export async function POST(request: Request) {
       ? error.code
       : "CONNECT_EVENT_CANONICAL_READ_FAILED";
     try {
-      await recordRegistrationStripeRejection({
+      await recordStripeEventRejection({
         eventId: event.id,
         eventType: event.type,
         stripeCreatedAt,

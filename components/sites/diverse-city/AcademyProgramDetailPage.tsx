@@ -3,7 +3,6 @@ import AcademyProgramRegistrationSlideshow, {
   type RegistrationSlide,
 } from "@/components/sites/diverse-city/AcademyProgramRegistrationSlideshow";
 import ResilientImage from "@/components/ResilientImage";
-import RegistrationCtaButton from "@/components/registration/RegistrationCtaButton";
 import type { ProgramContent } from "@/lib/queries";
 import { academyHref } from "./routes";
 
@@ -18,7 +17,7 @@ function isExternal(href: string): boolean {
 // (falling back to the approved academy@1 template defaults in
 // lib/program-content.ts when a club has not changed them), and
 // onzio.program_media supplies the ordered slideshow.
-// An explicitly linked open Onzio form takes CTA precedence. If the form is
+// An explicitly linked open sign-up form takes CTA precedence. If the form is
 // absent, draft, or closed, the existing external-link/pending branches remain
 // unchanged.
 
@@ -62,7 +61,7 @@ export default function AcademyProgramDetailPage({
   // sign up for by contacting the club, keeps its band too.
   const showsRegistrationSection =
     registration.enabled ||
-    program.nativeRegistration !== null ||
+    Boolean(program.signupForm) ||
     program.externalCta !== null ||
     program.contactCta !== null ||
     program.signUpsClosed;
@@ -127,16 +126,23 @@ export default function AcademyProgramDetailPage({
               <p className="mt-6 max-w-md font-body text-base leading-8 text-[#1E3653]/70 md:text-lg">
                 {program.signUpsClosed
                   ? "Sign-ups for this program are closed."
-                  : program.nativeRegistration || program.externalCta || program.contactCta
-                    ? registration.body
-                    : registration.pendingBody}
+                  : program.signupForm?.full
+                    ? "This program is full."
+                    : program.signupForm || program.externalCta || program.contactCta
+                      ? registration.body
+                      : registration.pendingBody}
               </p>
-              {program.nativeRegistration ? (
-                <RegistrationCtaButton
-                  form={program.nativeRegistration.form}
-                  label={program.nativeRegistration.label}
-                  className="mt-7 rounded-none px-6 text-xs tracking-normal transition-[background-color,transform] hover:-translate-y-0.5 hover:bg-[#D70000] hover:opacity-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#1E3653]"
-                />
+              {program.signupForm?.full ? (
+                <p className="mt-7 inline-flex min-h-12 items-center justify-center border border-[#1E3653]/25 bg-[#1E3653]/5 px-6 text-center font-display text-xs font-bold uppercase text-[#51667E]">
+                  Full
+                </p>
+              ) : program.signupForm ? (
+                <a
+                  href={program.signupForm.href}
+                  className="mt-7 inline-flex min-h-12 items-center justify-center bg-[#FF1616] px-6 text-center font-display text-xs font-bold uppercase text-white transition-[background-color,transform] hover:-translate-y-0.5 hover:bg-[#D70000] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#1E3653]"
+                >
+                  {program.signupForm.label}
+                </a>
               ) : program.externalCta ? (
                 <a
                   href={program.externalCta.href}

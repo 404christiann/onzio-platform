@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { requireRegistrationRouteAuthorization } from "@/lib/registration-route-auth";
+import { requireClubAdminRouteAuthorization } from "@/lib/club-admin-route-auth";
 import { revalidateClub } from "@/lib/revalidate-club";
 import {
   archiveClubWaiver,
@@ -21,7 +21,7 @@ function errorResponse(error: unknown) {
 
 export async function GET(request: Request) {
   try {
-    const { supabase, club } = await requireRegistrationRouteAuthorization(request);
+    const { supabase, club } = await requireClubAdminRouteAuthorization(request);
     return NextResponse.json({ waivers: await listClubWaivers(supabase, club.id) });
   } catch (error) {
     return errorResponse(error);
@@ -30,7 +30,7 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   try {
-    const { supabase, club } = await requireRegistrationRouteAuthorization(request);
+    const { supabase, club } = await requireClubAdminRouteAuthorization(request);
     const parsed = waiverAdminActionSchema.safeParse(await request.json().catch(() => null));
     if (!parsed.success) throw new WaiverError("INVALID_WAIVER_REQUEST");
 
