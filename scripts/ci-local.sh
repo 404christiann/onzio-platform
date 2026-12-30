@@ -23,6 +23,10 @@ CI_DB_RUN=(
   "npm run test:db"
   "npm run db:types:check"
 )
+# Step name and mode for each CI_DB_RUN entry (same order). main() runs every entry through these;
+# it refuses to start if the arrays differ in length, so a new workflow step cannot go unrun.
+CI_DB_STEPS=(npm-ci supabase-start db-reset test-db db-types-check)
+CI_DB_MODE=(clean clean clean db db)
 # db.yml "Export the local test environment": NAME=$VAR from `supabase status -o env`, or a literal.
 CI_DB_ENV=(
   'SUPABASE_TEST_URL=$API_URL'
@@ -45,11 +49,12 @@ CI_UNIT_RUN=(
   "npm ci"
   "npm run test:unit"
 )
+CI_UNIT_STEPS=(npm-ci test-unit)
 TYPECHECK_CMD="NODE_OPTIONS=--max-old-space-size=4096 npx tsc --noEmit"
 LINT_CMD="npm run lint"
 PINNED_SUPABASE_CLI="2.109.1"
 
-STEPS=(preflight npm-ci supabase-start db-reset export-env test-db db-types-check test-unit typecheck lint)
+STEPS=(preflight npm-ci supabase-start db-reset export-env test-db db-types-check test-unit typecheck lint cleanup)
 
 usage() { echo "usage: scripts/ci-local.sh <sha>   (run only during a confirmed GitHub Actions outage)" >&2; }
 
@@ -62,12 +67,48 @@ is_target_name() {
   return 1
 }
 
-is_loopback() { # value; empty counts as unset
-  local v="$1"
+# Percent-decode a URL query key (callers reject keys containing a backslash first).
+url_decode() { local s="${1//%/\\x}"; printf '%b' "$s"; }
+
+# True when a query string sets a libpq host override (also percent-encoded, any case).
+query_has_override() { # query
+  local -a parts; local kv key
+  IFS='&' read -ra parts <<<"$1"
+  for kv in "${parts[@]}"; do
+    key="${kv%%=*}"
+    [[ "$key" == *\\* ]] && return 0
+    key="$(url_decode "$key")"
+    case "${key,,}" in host|hostaddr|service|servicefile) return 0 ;; esac
+  done
+  return 1
+}
+
+# Strict URL check: scheme, optional userinfo, ONE loopback host after the last @, optional numeric
+# port, then an optional path and query. Multi-host lists, host/hostaddr/service/servicefile
+# parameters, fragments, whitespace and anything else unknown are refused.
+is_loopback_url() { # value
+  local rest authority tail hostport
+  [[ "$1" =~ ^(https?|postgres(ql)?)://(.*)$ ]] || return 1
+  rest="${BASH_REMATCH[3]}"
+  [[ "$rest" == *[[:space:][:cntrl:]\\#]* ]] && return 1
+  authority="${rest%%[/?]*}"
+  tail="${rest#"$authority"}"
+  [[ "$authority" == *,* || "$authority" == *@*@* ]] && return 1
+  hostport="${authority##*@}"
+  [[ "$hostport" =~ ^(localhost|127\.0\.0\.1|\[::1\])(:[0-9]+)?$ ]] || return 1
+  if [[ "$tail" == *\?* ]]; then
+    query_has_override "${tail#*\?}" && return 1
+  fi
+  return 0
+}
+
+is_loopback() { # name value; empty counts as unset
+  local name="$1" v="$2"
   [[ -z "$v" ]] && return 0
-  [[ "$v" =~ ^(https?|postgres(ql)?)://([^@/]*@)?(127\.0\.0\.1|localhost|\[::1\])([:/?]|$) ]] && return 0
-  # bare hosts (PGHOST and friends)
-  [[ "$v" =~ ^(127\.0\.0\.1|localhost|::1|/.*)$ ]]
+  is_loopback_url "$v" && return 0
+  case "$v" in localhost|127.0.0.1|::1) return 0 ;; esac # bare hosts (PGHOST and friends)
+  # a unix socket directory is only meaningful for PGHOST
+  [[ "$name" == PGHOST && "$v" =~ ^/[^[:space:],]*$ ]]
 }
 
 # NAME=value pairs; prints offending names only, never values. Non-zero if any is not loopback.
@@ -76,7 +117,7 @@ check_loopback_pairs() {
   for pair in "$@"; do
     name="${pair%%=*}"
     is_target_name "$name" || continue
-    is_loopback "${pair#*=}" || { echo "ci-local: refusing: $name is not a loopback (localhost/127.0.0.1/::1) target" >&2; bad=1; }
+    is_loopback "$name" "${pair#*=}" || { echo "ci-local: refusing: $name is not a loopback (localhost/127.0.0.1/::1) target" >&2; bad=1; }
   done
   return "$bad"
 }
@@ -87,13 +128,24 @@ check_caller_env() {
   check_loopback_pairs "${pairs[@]}"
 }
 
-# Drop the caller's Supabase/Stripe/database/Onzio settings so the run sees only what CI sets.
+# Allowlist: a local run keeps only the variables below and drops everything else the caller
+# exported (Supabase, Stripe, Resend, Bunny, PostHog, cloud/AWS, mail, AI and GitHub tokens, cron
+# secrets, ...), so it can never send real email, touch the CDN or reach a hosted service. DB steps
+# then get only the DB_ENV built from the local stack. Names only; values are never printed.
+env_allowed() {
+  case "$1" in
+    PATH|HOME|USER|LOGNAME|SHELL|TMPDIR|LANG|LC_*|TERM|TZ|CI|PWD|OLDPWD|SHLVL|_) return 0 ;;
+    CI_LOCAL_*) return 0 ;;
+    DOCKER_HOST|DOCKER_CONFIG|DOCKER_CONTEXT|DOCKER_TLS_VERIFY|DOCKER_CERT_PATH|XDG_RUNTIME_DIR) return 0 ;;
+    XDG_CACHE_HOME|XDG_CONFIG_HOME|XDG_DATA_HOME|NPM_CONFIG_CACHE|npm_config_cache|NPM_CONFIG_USERCONFIG|npm_config_userconfig|NPM_CONFIG_PREFIX|npm_config_prefix) return 0 ;;
+  esac
+  return 1
+}
+
 scrub_caller_env() {
   local name
   while IFS= read -r name; do
-    case "$name" in
-      SUPABASE_*|NEXT_PUBLIC_SUPABASE_*|STRIPE_*|ONZIO_*|DATABASE_URL|POSTGRES*|PG*|VERCEL*|NODE_ENV) unset "$name" ;;
-    esac
+    env_allowed "$name" || unset "$name" 2>/dev/null || true
   done < <(compgen -e)
 }
 
@@ -176,20 +228,51 @@ preflight() {
   } >"$log" 2>&1
 }
 
+# Stop the stack this run started and remove the temporary worktree. Runs once (from main before
+# the verdict, or from the EXIT trap on an early exit); a second call returns the first result.
+TORN_DOWN=0
+TEARDOWN_RC=0
+teardown() {
+  [[ $TORN_DOWN -eq 1 ]] && return "$TEARDOWN_RC"
+  TORN_DOWN=1
+  local log=/dev/null
+  [[ -n "$LOG_DIR" ]] && log="$LOG_DIR/cleanup.log"
+  if [[ $STARTED_STACK -eq 1 ]]; then
+    echo "==> stopping the local Supabase stack this run started" >&2
+    if [[ -n "$WT" && -d "$WT" ]]; then
+      (cd "$WT" && supabase stop --no-backup) >>"$log" 2>&1 \
+        || { echo "ci-local: supabase stop failed; see $log" >&2; TEARDOWN_RC=1; }
+    else
+      echo "ci-local: cannot stop the Supabase stack: the worktree is gone" >&2; TEARDOWN_RC=1
+    fi
+  fi
+  if [[ -n "$WT" && -d "$WT" ]]; then
+    git -C "$REPO" worktree remove --force "$WT" >>"$log" 2>&1 \
+      || { echo "ci-local: could not remove the temporary worktree; see $log" >&2; TEARDOWN_RC=1; }
+    git -C "$REPO" worktree prune >>"$log" 2>&1 || true
+  fi
+  if [[ -n "$TMP_ROOT" ]]; then
+    rm -rf "$TMP_ROOT" || { echo "ci-local: could not remove $TMP_ROOT" >&2; TEARDOWN_RC=1; }
+  fi
+  return "$TEARDOWN_RC"
+}
+
 cleanup() {
   local rc=$?
   trap - EXIT INT TERM
-  if [[ $STARTED_STACK -eq 1 && -n "$WT" && -d "$WT" ]]; then
-    echo "==> stopping the local Supabase stack this run started" >&2
-    (cd "$WT" && supabase stop --no-backup) >>"$LOG_DIR/cleanup.log" 2>&1 \
-      || echo "ci-local: supabase stop failed; see $LOG_DIR/cleanup.log" >&2
-  fi
-  if [[ -n "$WT" ]]; then
-    git -C "$REPO" worktree remove --force "$WT" >/dev/null 2>&1 || true
-    git -C "$REPO" worktree prune >/dev/null 2>&1 || true
-  fi
-  [[ -n "$TMP_ROOT" ]] && rm -rf "$TMP_ROOT"
+  teardown || [[ $rc -ne 0 ]] || rc=1
   exit "$rc"
+}
+
+# The command tables and the step names must line up, or a workflow step could be left unrun.
+check_tables() {
+  local n ok=1
+  [[ ${#CI_DB_RUN[@]} -eq ${#CI_DB_STEPS[@]} && ${#CI_DB_RUN[@]} -eq ${#CI_DB_MODE[@]} \
+    && ${#CI_UNIT_RUN[@]} -eq ${#CI_UNIT_STEPS[@]} ]] || ok=0
+  for n in "${CI_DB_STEPS[@]}" "${CI_UNIT_STEPS[@]}"; do
+    [[ " ${STEPS[*]} " == *" $n "* ]] || ok=0
+  done
+  [[ $ok -eq 1 ]] || { echo "ci-local: internal error: CI_*_RUN, CI_*_STEPS and CI_DB_MODE are out of sync; refusing to run" >&2; return 70; }
 }
 
 export_env() {
@@ -217,6 +300,7 @@ export_env() {
 
 main() {
   [[ $# -eq 1 && -n "$1" && "$1" != -* ]] || { usage; exit 64; }
+  check_tables || exit 70
   local here sha started_utc started_pt step summary db_counts unit_counts
   here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
   REPO="$(git -C "$here" rev-parse --show-toplevel 2>/dev/null)" || { echo "ci-local: not inside a git repository" >&2; exit 1; }
@@ -248,23 +332,38 @@ main() {
   echo "    log: $(step_log preflight)"
   if preflight; then STATUS[preflight]=PASS; else STATUS[preflight]=FAIL; sed 's/^/    /' "$(step_log preflight)" >&2; fi
 
-  local refused=0
-  if [[ ${STATUS[preflight]} == PASS ]] && run_step npm-ci clean "${CI_DB_RUN[0]}"; then
-    STARTED_STACK=1 # set before start so a partial start is still stopped
-    if run_step supabase-start clean "${CI_DB_RUN[1]}" && run_step db-reset clean "${CI_DB_RUN[2]}"; then
-      export_env
-      case $? in
-        0) run_step test-db db "${CI_DB_RUN[3]}"
-           run_step db-types-check db "${CI_DB_RUN[4]}" ;; # db.yml runs this even if test:db failed
-        2) refused=1 ;; # non-loopback stack env: run nothing else
-      esac
-    fi
-    if [[ $refused -eq 0 ]]; then
-      run_step test-unit clean "${CI_UNIT_RUN[1]}"
+  local refused=0 i cmd rc exported=0 ok=1
+  declare -A RAN=()
+  if [[ ${STATUS[preflight]} == PASS ]]; then
+    # every CI_DB_RUN entry runs here; failed "clean" entries stop the loop, "db" entries always run
+    for i in "${!CI_DB_RUN[@]}"; do
+      cmd="${CI_DB_RUN[$i]}"
+      if [[ "${CI_DB_MODE[$i]}" == db && $exported -eq 0 ]]; then
+        exported=1
+        export_env; rc=$?
+        if [[ $rc -eq 2 ]]; then refused=1; break; fi # non-loopback stack env: run nothing else
+        [[ $rc -eq 0 ]] || break
+      fi
+      [[ "$cmd" == "supabase start"* ]] && STARTED_STACK=1 # set before start so a partial start is still stopped
+      RAN[$cmd]=1
+      if ! run_step "${CI_DB_STEPS[$i]}" "${CI_DB_MODE[$i]}" "$cmd" && [[ "${CI_DB_MODE[$i]}" == clean ]]; then
+        [[ $i -eq 0 ]] && ok=0 # npm ci failed: nothing else can run
+        break
+      fi
+    done
+    if [[ $ok -eq 1 && $refused -eq 0 ]]; then
+      for i in "${!CI_UNIT_RUN[@]}"; do
+        cmd="${CI_UNIT_RUN[$i]}"
+        [[ -n "${RAN[$cmd]:-}" ]] && continue # npm ci already ran for the db job
+        RAN[$cmd]=1
+        run_step "${CI_UNIT_STEPS[$i]}" clean "$cmd"
+      done
       run_step typecheck clean "$TYPECHECK_CMD"
       run_step lint clean "$LINT_CMD"
     fi
   fi
+
+  if teardown; then STATUS[cleanup]=PASS; else STATUS[cleanup]=FAIL; fi
 
   db_counts="$(vitest_counts "$(step_log test-db)")"
   unit_counts="$(vitest_counts "$(step_log test-unit)")"
@@ -282,7 +381,7 @@ main() {
   } | tee "$summary"
 
   for step in "${STEPS[@]}"; do
-    [[ ${STATUS[$step]} == PASS ]] || { echo "ci-local: NOT CLEAN (a step failed or was skipped)" >&2; exit 1; }
+    [[ ${STATUS[$step]} == PASS ]] || { echo "ci-local: NOT CLEAN (a step failed or was skipped, or cleanup failed)" >&2; exit 1; }
   done
   echo "ci-local: CLEAN"
 }

@@ -42,17 +42,24 @@ tests exactly what CI would have tested. The script:
 1. checks the sha out into a temporary detached worktree, so your working copy,
    its `node_modules` and its env files are never used,
 2. refuses if that checkout contains any `.env*` file other than `*.example`,
-3. clears Supabase, Stripe, database and Onzio variables from your shell, then
-   runs `npm ci`, `supabase start` (same exclusions as `db.yml`),
+3. runs with only an allowlist of your shell's variables (`PATH`, `HOME`, locale,
+   terminal, Docker daemon and npm cache/config settings); every other exported
+   variable, including email, CDN, analytics, cloud, AI, GitHub, Supabase and
+   Stripe credentials, is dropped. Supabase and database URLs in your shell
+   must be a single loopback host (`localhost`, `127.0.0.1`, `::1`) with no
+   host override parameters or host lists, or the run refuses. It then runs `npm ci`, `supabase start` (same exclusions as `db.yml`),
    `supabase db reset`, exports the same local test environment as `db.yml`
    (checked loopback-only again), then `npm run test:db`,
    `npm run db:types:check`, `npm run test:unit`, typecheck and `npm run lint`,
 4. stops the stack it started and removes the worktree on exit, including on
-   failure or Ctrl-C.
+   failure or Ctrl-C. The result is recorded as the `cleanup` step; if the
+   stack cannot be stopped or the worktree removed, the run is not clean and
+   exits non-zero.
 
 The CI commands are copies of the workflow `run:` steps.
 `tests/contracts/ci-local-script.test.ts` fails if either workflow changes
-without the script changing to match.
+without the script changing to match, and runs the script against stubbed
+commands to prove every listed command actually executes.
 
 ## Reading the summary
 

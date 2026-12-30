@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
@@ -177,10 +177,246 @@ describe("ci-local.sh matches the CI workflows", () => {
     expect(sourced('echo "$PINNED_SUPABASE_CLI"').stdout.trim()).toBe(pinned);
   });
 
-  it("runs every array entry it is checked against", () => {
-    const body = readFileSync(join(ROOT, SCRIPT), "utf8");
-    for (const i of [0, 1, 2, 3, 4]) expect(body).toContain(`"\${CI_DB_RUN[${i}]}"`);
-    expect(body).toContain('"${CI_UNIT_RUN[1]}"');
-    expect(arrayOf("CI_UNIT_RUN")[0]).toBe(arrayOf("CI_DB_RUN")[0]); // npm ci runs once for both jobs
+  it("shares npm ci between the two jobs", () => {
+    expect(arrayOf("CI_UNIT_RUN")[0]).toBe(arrayOf("CI_DB_RUN")[0]);
+  });
+});
+
+// ---- stubbed end-to-end runs: a throwaway repo, fake docker/supabase/node/npm/npx on PATH ----
+
+const SECRETS: Record<string, string> = {
+  RESEND_API_KEY: "val-resend-api",
+  RESEND_WEBHOOK_SECRET: "val-resend-hook",
+  BUNNY_STREAM_API_KEY: "val-bunny-api",
+  BUNNY_STREAM_WEBHOOK_SECRET: "val-bunny-hook",
+  BUNNY_STREAM_CDN_REFERER: "val-bunny-ref",
+  NEXT_PUBLIC_POSTHOG_KEY: "val-posthog",
+  CRON_SECRET: "val-cron",
+  STRIPE_SECRET_KEY: "val-stripe",
+  SUPABASE_SECRET_KEY: "val-supabase-secret",
+  WAIVER_AUDIT_HASH_SALT: "val-salt",
+  AWS_SECRET_ACCESS_KEY: "val-aws",
+  R2_SECRET_ACCESS_KEY: "val-r2",
+  SENDGRID_API_KEY: "val-sendgrid",
+  MAILGUN_API_KEY: "val-mailgun",
+  SMTP_PASSWORD: "val-smtp",
+  TWILIO_AUTH_TOKEN: "val-twilio",
+  OPENAI_API_KEY: "val-openai",
+  ANTHROPIC_API_KEY: "val-anthropic",
+  GITHUB_TOKEN: "val-github",
+  GH_TOKEN: "val-gh",
+  UPSTASH_REDIS_REST_TOKEN: "val-upstash",
+  NPM_TOKEN: "val-npm",
+};
+
+interface Harness {
+  repo: string;
+  stubs: string;
+  logDir: string;
+  sha: string;
+  calls: () => string[];
+  envs: () => Record<string, string>;
+}
+
+function makeHarness(label: string, edit: (script: string) => string = (s) => s): Harness {
+  const base = join(scratch, `h-${label}`);
+  const repo = join(base, "repo");
+  const stubs = join(base, "stubs");
+  const record = join(base, "record");
+  mkdirSync(join(repo, "scripts"), { recursive: true });
+  mkdirSync(join(repo, "supabase"), { recursive: true });
+  mkdirSync(stubs);
+  mkdirSync(record);
+  writeFileSync(join(repo, "scripts/ci-local.sh"), edit(readFileSync(join(ROOT, SCRIPT), "utf8")));
+  writeFileSync(join(repo, "supabase/config.toml"), 'project_id = "stubbed-project"\n');
+  writeFileSync(join(repo, "package.json"), "{}\n");
+  const git = (...a: string[]) =>
+    spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.invalid", ...a], { cwd: repo, encoding: "utf8" });
+  git("init", "-q");
+  git("add", "-A");
+  git("commit", "-q", "-m", "x");
+  const sha = git("rev-parse", "HEAD").stdout.trim();
+  const stub = [
+    "#!/usr/bin/env bash",
+    'name="$(basename "$0")"',
+    'case "$name $1" in',
+    '  "docker "*) exit 0 ;;',
+    "  \"node -v\") echo v22.0.0; exit 0 ;;",
+    '  "supabase --version") echo 2.109.1; exit 0 ;;',
+    "esac",
+    `echo "$name $*" >> ${record}/calls.log`,
+    `{ echo "__CMD__=$name $*"; env; } > ${record}/$$.env`,
+    'case "$name $1" in',
+    '  "supabase status")',
+    '    printf \'%s\\n\' \'API_URL="http://127.0.0.1:54321"\' \'ANON_KEY="stub-anon"\' \'SERVICE_ROLE_KEY="stub-service"\' \\',
+    '      \'JWT_SECRET="stub-jwt"\' \'DB_URL="postgresql://postgres:postgres@127.0.0.1:54322/postgres"\' ;;',
+    `  "supabase stop") [[ -e ${base}/fail-stop ]] && exit 1 ;;`,
+    "esac",
+    "exit 0",
+  ].join("\n");
+  for (const name of ["docker", "supabase", "node", "npm", "npx"]) {
+    writeFileSync(join(stubs, name), stub, { mode: 0o755 });
+  }
+  return {
+    repo,
+    stubs,
+    logDir: join(base, "logs"),
+    sha,
+    calls: () => (existsSync(join(record, "calls.log")) ? readFileSync(join(record, "calls.log"), "utf8").trim().split("\n") : []),
+    envs: () => {
+      const out: Record<string, string> = {};
+      for (const f of readdirSync(record).filter((f) => f.endsWith(".env"))) {
+        const text = readFileSync(join(record, f), "utf8");
+        out[text.match(/^__CMD__=(.*)$/m)![1]] = text;
+      }
+      return out;
+    },
+  };
+}
+
+function runHarness(h: Harness, extra: Record<string, string> = {}) {
+  const tmp = join(h.repo, "..", "tmp");
+  mkdirSync(tmp, { recursive: true });
+  const r = spawnSync("bash", [join(h.repo, SCRIPT), h.sha], {
+    cwd: h.repo,
+    env: { ...baseEnv(), ...SECRETS, ...extra, PATH: `${h.stubs}:${process.env.PATH}`, TMPDIR: tmp, CI_LOCAL_LOG_DIR: h.logDir },
+    encoding: "utf8",
+    timeout: 60_000,
+  });
+  return { ...r, out: r.stdout + r.stderr, tmp };
+}
+
+const quiet = (calls: string[]) => calls.filter((c) => !/^supabase (status|stop)\b/.test(c));
+
+describe("ci-local.sh end to end against stubbed commands", () => {
+  it("executes every workflow command, in order, and reports CLEAN only after cleanup", () => {
+    const h = makeHarness("clean");
+    const r = runHarness(h);
+    expect(r.status, r.out).toBe(0);
+    const db = jobRuns("db.yml", "db").filter((c) => !c.startsWith('eval "$(supabase status -o env)"'));
+    const unit = jobRuns("unit-tests.yml", "unit").filter((c) => !db.includes(c));
+    const expected = [...db, ...unit, "npx tsc --noEmit", "npm run lint"];
+    expect(quiet(h.calls())).toEqual(expected.map((c) => c.replace(/^NODE_OPTIONS=\S+ /, "")));
+    expect(r.stdout).toMatch(/cleanup\s+PASS/);
+    expect(r.stdout).toContain("ci-local: CLEAN");
+    expect(readFileSync(join(h.logDir, "summary.txt"), "utf8")).toMatch(/cleanup\s+PASS/);
+    expect(h.calls()).toContain("supabase stop --no-backup");
+    expect(readdirSync(r.tmp)).toEqual([]); // worktree and temp root removed
+  });
+
+  it("refuses to run when an array gains an entry main() would not execute", () => {
+    const h = makeHarness("drift", (s) => s.replace('  "npm run test:unit"\n)', '  "npm run test:unit"\n  "npm run extra-step"\n)'));
+    const r = runHarness(h);
+    expect(r.status).toBe(70);
+    expect(r.stderr).toMatch(/out of sync/);
+    expect(h.calls()).toEqual([]);
+    expect(readdirSync(r.tmp)).toEqual([]);
+  });
+
+  it("executes an entry added to both the command and step tables", () => {
+    const h = makeHarness("added", (s) =>
+      s
+        .replace('  "npm run test:unit"\n)', '  "npm run test:unit"\n  "npm run extra-step"\n)')
+        .replace("CI_UNIT_STEPS=(npm-ci test-unit)", "CI_UNIT_STEPS=(npm-ci test-unit lint)"),
+    );
+    const r = runHarness(h);
+    expect(h.calls()).toContain("npm run extra-step");
+    expect(r.status, r.out).toBe(0);
+  });
+
+  it("exits non-zero and never prints CLEAN when stopping the stack fails", () => {
+    const h = makeHarness("stopfail");
+    writeFileSync(join(h.repo, "..", "fail-stop"), "");
+    const r = runHarness(h);
+    expect(r.status).not.toBe(0);
+    expect(r.out).not.toContain("ci-local: CLEAN");
+    expect(r.stdout).toMatch(/cleanup\s+FAIL/);
+    expect(r.stderr).toMatch(/supabase stop failed/);
+    expect(r.stderr).toMatch(/NOT CLEAN/);
+    expect(readFileSync(join(h.logDir, "summary.txt"), "utf8")).toMatch(/cleanup\s+FAIL/);
+  });
+
+  it("gives steps only allowlisted variables, so Resend, Bunny and other third-party credentials never reach them", () => {
+    const h = makeHarness("env");
+    const r = runHarness(h);
+    expect(r.status, r.out).toBe(0);
+    const envs = Object.entries(h.envs());
+    expect(envs.length).toBeGreaterThan(5);
+    for (const [cmd, text] of envs) {
+      for (const [name, value] of Object.entries(SECRETS)) {
+        expect(text, `${cmd} saw ${name}`).not.toMatch(new RegExp(`^${name}=`, "m"));
+        expect(text, `${cmd} saw the value of ${name}`).not.toContain(value);
+      }
+      expect(text).toMatch(/^PATH=/m);
+      if (cmd !== "supabase status -o env" && cmd !== "supabase stop --no-backup") expect(text).toMatch(/^CI=true$/m);
+    }
+    const dbEnv = h.envs()["npm run test:db"];
+    expect(dbEnv).toContain("SUPABASE_TEST_URL=http://127.0.0.1:54321");
+    expect(h.envs()["npm run test:unit"]).not.toMatch(/^SUPABASE_/m);
+    for (const value of Object.values(SECRETS)) expect(r.out).not.toContain(value);
+  });
+});
+
+describe("ci-local.sh loopback parsing", () => {
+  const check = (pair: string) =>
+    spawnSync("bash", ["-c", `source ${SCRIPT}; check_loopback_pairs "$PAIR"`], { cwd: ROOT, env: { ...baseEnv(), PAIR: pair }, encoding: "utf8" });
+
+  const refused: Array<[string, string]> = [
+    ["disguised user-info", `SUPABASE_DB_URL=postgres://localhost@${HOSTED}/db`],
+    ["disguised user-info with a port", `SUPABASE_DB_URL=postgres://localhost:80@${HOSTED}/db`],
+    ["a loopback-looking prefix", `SUPABASE_DB_URL=postgres://user:${SECRET}@127.0.0.1.${HOSTED}`],
+    ["https user-info", `NEXT_PUBLIC_SUPABASE_URL=https://localhost:443@${HOSTED}`],
+    ["two @ signs", `SUPABASE_DB_URL=postgres://a@localhost@${HOSTED}/db`],
+    ["host= override", `SUPABASE_DB_URL=postgres://localhost/db?host=${HOSTED}`],
+    ["hostaddr= override", `SUPABASE_DB_URL=postgres://localhost/db?sslmode=disable&hostaddr=203.0.113.9`],
+    ["service= override", `SUPABASE_DB_URL=postgres://localhost/db?service=${SECRET}`],
+    ["servicefile= override", `SUPABASE_DB_URL=postgres://localhost/db?servicefile=/tmp/${SECRET}`],
+    ["a percent-encoded host parameter", `SUPABASE_DB_URL=postgres://localhost/db?%68ost=${HOSTED}`],
+    ["a percent-encoded service parameter", `SUPABASE_DB_URL=postgres://localhost/db?%73ervice=${SECRET}`],
+    ["an upper-case override", `SUPABASE_DB_URL=postgres://localhost/db?HOSTADDR=203.0.113.9`],
+    ["an override after an http query", `SUPABASE_URL=http://localhost:54321/?a=1&host=${HOSTED}`],
+    ["a multi-host list", `SUPABASE_DB_URL=postgres://localhost,${HOSTED}/db`],
+    ["a multi-host list with ports", `SUPABASE_DB_URL=postgres://localhost:5432,${HOSTED}:5432/db`],
+    ["a non-numeric port", `SUPABASE_DB_URL=postgres://localhost:abc/db`],
+    ["an empty port", `SUPABASE_DB_URL=postgres://localhost:/db`],
+    ["a fragment", `SUPABASE_DB_URL=postgres://localhost/db#@${HOSTED}`],
+    ["an unknown scheme", `SUPABASE_DB_URL=ftp://localhost/db`],
+    ["a host with a path-like suffix", `SUPABASE_URL=http://localhost.${HOSTED}/`],
+    ["a backslash trick", `SUPABASE_URL=http://localhost\\@${HOSTED}/`],
+    ["a filesystem path outside PGHOST", `SUPABASE_DB_URL=/var/run/postgresql`],
+    ["PGHOST naming a remote host", `PGHOST=${HOSTED}`],
+    ["a PGHOST host list", `PGHOST=localhost,${HOSTED}`],
+    ["PGHOSTADDR pointing elsewhere", `PGHOSTADDR=203.0.113.9`],
+    ["a PGSERVICE", `PGSERVICE=${SECRET}`],
+  ];
+  it.each(refused)("refuses %s without printing the value", (_label, pair) => {
+    const r = check(pair);
+    expect(r.status).not.toBe(0);
+    expect(r.stderr).toContain(`refusing: ${pair.split("=")[0]} is not a loopback`);
+    const text = r.stdout + r.stderr;
+    for (const leak of [SECRET, HOSTED, "203.0.113.9"]) expect(text).not.toContain(leak);
+  });
+
+  const accepted: string[] = [
+    "SUPABASE_TEST_URL=http://localhost:54321",
+    "SUPABASE_TEST_URL=http://127.0.0.1",
+    "SUPABASE_DB_URL=postgresql://postgres:postgres@127.0.0.1:54322/postgres",
+    "NEXT_PUBLIC_SUPABASE_URL=http://[::1]:54321",
+    "NEXT_PUBLIC_SUPABASE_URL=https://localhost",
+    "SUPABASE_DB_URL=postgres://localhost/db?sslmode=disable",
+    "SUPABASE_DB_URL=postgres://u:p%40ss@localhost:5432/postgres?application_name=x",
+    "SUPABASE_LOCAL_DB_HOST=localhost",
+    "SUPABASE_LOCAL_DB_HOST=127.0.0.1",
+    "PGHOST=::1",
+    "PGHOST=localhost",
+    "PGHOST=/var/run/postgresql",
+    "PGHOSTADDR=127.0.0.1",
+    "SUPABASE_DB_URL=",
+    "PGSERVICE=",
+    "UNRELATED_VARIABLE=https://example.com",
+  ];
+  it.each(accepted)("accepts %s", (pair) => {
+    const r = check(pair);
+    expect(r.status, r.stderr).toBe(0);
   });
 });
