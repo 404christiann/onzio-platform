@@ -8,7 +8,8 @@ import {
   signupsErrorMessage,
 } from "@/lib/signups/rpc-errors";
 
-// The SQLSTATE each M1b function raises its code with (supabase/migrations/20261219120000_*).
+// The SQLSTATE each sign-ups function raises its code with (supabase/migrations/20261219120000_*;
+// REVISION_CONFLICT since 20261230120000_*).
 const RAISED: Array<[code: string, sqlstate: string, status: number]> = [
   ["REVISION_CONFLICT", "PT409", 409],
   ["IDEMPOTENCY_CONFLICT", "23505", 409],
@@ -89,6 +90,9 @@ describe("sign-ups RPC error mapping", () => {
   it("fails closed to 500 for anything else", () => {
     expect(mapSignupsRpcError(null)).toEqual({ status: 500, code: "DATABASE_OPERATION_FAILED" });
     expect(mapSignupsRpcError({ code: "XX000", message: "internal" })).toEqual({ status: 500, code: "DATABASE_OPERATION_FAILED" });
+    // A real serialization failure is a database error, not someone else's edit.
+    expect(mapSignupsRpcError({ code: "40001", message: "could not serialize access due to concurrent update" }))
+      .toEqual({ status: 500, code: "DATABASE_OPERATION_FAILED" });
     expect(signupsErrorMessage("SOMETHING_ELSE")).toBe(SIGNUPS_ERROR_MESSAGES.DATABASE_OPERATION_FAILED);
   });
 
