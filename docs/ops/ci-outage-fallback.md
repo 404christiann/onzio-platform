@@ -1,0 +1,75 @@
+# CI outage fallback: `scripts/ci-local.sh`
+
+Runs the checks of the CI `db` job (`.github/workflows/db.yml`) and `unit` job
+(`.github/workflows/unit-tests.yml`) on your machine, outside GitHub Actions.
+
+## When to use it
+
+Only during a **confirmed GitHub Actions runner outage** (GitHub status page or
+jobs stuck queued with no runner). If Actions is up, re-run CI instead.
+
+## What a clean run is worth
+
+- A clean local run can stand in for CI **only** as the precondition for
+  applying a migration, and **only** with Christian's new, explicit "go" for
+  that specific action. An earlier "go" does not carry over.
+- It **never** replaces CI for a merge. Merges wait for real CI.
+- Branch protection and required checks stay exactly as they are. Do not
+  change them to get around an outage.
+
+## Prerequisites
+
+- Docker, with the daemon running.
+- Supabase CLI **2.109.1** (the version `db.yml` pins). A different version
+  gets a warning, and `db:types:check` may then give a different result than CI.
+- Node 22.
+- No other local Supabase stack, running or stopped, and no saved local
+  database volume for this repo. `supabase/config.toml` fixes the
+  `project_id`, so every checkout shares one stack. The script refuses rather
+  than reuse or wipe someone else's. Stop it from its own checkout first.
+- No Supabase or database URL in your shell that points anywhere but
+  `localhost`, `127.0.0.1` or `::1`. The script refuses and names the variable.
+
+## How to run it
+
+```bash
+scripts/ci-local.sh <sha>
+```
+
+Use the **full PR head sha** (`gh pr view <n> --json headRefOid`) so the run
+tests exactly what CI would have tested. The script:
+
+1. checks the sha out into a temporary detached worktree, so your working copy,
+   its `node_modules` and its env files are never used,
+2. refuses if that checkout contains any `.env*` file other than `*.example`,
+3. clears Supabase, Stripe, database and Onzio variables from your shell, then
+   runs `npm ci`, `supabase start` (same exclusions as `db.yml`),
+   `supabase db reset`, exports the same local test environment as `db.yml`
+   (checked loopback-only again), then `npm run test:db`,
+   `npm run db:types:check`, `npm run test:unit`, typecheck and `npm run lint`,
+4. stops the stack it started and removes the worktree on exit, including on
+   failure or Ctrl-C.
+
+The CI commands are copies of the workflow `run:` steps.
+`tests/contracts/ci-local-script.test.ts` fails if either workflow changes
+without the script changing to match.
+
+## Reading the summary
+
+The summary at the end shows the sha, the start time in UTC and Pacific time,
+the node and Supabase CLI versions, each step as `PASS`, `FAIL` or `SKIPPED`,
+the vitest counts (passed, failed, skipped) for `test:db` and `test:unit`, and
+the log directory. The same text is saved as `summary.txt` in that directory,
+with one log per step.
+
+The run is clean only if every step is `PASS` and the script prints
+`ci-local: CLEAN` and exits 0. Anything else (any `FAIL`, any `SKIPPED`, a
+non-zero exit) is not a stand-in for CI. When you ask for a "go", include the
+summary.
+
+## Known differences from Actions
+
+- `test:unit` compares against your local `origin/main` ref. Run
+  `git fetch origin` first so the ref is current.
+- Your machine's Docker images and npm registry cache are used, not a fresh
+  runner.
