@@ -282,7 +282,7 @@ describe("write handlers call the exact M1b RPCs through the user-scoped client"
   });
 
   it.each([
-    [{ code: "40001", message: "REVISION_CONFLICT" }, 409, "REVISION_CONFLICT"],
+    [{ code: "PT409", message: "REVISION_CONFLICT" }, 409, "REVISION_CONFLICT"],
     [{ code: "55000", message: "FORM_MISSING_ACTIVE_PRICE" }, 422, "FORM_MISSING_ACTIVE_PRICE"],
     [{ code: "22023", message: "CAPPED_FORM_REQUIRES_MANUAL_CAPTURE_METHOD" }, 400, "CAPPED_FORM_REQUIRES_MANUAL_CAPTURE_METHOD"],
     [{ code: "23505", message: 'duplicate key value violates unique constraint "forms_club_id_slug_key"' }, 409, "FORM_SLUG_TAKEN"],

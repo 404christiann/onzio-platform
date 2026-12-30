@@ -10,7 +10,7 @@ import {
 
 // The SQLSTATE each M1b function raises its code with (supabase/migrations/20261219120000_*).
 const RAISED: Array<[code: string, sqlstate: string, status: number]> = [
-  ["REVISION_CONFLICT", "40001", 409],
+  ["REVISION_CONFLICT", "PT409", 409],
   ["IDEMPOTENCY_CONFLICT", "23505", 409],
   ["FORM_NOT_FOUND", "P0002", 404],
   ["SNAPSHOT_NOT_FOUND", "P0002", 404],
