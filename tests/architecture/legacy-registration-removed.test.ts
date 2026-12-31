@@ -25,7 +25,7 @@ const ICON_LINES: Record<string, string[]> = {
 
 const CONTENT: Array<[string, RegExp]> = [
   ["table", /\bregistration_(?:forms|form_fields|price_options)\b/],
-  ["table", /["'`]registrations["'`]|\bonzio\.registrations\b|\/rest\/v1\/registrations\b|\bregistrations(?:!\w+)*\s*\(|\b(?:from|join|into|update)\s+registrations\b/i],
+  ["table", /["'`]registrations["'`]|\bonzio\.registrations\b|\/rest\/v1\/registrations\b|\bregistrations(?:!\w+)*\s*\((?!\w+ )/],
   ["function", /\b(?:apply_registration_\w+|attach_registration_checkout|create_pending_registration|expire_registration|mark_free_registration_paid|registration_form_accepting)\b/],
   ["route", /\\?\/register(?=[\\/"'`?#$])|\/(?:admin|api\/admin)\/registrations\b|registration-expiry|REGISTRATION_EXPIRY/],
   ["module", /["'`][^"'`\n]*\/(?:send-)?registration(?:s|-[\w-]+)?(?:\/[^"'`\n]*)?["'`]|components\/(?:admin\/)?registrations?\//],
@@ -33,14 +33,19 @@ const CONTENT: Array<[string, RegExp]> = [
 
 const PATHS = /^lib\/(?:email\/)?(?:send-)?registrations?[-/.]|^components\/(?:admin\/)?registrations?\/|^app\/(?:.*\/)?(?:register|registrations|registration-expiry)\//;
 
-/** A link to another site may well contain /register; only a path on a club's own site is ours. */
+/** Unqualified table names, checked in .sql files only: elsewhere these are ordinary English. */
+const SQL_TABLE = /\b(?:from|join|into|update)\s+registrations\b/i;
+
+/** A link to another site may well contain /register or /registration; only a path on a club's own site is ours. */
 const OUTSIDE_LINK = /https?:\/\/[^\s"'`$]+/g;
 
 function violations(path: string, text: string): string[] {
   const found = PATHS.test(path) ? [`${path}: module or route`] : [];
   text.split("\n").forEach((line, index) => {
     if (ICON_LINES[path]?.includes(line.trim())) return;
-    for (const [kind, pattern] of CONTENT) if (pattern.test(kind === "route" ? line.replace(OUTSIDE_LINK, "") : line)) found.push(`${path}:${index + 1}: ${kind}`);
+    if (path.endsWith(".sql") && SQL_TABLE.test(line)) found.push(`${path}:${index + 1}: table`);
+    const ownSite = line.replace(OUTSIDE_LINK, "");
+    for (const [kind, pattern] of CONTENT) if (pattern.test(kind === "route" || kind === "module" ? ownSite : line)) found.push(`${path}:${index + 1}: ${kind}`);
   });
   return found;
 }
@@ -117,6 +122,11 @@ describe("the old registration system stays removed", () => {
     'import { registerClubExport } from "@/lib/operator/register-club-export";',
     'fetch("/api/signups/submit")',
     'external_cta_href: "https://provider.example/register/abc"',
+    'external_cta_href: "https://provider.example/registration"',
+    'external_cta_href: "https://provider.example/registration-2027/fall"',
+    "// Families move from registrations to sign-ups.",
+    "<Button>Update registrations</Button>",
+    "// Old registrations (before 2027) stay in the database.",
   ])("leaves what stays alone: %s", (text) => {
     expect(violations("lib/new.ts", text)).toEqual([]);
   });
