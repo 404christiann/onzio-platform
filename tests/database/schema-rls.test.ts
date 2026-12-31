@@ -244,6 +244,7 @@ describe("anonymous RLS contract", () => {
     "club_subscriptions",
     "stripe_events",
     "audit_events",
+    "club_stripe_connect",
   ])("cannot read private %s records", async (table) => {
     const { data, error } = await clients.anon.from(table).select("*");
     expect(error?.message).toBeUndefined();

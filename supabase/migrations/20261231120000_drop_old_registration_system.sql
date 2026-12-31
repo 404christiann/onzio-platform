@@ -14,16 +14,17 @@
 -- KEPT ON PURPOSE: programs/tryouts.registration_form_id (now links to onzio.forms), the
 -- programs.registration_* copy columns, tryouts.registration_href, club_stripe_connect and its member
 -- read policy (which names the 'registrations' feature, not the table), stripe_events,
--- apply_connect_account_event and form_accepting.
+-- apply_connect_account_event, form_accepting and onzio_private.sign_up_settings_receipts.
 --
 -- ORDER: apply only while the live site runs a build that includes P10-2, which calls none of this.
 --
 -- ROLLBACK (nothing runs automatically)
 --   The tables are empty when this runs, so there is no data to restore. To bring the objects back, use
 --   the schema dump taken just before applying, or replay their definitions in a new migration from
---   20260820041635, 20260820171545, 20260820224337, 20260821072452, 20260827001051 and the
---   refuse_sign_up_for_closed_form part of 20261110180000, then restore the purge function from
---   20261223120000. Do not point the site back at a build older than P10-2 without doing that first.
+--   20260820041635 (skip its club_stripe_connect parts, which still exist), 20260820171545,
+--   20260820224337, 20260821072452, 20260827001051 and, from 20261110180000, only
+--   registration_form_accepting and refuse_sign_up_for_closed_form. Then restore the purge function
+--   from 20261223120000. Do not point the site back at a build older than P10-2 without doing that first.
 
 do $guard$
 declare
@@ -31,7 +32,8 @@ declare
   v_found boolean;
 begin
   -- Give up rather than queue behind live traffic. The locks are held to the end of the migration, so no
-  -- row can arrive between this check and the drop.
+  -- row can arrive between this check and the drop. The drops below also lock onzio.clubs, which these
+  -- tables reference and every request reads: apply at a quiet time. A timeout rolls everything back.
   perform set_config('lock_timeout', '5s', true);
   lock table onzio.registrations, onzio.registration_price_options, onzio.registration_form_fields,
     onzio.registration_forms in access exclusive mode;

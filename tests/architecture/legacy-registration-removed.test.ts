@@ -29,12 +29,16 @@ const CONTENT: Array<[string, RegExp]> = [
 
 const PATHS = /^lib\/(?:email\/)?(?:send-)?registrations?[-/.]|^components\/(?:admin\/)?registrations?\/|^app\/(?:.*\/)?(?:register|registrations|registration-expiry)\//;
 
-/** Unqualified table names. In .sql files any use counts; elsewhere "from registrations" is also ordinary English. */
-const SQL_TABLE = /\b(?:from|join|into|update)\s+registrations\b/i;
+/** Unqualified table names. In .sql files any one-line use counts; elsewhere "from registrations" is also ordinary English. */
+const SQL_TABLE = /\b(?:from|join|into|update|truncate|table)\s+(?:only\s+)?registrations\b/i;
 
-/** So outside .sql files, only a whole statement counts: its opening keyword, then the table, inside one quoted string. */
+/**
+ * So outside .sql files, only a whole statement counts: its opening keyword, then the table, inside one quoted
+ * string. SQL assembled from pieces is not caught, and copy that reads like a query ("Select players from
+ * registrations") is; reword it.
+ */
 const SQL_IN_STRING =
-  /(["'`])\s*(?:(?:select|with)\b(?:(?!\1)[\s\S]){0,2000}?\b(?:from|join)|insert\s+into|delete\s+from|truncate(?:\s+table)?|update(?=\s+(?:only\s+)?registrations\b[^"'`]*?\bset\b))\s+(?:only\s+)?registrations\b(?!\s+(?:to|for|in|and|are|is|before|after|list|page)\b)/gi;
+  /(["'`])\s*(?:(?:select|with)\b(?:(?!\1)[\s\S]){0,2000}?\b(?:from|join)|insert\s+into|delete\s+from|truncate(?:\s+table)?|update(?=\s+(?:only\s+)?registrations\b[^"'`]*?\bset\b))\s+(?:only\s+)?registrations\b(?!\s+(?:to|for(?!\s+(?:update|share)\b)|in|and|are|is|before|after|list|page)\b)/gi;
 
 /** A link to another site may well contain /register or /registration; only a path on a club's own site is ours. */
 const OUTSIDE_LINK = /https?:\/\/[^\s"'`$]+/g;
@@ -87,6 +91,7 @@ describe("the old registration system stays removed", () => {
     ["lib/new.ts", 'await db.query("select id from registrations where club_id = $1")'],
     ["lib/new.ts", "await db.query(`\n  select r.id\n  from clubs c\n  join registrations r on r.club_id = c.id`)"],
     ["lib/new.ts", "await sql`delete from registrations`"],
+    ["lib/new.ts", 'db.query("select id from registrations for update")'],
     ["lib/new.ts", 'db.query("INSERT INTO registrations (id) values ($1)")'],
     ["lib/new.ts", "db.query('update registrations set status = $1')"],
     ["lib/new.ts", String.raw`const PATH = /^\/register\/[a-z0-9]+/;`],

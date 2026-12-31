@@ -96,8 +96,7 @@ Commands:
   touch targets, and template-specific sponsor visibility
 - `npx vitest run tests/architecture/legacy-registration-removed.test.ts` — the
   old registration system's tables, functions, routes and modules stay out of
-  app code; its tables still exist, so `tests/database/registration-rls.test.ts`
-  keeps checking them until the migration that drops them
+  app code, including raw SQL inside strings
 - `npx vitest run tests/contracts/diverse-city-programs-admin.test.ts
   tests/contracts/diverse-city-program-registration-admin.test.ts
   tests/contracts/diverse-city-tryouts-admin.test.ts
