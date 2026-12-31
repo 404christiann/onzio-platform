@@ -60,6 +60,18 @@ function signupsPurgeDefinition(): string {
   if (start < 0) throw new Error("SIGNUPS P1 migration lost its purge definition");
   return sql.slice(start);
 }
+// SIGNUPS P10-1 moves tryouts, program photos and programs ahead of onzio.forms, which they now
+// reference. It is the latest definition; only its purge part is applied here.
+const PROGRAMS_LINK_MIGRATION = resolve(
+  __dirname,
+  "../../supabase/migrations/20261223120000_signups_programs_tryouts_link.sql",
+);
+function programsLinkPurgeDefinition(): string {
+  const sql = readFileSync(PROGRAMS_LINK_MIGRATION, "utf8");
+  const start = sql.indexOf("create or replace function onzio_private.purge_archived_club");
+  if (start < 0) throw new Error("SIGNUPS P10-1 migration lost its purge definition");
+  return sql.slice(start);
+}
 const OPERATOR = USER_IDS.ownerAal2;
 const LEDGERS = ["onzio.audit_events", "onzio.stripe_events", "onzio.club_exports"];
 // SIGNUPS P2: private tables whose (club_id, form_id) foreign key cascades from onzio.forms, which the
@@ -169,9 +181,9 @@ begin
   insert into onzio.registration_price_options (id, club_id, form_id, label, amount_cents) values (price, c, form, 'Full', 1000);
   insert into onzio.registrations (club_id, form_id, answers, registrant_email, price_option_id, price_label, amount_cents, waiver_accepted_at, status_token_hash, participant_type)
   values (c, form, '{}'::jsonb, 'parent@example.com', price, 'Full', 1000, now(), repeat('e', 64), 'adult');
-  insert into onzio.programs (id, club_id, slug, display_title, hero_media_asset_id, registration_form_id) values (program, c, 'youth', 'Youth', asset, form);
+  insert into onzio.programs (id, club_id, slug, display_title, hero_media_asset_id) values (program, c, 'youth', 'Youth', asset);
   insert into onzio.program_media (club_id, program_id, media_asset_id) values (c, program, asset);
-  insert into onzio.tryouts (club_id, program_id, registration_form_id, hero_media_asset_id) values (c, program, form, asset);
+  insert into onzio.tryouts (club_id, program_id, hero_media_asset_id) values (c, program, asset);
 
   insert into onzio.presentation_documents (id, club_id, version, schema_version, template_id, template_version, configuration, configuration_digest, created_by)
   values (doc, c, 1, 1, 'clubhouse', 1, '{}'::jsonb, digest, owner);
@@ -258,6 +270,9 @@ begin
   -- SIGNUPS P1 settings and records, with both circular references
   -- (waivers.current_version_id, signup_payments.paid_attempt_id) set.
   insert into onzio.forms (club_id, id, slug, title) values (c, su_form, 'join', 'Join');
+  -- SIGNUPS P10-1: a linked program and tryout must be purged before the form.
+  update onzio.programs set registration_form_id = su_form where club_id = c;
+  update onzio.tryouts set registration_form_id = su_form where club_id = c;
   -- SIGNUPS P2 Undo snapshot: cascades with onzio.forms (and the club), no purge change.
   insert into onzio_private.form_snapshots (club_id, form_id, revision, snapshot) values (c, su_form, 1, '{}'::jsonb);
   insert into onzio.form_fields (club_id, form_id, field_key, label, field_type) values (c, su_form, 'name', 'Name', 'name');
@@ -374,6 +389,7 @@ beforeEach(async () => {
   await db.query(readFileSync(ROSE_CITY_MIGRATION, "utf8"));
   await db.query(telemetryPurgeDefinition());
   await db.query(signupsPurgeDefinition());
+  await db.query(programsLinkPurgeDefinition());
   club = randomUUID();
   slug = `purge-${club.slice(0, 8)}`;
   exportId = `export_${club}`;

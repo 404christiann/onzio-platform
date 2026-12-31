@@ -77,7 +77,7 @@ export async function populateAcademyContent(db: Client, clubId: string): Promis
       entries.map(([, value]) => value !== null && typeof value === "object" ? JSON.stringify(value) : value));
   }
   const seasonId = randomUUID(), playerId = randomUUID(), keeperId = randomUUID(), fixtureId = randomUUID();
-  const programId = randomUUID(), formId = randomUUID(), priceId = randomUUID();
+  const programId = randomUUID(), formId = randomUUID(), signupFormId = randomUUID(), priceId = randomUUID();
   const token = generateRegistrationStatusToken();
   const parameters = academyProofParametersSchema.parse({ programSlug: "proof-academy-program", formSlug: "proof-academy-registration", playerId, fixtureId, confirmationToken: token });
   await db.query("begin");
@@ -120,9 +120,11 @@ export async function populateAcademyContent(db: Client, clubId: string): Promis
     await insert("registration_price_options", { id: priceId, club_id: clubId, form_id: formId, label: "Proof registration fee", amount_cents: 1250, active: true });
     await db.query("update onzio.registration_forms set status='open' where club_id=$1 and id=$2", [clubId, formId]);
     await insert("registrations", { club_id: clubId, form_id: formId, price_option_id: priceId, participant_type: "adult", status: "paid", paid_at: new Date().toISOString(), stripe_checkout_session_id: `cs_test_proof${formId.replaceAll("-", "")}`, stripe_payment_intent_id: `pi_proof${formId.replaceAll("-", "")}`, answers: {}, registrant_email: "proof@example.test", price_label: "Proof registration fee", amount_cents: 1250, waiver_accepted_at: new Date().toISOString(), status_token_hash: hashRegistrationStatusToken(token), registrant_email_status: "skipped", admin_email_status: "skipped" });
-    await insert("programs", { id: programId, club_id: clubId, slug: parameters.programSlug, display_title: "Academy proof program", nav_label: "Academy proof program", summary: "A populated Academy pathway.", body: "Local full-site acceptance content.", highlights: ["Two weekly sessions.", "An Academy development pathway."], registration_form_id: formId, registration_enabled: true });
+    // Programs and tryouts link to the new sign-up forms; the old form above only serves /register.
+    await insert("forms", { id: signupFormId, club_id: clubId, slug: parameters.formSlug, title: "Academy proof sign-up", status: "open", participant_mode: "adult_only" });
+    await insert("programs", { id: programId, club_id: clubId, slug: parameters.programSlug, display_title: "Academy proof program", nav_label: "Academy proof program", summary: "A populated Academy pathway.", body: "Local full-site acceptance content.", highlights: ["Two weekly sessions.", "An Academy development pathway."], registration_form_id: signupFormId, registration_enabled: true });
     await insert("program_media", { club_id: clubId, program_id: programId, url: image, alt: "Proof training", sort_order: 0 });
-    await insert("tryouts", { club_id: clubId, program_id: programId, registration_form_id: formId, headline: "Academy proof tryouts", intro: "Meet the Academy proof team.", status: "open", location: "Proof ground", event_date: new Date(now + 7 * 86400000).toISOString().slice(0, 10), cta_label: "Register" });
+    await insert("tryouts", { club_id: clubId, program_id: programId, registration_form_id: signupFormId, headline: "Academy proof tryouts", intro: "Meet the Academy proof team.", status: "open", location: "Proof ground", event_date: new Date(now + 7 * 86400000).toISOString().slice(0, 10), cta_label: "Register" });
     await insert("club_subscriptions", { club_id: clubId, stripe_customer_id: `cus_proof${clubId.replaceAll("-", "")}`, stripe_subscription_id: `sub_proof${clubId.replaceAll("-", "")}`, price_id: "price_proofAcademy", status: "active", paid_through: new Date(now + 30 * 86400000).toISOString() });
     await insert("stripe_events", { id: `evt_proof${clubId.replaceAll("-", "")}`, club_id: clubId, environment: "test", event_type: "customer.subscription.updated", stripe_created_at: new Date().toISOString(), payload_digest: "a".repeat(64), outcome: "applied" });
     await db.query("commit");
@@ -133,7 +135,7 @@ export async function populateAcademyContent(db: Client, clubId: string): Promis
 export async function removeAcademyContent(db: Client, clubId: string) {
   if (!await ownedClub(db, clubId)) return;
   await db.query("update onzio.registration_forms set status='closed' where club_id=$1 and status<>'closed'", [clubId]);
-  const order: readonly Table[] = ["tryouts", "program_media", "programs", "registrations", "registration_form_fields", "registration_price_options", "registration_forms", "club_stripe_connect", "stripe_events", "club_subscriptions", "player_match_stats", "goalkeeper_match_stats", "player_season_adjustments", "goalkeeper_season_adjustments", "player_season_stats", "goalkeeper_season_stats", "player_photos", "matches", "players", "staff", "seasons", "shop_kit_photos", "shop_kit_section", "league_standings", "league_standings_settings", "site_sponsor_logos", "site_social_links", "site_branding", "about_page_content", "club_logo_page_content", "contact_profile", "contact_page_content", "programs_page_content", "tryouts_page_content"];
+  const order: readonly Table[] = ["tryouts", "program_media", "programs", "forms", "registrations", "registration_form_fields", "registration_price_options", "registration_forms", "club_stripe_connect", "stripe_events", "club_subscriptions", "player_match_stats", "goalkeeper_match_stats", "player_season_adjustments", "goalkeeper_season_adjustments", "player_season_stats", "goalkeeper_season_stats", "player_photos", "matches", "players", "staff", "seasons", "shop_kit_photos", "shop_kit_section", "league_standings", "league_standings_settings", "site_sponsor_logos", "site_social_links", "site_branding", "about_page_content", "club_logo_page_content", "contact_profile", "contact_page_content", "programs_page_content", "tryouts_page_content"];
   for (const table of order) await db.query(`delete from onzio."${table}" where club_id=$1`, [clubId]);
   for (const relation of await tenantRelations(db)) if (relation.schema === "onzio_private" && !authority.has(`${relation.schema}.${relation.name}`)) {
     await db.query(`delete from "${relation.schema}"."${relation.name}" where club_id=$1`, [clubId]);

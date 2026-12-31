@@ -39,6 +39,9 @@ import {
   hashSignupStatusToken,
   isValidSignupStatusTokenFormat,
 } from "@/lib/signups/public-tokens";
+import { countSpotsTaken, readLinkedSignupForms } from "@/lib/signups/linked-forms";
+import { spotsChanged } from "@/lib/signups/spots-changed";
+import type { LinkedSignupForm } from "@/lib/sign-up-state";
 import { createServiceRoleClient } from "@/lib/supabase-service-role";
 import { hashWaiverContent } from "@/lib/waiver-tokens";
 
@@ -291,24 +294,16 @@ async function loadSignableWaivers(onzio: Onzio, clubId: string, formId: string)
   return signable;
 }
 
-/** Confirmed spots plus authorize-first holds, as onzio_private.form_spots_taken counts them. */
-async function countSpotsTaken(onzio: Onzio, clubId: string, formId: string): Promise<number> {
-  const result = (await onzio
-    .from("signup_list")
-    .select("signup_id", { count: "exact", head: true })
-    .eq("club_id", clubId)
-    .eq("form_id", formId)
-    .is("cancelled_at", null)
-    .or("spot_confirmed.is.true,has_active_hold.is.true")) as QueryResult;
-  if (result.error) throw signupPublicErrorFromDatabase(result.error);
-  return result.count ?? 0;
-}
-
 async function loadFormState(onzio: Onzio, clubId: string, formSlug: string): Promise<PublicSignupFormState> {
   const form = await loadFormBySlug(onzio, clubId, formSlug);
   // Draft and archived forms are indistinguishable from a missing one.
   if (!form || form.archived_at !== null || form.status === "draft") return { status: "not_found" };
   if (form.status !== "open") return { status: "closed", form: { title: form.title } };
+  // A form used by programs or tryouts closes with them; onzio.submit_signup applies the same rule.
+  const accepting = readOne<boolean>(
+    (await onzio.rpc("form_accepting", { p_club_id: clubId, p_form_id: form.id })) as QueryResult,
+  );
+  if (accepting !== true) return { status: "closed", form: { title: form.title } };
 
   const [fields, prices, paymentMethods, waivers, spotsTaken] = await Promise.all([
     loadFields(onzio, clubId, form.id),
@@ -345,6 +340,20 @@ export async function loadPublicSignupForm(input: {
   client?: SignupPublicServiceClient;
 }): Promise<PublicSignupFormState> {
   return loadFormState(serviceSchema(input.client), input.clubId, input.formSlug);
+}
+
+/**
+ * The open sign-up forms that a club's programs or tryouts link to, by id: slug, prices and whether
+ * the form is full. onzio.forms has no public read policy, so the public pages get this summary from
+ * here instead. It holds nothing about a person and is the same for every visitor.
+ */
+export async function loadLinkedSignupForms(
+  clubId: string,
+  formIds: readonly string[],
+  client?: SignupPublicServiceClient,
+): Promise<ReadonlyMap<string, LinkedSignupForm>> {
+  if (formIds.length === 0) return new Map();
+  return readLinkedSignupForms(serviceSchema(client), clubId, formIds);
 }
 
 // ---- Submit -----------------------------------------------------------------------------------
@@ -508,6 +517,8 @@ export async function submitPublicSignup(input: {
       body: { signupId: result.signup_id, alreadyExisted: true, spotStatus, statusUrl: null, paymentAction: { kind: "none" } },
     };
   }
+
+  if (spotStatus === "confirmed" && form.capacity !== null) spotsChanged(clubId);
 
   const baseUrl = input.publicBaseUrl.replace(/\/+$/, "");
   const baseStatusPath = `/signup/status/${rawStatusToken}`;

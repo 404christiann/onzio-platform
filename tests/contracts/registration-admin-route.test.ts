@@ -12,8 +12,8 @@ vi.mock("@/lib/revalidate-club", () => ({
   revalidateClub: mocks.revalidateClub,
 }));
 
-vi.mock("@/lib/registration-route-auth", () => ({
-  requireRegistrationRouteAuthorization: mocks.requireAuth,
+vi.mock("@/lib/club-admin-route-auth", () => ({
+  requireClubAdminRouteAuthorization: mocks.requireAuth,
 }));
 
 import { POST } from "@/app/api/admin/registrations/route";

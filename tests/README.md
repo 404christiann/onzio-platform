@@ -105,9 +105,14 @@ Commands:
   tests/contracts/diverse-city-program-registration-admin.test.ts
   tests/contracts/diverse-city-tryouts-admin.test.ts
   tests/contracts/diverse-city-query-mutations.test.ts
-  tests/database/registration-form-links.test.ts` — optional tenant-safe
-  Program/Tryout form links, admin round-tripping, open native-modal precedence,
-  unchanged draft/closed/no-link fallbacks, and composite-FK enforcement
+  tests/contracts/programs-tryouts-signup-forms.test.ts
+  tests/database/registration-form-links.test.ts
+  tests/database/linked-signup-forms.test.ts` — optional tenant-safe
+  Program/Tryout links to sign-up forms, admin round-tripping, an open form's
+  precedence, "Full", unchanged draft/closed/no-link fallbacks, and composite-FK
+  enforcement
+- `npx vitest run tests/contracts/signups-off-clubs-unchanged.test.ts` — clubs
+  with `signups_v2` off: same admin, dashboard, routes and public pages
 - `ROSTER_MEDIA_BASE_URL=https://onzio-platform.vercel.app npm run test:browser:roster`
   — retained focused roster compatibility check
 - `SITE_MEDIA_BASE_URL=http://127.0.0.1:3000 npx playwright test

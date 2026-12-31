@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { ContractError } from "@/lib/contract-error";
 import { buildRegistrationExportCsv } from "@/lib/registration-export";
-import { requireRegistrationRouteAuthorization } from "@/lib/registration-route-auth";
+import { requireClubAdminRouteAuthorization } from "@/lib/club-admin-route-auth";
 
 export const dynamic = "force-dynamic";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -10,7 +10,7 @@ export async function GET(request: Request) {
   try {
     const formId = new URL(request.url).searchParams.get("formId") ?? "";
     if (!UUID.test(formId)) throw new ContractError("INVALID_REGISTRATION_FORM");
-    const { supabase, club } = await requireRegistrationRouteAuthorization(request);
+    const { supabase, club } = await requireClubAdminRouteAuthorization(request);
     const onzio = supabase.schema("onzio");
     const [fieldsResult, registrationsResult] = await Promise.all([
       onzio.from("registration_form_fields")

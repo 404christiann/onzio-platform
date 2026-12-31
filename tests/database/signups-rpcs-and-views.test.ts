@@ -399,19 +399,31 @@ describe("form save, publish and Undo", () => {
     expect(second.revision).toBe(2);
     await asUser(OWNER);
     await expectRpcFailure(
-      "40001",
+      "PT409",
       "save_form",
       { p_club_id: ALPHA, p_request: { form_id: saved.form_id, expected_revision: 1, title: "Stale" } },
       "REVISION_CONFLICT",
     );
     await expectRpcFailure(
-      "40001",
+      "PT409",
       "publish_form",
       { p_club_id: ALPHA, p_form_id: saved.form_id, p_expected_revision: 1 },
       "REVISION_CONFLICT",
     );
     expect((await row("select title, revision::int from onzio.forms where club_id = $1 and id = $2", [ALPHA, saved.form_id])))
       .toEqual({ title: "Fall tryouts", revision: 2 });
+  });
+
+  it("never raises a code PostgREST retries (40001, 40P01)", async () => {
+    await asOwner();
+    const { rows } = await q(
+      `select n.nspname || '.' || p.proname as name
+       from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+       where n.nspname in ('onzio', 'onzio_private')
+         and p.prosrc ~* '(40001|40P01|serialization_failure|deadlock_detected)'`,
+      [],
+    );
+    expect(rows).toEqual([]);
   });
 
   it("deactivates a removed price that a signup references, and deletes an unreferenced one", async () => {
@@ -607,7 +619,7 @@ describe("form save, publish and Undo", () => {
       "SNAPSHOT_NOT_FOUND",
     );
     await expectRpcFailure(
-      "40001",
+      "PT409",
       "restore_form_snapshot",
       { p_club_id: ALPHA, p_form_id: formId, p_target_revision: 1, p_expected_revision: 2 },
       "REVISION_CONFLICT",

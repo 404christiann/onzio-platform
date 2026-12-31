@@ -18,8 +18,8 @@ type RegistrationParticipantScope
 } from "@/lib/registration-fields";
 import { registrationPublicUrl } from "@/lib/registration-public-link";
 import {
-REGISTRATION_WAIVER_LEGAL_HINT
-} from "@/lib/registration-waiver";
+WAIVER_LEGAL_HINT
+} from "@/lib/waiver-template";
 
 import { button,input,types } from "./registration-editor-model";
 import { type RegistrationsEditorModel } from "./useRegistrationsEditor";
@@ -552,7 +552,7 @@ export function RegistrationFormFields({ model, section, readOnly = false }: { m
                     id="registration-waiver-guidance"
                     className="mt-2 rounded-xl border border-warning/25 bg-warning/10 px-3 py-2.5 text-sm leading-relaxed text-warning-ink"
                   >
-                    {REGISTRATION_WAIVER_LEGAL_HINT}
+                    {WAIVER_LEGAL_HINT}
                   </p>
                 </div>
               )}

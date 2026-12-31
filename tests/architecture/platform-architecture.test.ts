@@ -202,10 +202,11 @@ describe("tenant and privileged-boundary architecture contract", () => {
       "lib/club-context.ts",
       "lib/authorization.ts",
       "lib/club-access.ts",
-      "lib/registration-route-auth.ts",
+      "lib/club-admin-route-auth.ts",
       "lib/registration-service.ts",
       "lib/registration-fields.ts",
       "lib/stripe-connect.ts",
+      "lib/stripe-connect-accounts.ts",
       "lib/stripe-event-routing.ts",
       "lib/stripe-portal.ts",
       "lib/billing-lifecycle.ts",
@@ -256,6 +257,9 @@ describe("tenant and privileged-boundary architecture contract", () => {
       // Daily operator drift alert: read-only comparison of customer clubs against their subscriptions.
       /^lib\/billing-drift\.ts$/,
       /^lib\/registration-service\.ts$/,
+      // P10-1: connected Stripe accounts and the stripe_events ledger; the table writes and
+      // onzio.apply_connect_account_event are granted to service_role only.
+      /^lib\/stripe-connect-accounts\.ts$/,
       // SIGNUPS P3: reads onzio_private.form_snapshots (granted to service_role only) for one form,
       // after user-scoped authorization and a user-scoped check that the form belongs to the club.
       /^lib\/signups\/forms-service\.ts$/,

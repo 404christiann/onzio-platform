@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { registrationParticipantModeSchema } from "@/lib/registration-fields";
-import { requireRegistrationRouteAuthorization } from "@/lib/registration-route-auth";
+import { requireClubAdminRouteAuthorization } from "@/lib/club-admin-route-auth";
 import { revalidateClub } from "@/lib/revalidate-club";
 import { slugify, uniqueSlug } from "@/lib/slugify";
 
@@ -192,7 +192,7 @@ export async function POST(request: Request) {
 
   try {
     const { supabase, club } =
-      await requireRegistrationRouteAuthorization(request);
+      await requireClubAdminRouteAuthorization(request);
     const onzio = supabase.schema("onzio");
 
     if (parsed.data.action === "create") {

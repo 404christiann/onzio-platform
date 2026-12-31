@@ -1,5 +1,5 @@
 import { NEW_REGISTRATION_FORM_PARTICIPANT_MODE,type RegistrationFieldType,type RegistrationParticipantMode,type RegistrationParticipantScope } from "@/lib/registration-fields";
-import { buildDefaultRegistrationWaiverText } from "@/lib/registration-waiver";
+import { buildDefaultWaiverText } from "@/lib/waiver-template";
 export type FormRow = {
   id: string;
   slug: string;
@@ -100,7 +100,7 @@ export function blank(clubName: string): Draft {
     slug: "",
     description: "",
     participantMode: NEW_REGISTRATION_FORM_PARTICIPANT_MODE,
-    waiver: buildDefaultRegistrationWaiverText(clubName),
+    waiver: buildDefaultWaiverText(clubName),
     custom: [],
     prices: [{ label: "Registration", amount: "", active: true, position: 0 }],
   };

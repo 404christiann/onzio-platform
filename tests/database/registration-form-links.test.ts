@@ -9,6 +9,7 @@ import {
 
 const ALPHA_FORM_ID = "77777777-7777-4777-8777-777777777701";
 const BRAVO_FORM_ID = "77777777-7777-4777-8777-777777777702";
+const OLD_FORM_ID = "77777777-7777-4777-8777-777777777703";
 const PROGRAM_ID = "77777777-7777-4777-8777-777777777711";
 const TRYOUT_ID = "77777777-7777-4777-8777-777777777721";
 const FOREIGN_KEY_VIOLATION = "23503";
@@ -19,9 +20,10 @@ async function removeFixtures() {
   await clients.service.from("tryouts").delete().eq("id", TRYOUT_ID);
   await clients.service.from("programs").delete().eq("id", PROGRAM_ID);
   await clients.service
-    .from("registration_forms")
+    .from("forms")
     .delete()
     .in("id", [ALPHA_FORM_ID, BRAVO_FORM_ID]);
+  await clients.service.from("registration_forms").delete().eq("id", OLD_FORM_ID);
 }
 
 beforeEach(async () => {
@@ -29,7 +31,7 @@ beforeEach(async () => {
   await requirePlannedDatabase(clients.service);
   await removeFixtures();
 
-  const forms = await clients.service.from("registration_forms").insert([
+  const forms = await clients.service.from("forms").insert([
     {
       id: ALPHA_FORM_ID,
       club_id: CLUB_IDS.alpha,
@@ -67,7 +69,7 @@ afterEach(async () => {
   await removeFixtures();
 });
 
-describe("native registration links for programs and tryouts", () => {
+describe("sign-up form links for programs and tryouts", () => {
   it("defaults both opt-in references to null", async () => {
     const [program, tryout] = await Promise.all([
       clients.service
@@ -110,7 +112,7 @@ describe("native registration links for programs and tryouts", () => {
     expectPostgrestError(
       program.error,
       FOREIGN_KEY_VIOLATION,
-      "cross-tenant program registration form",
+      "cross-tenant program sign-up form",
     );
 
     const tryout = await clients.service
@@ -120,8 +122,26 @@ describe("native registration links for programs and tryouts", () => {
     expectPostgrestError(
       tryout.error,
       FOREIGN_KEY_VIOLATION,
-      "cross-tenant tryout registration form",
+      "cross-tenant tryout sign-up form",
     );
+  });
+
+  it("no longer accepts an old registration form", async () => {
+    const old = await clients.service.from("registration_forms").insert({
+      id: OLD_FORM_ID,
+      club_id: CLUB_IDS.alpha,
+      slug: "program-tryout-link-old",
+      title: "Old registration",
+      status: "draft",
+    });
+    expect(old.error?.message).toBeUndefined();
+    for (const [table, id] of [["programs", PROGRAM_ID], ["tryouts", TRYOUT_ID]] as const) {
+      const link = await clients.service
+        .from(table)
+        .update({ registration_form_id: OLD_FORM_ID })
+        .eq("id", id);
+      expectPostgrestError(link.error, FOREIGN_KEY_VIOLATION, `old form on ${table}`);
+    }
   });
 
   it("requires an admin to detach a linked form before deleting it", async () => {
@@ -132,13 +152,13 @@ describe("native registration links for programs and tryouts", () => {
     expect(link.error?.message).toBeUndefined();
 
     const deletion = await clients.service
-      .from("registration_forms")
+      .from("forms")
       .delete()
       .eq("id", ALPHA_FORM_ID);
     expectPostgrestError(
       deletion.error,
       FOREIGN_KEY_VIOLATION,
-      "linked registration form deletion",
+      "linked sign-up form deletion",
     );
   });
 });

@@ -22,7 +22,7 @@ export async function backend(page: Page, origin: string) {
     programOutcome: "" as "" | "uncertain" | "receipt" | "conflict" | "denied", directoryOutcome: "" as "" | "uncertain" | "conflict",
     copyFailure: false, cleanupFailure: false, uploadFailure: false,
     forms: [{ id: formId, title: "Open Academy Registration", status: "open" }, { id: "21212121-0000-4000-8000-000000000011", title: "Draft Registration", status: "draft" }],
-    openForms: { [formId]: { slug: "academy-open", title: "Open Academy Registration", description: "Join us", participantMode: "adult_only", waiverText: "", fields: [], prices: [] } },
+    openForms: { [formId]: { id: formId, slug: "academy-open", amountsCents: [], full: false } },
     receipts: new Map<string, any>(),
   };
   page.on("pageerror", error => state.errors.push(error.message));
@@ -46,7 +46,7 @@ export async function backend(page: Page, origin: string) {
         return route.fulfill({ json: { data: state.copy, error: null } });
       }
       await state.readGate?.promise;
-      const data = query.table === "programs" ? state.rows : query.table === "program_media" ? state.media : query.table === "programs_page_content" ? state.copy ? [state.copy] : [] : query.table === "registration_forms" ? state.forms : [];
+      const data = query.table === "programs" ? state.rows : query.table === "program_media" ? state.media : query.table === "programs_page_content" ? state.copy ? [state.copy] : [] : [];
       return route.fulfill({ json: { data: query.single ? data[0] ?? null : data, error: null } });
     }
     if (url.pathname === "/__cl21__/upload") {
@@ -62,7 +62,7 @@ export async function backend(page: Page, origin: string) {
       state.cleanups.push(...paths);
       return route.fulfill({ json: { data: paths, error: null } });
     }
-    if (url.pathname === "/api/admin/programs-preview-forms") return route.fulfill({ json: { forms: state.openForms } });
+    if (url.pathname === "/api/admin/programs-preview-forms") return route.fulfill({ json: { open: state.openForms, options: state.forms } });
     if (!["/api/admin/programs-page", "/api/admin/programs-directory"].includes(url.pathname)) return route.continue();
     const kind = url.pathname.endsWith("directory") ? "directory" : "program";
     if (route.request().method() === "GET") {

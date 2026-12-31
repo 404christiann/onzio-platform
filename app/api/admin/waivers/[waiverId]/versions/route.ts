@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { requireRegistrationRouteAuthorization } from "@/lib/registration-route-auth";
+import { requireClubAdminRouteAuthorization } from "@/lib/club-admin-route-auth";
 import { listWaiverVersions } from "@/lib/waiver-admin";
 import {
   WaiverError,
@@ -14,7 +14,7 @@ export async function GET(
   { params }: { params: Promise<{ waiverId: string }> },
 ) {
   try {
-    const { supabase, club } = await requireRegistrationRouteAuthorization(request);
+    const { supabase, club } = await requireClubAdminRouteAuthorization(request);
     const waiverId = waiverIdParamSchema.safeParse((await params).waiverId);
     if (!waiverId.success) throw new WaiverError("INVALID_WAIVER_REQUEST");
     return NextResponse.json({ versions: await listWaiverVersions(supabase, club.id, waiverId.data) });

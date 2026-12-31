@@ -3,3 +3,4 @@ export function useRouter(){return {push:(href:string)=>{document.querySelector(
 export function usePathname(){return "/admin/homepage";}
 export function useSearchParams(){return new URLSearchParams(location.search);}
 export default function Link(props:AnchorHTMLAttributes<HTMLAnchorElement>){return <a {...props}/>;}
+export function useLinkStatus() { return { pending: false }; }

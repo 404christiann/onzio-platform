@@ -86,7 +86,7 @@ for (const width of [390, 1280])
           await expect(dialog(page).getByLabel("Highlight 2", { exact: true })).toHaveValue("New skills");
           await dialog(page).getByLabel("Layout variant", { exact: true }).selectOption("detail_focus");
           await section(page, "Sign-up"); await dialog(page).getByLabel("Show the registration section on this program page").check();
-          await dialog(page).getByLabel("Onzio registration form", { exact: true }).selectOption(formId);
+          await dialog(page).getByLabel("Sign-up form", { exact: true }).selectOption(formId);
           for (const [label, value] of [["Button label", "Join academy"], ["Button link", "https://example.test/join"], ["Registration eyebrow", "Sign up"], ["Registration headline", "Your next step"], ["Registration body — link published", "Join us this season."], ["Registration body — no link yet", "Dates are coming soon."], ["Placeholder button text — no link yet", "Coming soon"]]) await dialog(page).getByLabel(label, { exact: true }).fill(value);
           await section(page, "Preview");
           const detail = dialog(page).frameLocator("iframe");
@@ -97,7 +97,7 @@ for (const width of [390, 1280])
           expect(settledHeight).toBe(firstHeight); expect(settledHeight).toBeLessThanOrEqual(900);
           await writeFile(info.outputPath("detail-viewport.json"), JSON.stringify({ firstHeight, settledHeight, width, fixedViewport: true }));
           await expect(detail.getByText("Your next step", { exact: true })).toBeVisible();
-          await expect(detail.locator("button").filter({ hasText: "Join academy" })).toHaveAttribute("inert", "");
+          await expect(detail.locator('a[href="/signup/academy-open"]').filter({ hasText: "Join academy" })).toHaveAttribute("inert", "");
           await detail.getByRole("button", { name: "Edit Program hero", exact: true }).click();
           await expect(dialog(page).getByLabel("Navigation label", { exact: true })).toBeFocused();
           const sectionGeometry = await dialog(page).getByRole("navigation", { name: "Program editor sections" }).evaluate(nav => {
@@ -223,6 +223,11 @@ test.describe("edge controls", () => {
     const state = await backend(page, origin); state.rows[0].display_title = "A".repeat(120); state.rows[0].summary = "長".repeat(320); state.rows[0].highlights = []; await open(page); await geometry(page, 320);
     await frame(page).locator('[data-program-editor-card="academy"]').focus(); await page.keyboard.press("Enter"); await expect(dialog(page).getByLabel("Navigation label", { exact: true })).toBeFocused(); await dialog(page).getByLabel("Display title", { exact: true }).clear(); await done(page); await headerSave(page).click(); await expect(page.getByRole("alert")).toContainText("Review the highlighted fields"); await expect(headerSave(page)).toHaveAttribute("data-state", "dirty");
     await edit(page); await expect(dialog(page).getByLabel("Display title", { exact: true })).toHaveAttribute("aria-invalid", "true"); expect(await checkAdminDialog(page)).toEqual([]); await page.keyboard.press("Escape"); await expect(frame(page).locator('[data-program-editor-card="academy"]')).toBeFocused(); expect(state.posts).toHaveLength(0); expect(state.errors).toEqual([]);
+  });
+  test("offers no sign-up form while the club's Sign-ups switch is off", async ({ page }) => {
+    const state = await backend(page, origin); await open(page, "light", "&signupsOff=1"); await edit(page); await section(page, "Sign-up");
+    await expect(dialog(page).getByLabel("Button link", { exact: true })).toBeVisible();
+    await expect(dialog(page).getByLabel("Sign-up form", { exact: true })).toHaveCount(0); expect(state.errors).toEqual([]);
   });
   test("unsupported template never reads or mounts program data", async ({ page }) => {
     const state = await backend(page, origin); await page.goto(origin + "/tests/browser/fixtures/admin-cl-21/?unsupported=1"); await expect(page.locator(".classic-programs")).toHaveCount(0); await page.waitForTimeout(100); expect(state.reads).toEqual([]); expect(state.posts).toEqual([]); expect(state.errors).toEqual([]);

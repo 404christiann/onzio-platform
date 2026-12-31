@@ -145,7 +145,6 @@ export function mapSignupsRpcError(
     }
     return { status: 409, code: "CONFLICT" };
   }
-  if (sqlstate === "40001") return { status: 409, code: "REVISION_CONFLICT" };
   if (sqlstate === "P0002") return { status: 404, code: NOT_FOUND_CODE[options.invalidCode ?? "INVALID_FORM_REQUEST"] };
   if (INVALID_VALUE_SQLSTATES.has(sqlstate)) {
     return { status: 400, code: options.invalidCode ?? "INVALID_REQUEST" };

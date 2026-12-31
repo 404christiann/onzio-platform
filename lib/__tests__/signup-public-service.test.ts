@@ -14,8 +14,13 @@ type Row = Record<string, unknown>;
 const db = vi.hoisted(() => ({
   tables: {} as Record<string, Row[]>,
   rpc: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
+  // onzio.form_accepting: false once every program or tryout using the form stopped taking sign-ups.
+  formAccepting: vi.fn<(args: unknown) => Promise<boolean>>(),
   queries: [] as string[],
 }));
+
+const revalidateClub = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/revalidate-club", () => ({ revalidateClub }));
 
 function fakeFrom(table: string) {
   db.queries.push(table);
@@ -70,11 +75,16 @@ function fakeFrom(table: string) {
 const fakeClient = {
   schema: (name: string) => {
     if (name !== "onzio") throw new Error(`unexpected schema ${name}`);
-    return { from: fakeFrom, rpc: (...args: unknown[]) => db.rpc(...args) };
+    return {
+      from: fakeFrom,
+      rpc: async (...args: unknown[]) =>
+        args[0] === "form_accepting" ? { data: await db.formAccepting(args[1]), error: null } : db.rpc(...args),
+    };
   },
 } as unknown as SignupPublicServiceClient;
 
 import {
+  loadLinkedSignupForms,
   loadPublicSignupForm as loadFormWithClient,
   loadPublicSignupStatus as loadStatusWithClient,
   startPublicSignupCheckout as startCheckoutWithClient,
@@ -186,6 +196,7 @@ function defaultRpc() {
 }
 
 beforeEach(() => {
+  db.formAccepting.mockReset().mockResolvedValue(true);
   seed();
   defaultRpc();
   sendEmail.mockResolvedValue({ status: "skipped", reason: "Resend is not configured." });
@@ -255,7 +266,35 @@ async function expectSignupError(promise: Promise<unknown>, code: string) {
   await expect(promise).rejects.toMatchObject({ code });
 }
 
+describe("loadLinkedSignupForms", () => {
+  const load = (formIds: string[], clubId = CLUB_A) => loadLinkedSignupForms(clubId, formIds, fakeClient);
+
+  it("returns only what the program and tryout pages show, for open forms of this club", async () => {
+    const ids = (db.tables.forms as Row[]).map((form) => form.id as string);
+    expect(Object.fromEntries(await load(ids))).toEqual({
+      [FORM_FREE]: { id: FORM_FREE, slug: "spring-camp", amountsCents: [], full: false },
+      [FORM_PAID]: { id: FORM_PAID, slug: "summer-league", amountsCents: [12_500], full: false },
+    });
+  });
+
+  it("is full once confirmed spots and holds reach the limit", async () => {
+    (db.tables.forms as Row[]).find((form) => form.id === FORM_PAID)!.capacity = 2;
+    expect((await load([FORM_PAID])).get(FORM_PAID)?.full).toBe(true);
+  });
+
+  it("asks the database nothing when no form is linked", async () => {
+    expect((await load([])).size).toBe(0);
+    expect(db.queries).toEqual([]);
+  });
+});
+
 describe("loadPublicSignupForm", () => {
+  it("is closed when the programs and tryouts using the form stopped taking sign-ups", async () => {
+    db.formAccepting.mockResolvedValue(false);
+    expect(await loadForm("spring-camp")).toEqual({ status: "closed", form: { title: "Spring camp" } });
+    expect(db.formAccepting).toHaveBeenCalledExactlyOnceWith({ p_club_id: CLUB_A, p_form_id: FORM_FREE });
+  });
+
   it("returns the open form with scoped fields, active prices, enabled attached methods and signable waivers", async () => {
     const state = await loadForm("summer-league");
     expect(state.status).toBe("open");
@@ -448,6 +487,30 @@ describe("submitPublicSignup", () => {
     const failed = await submit({ ...PAID_REQUEST, paymentMethodId: METHOD_STRIPE }, throwing);
     expect(failed.httpStatus).toBe(201);
     expect(failed.body.paymentAction.kind).toBe("provider_pending");
+  });
+
+  it("refreshes the club's pages when a free sign-up takes one of a limited number of spots", async () => {
+    revalidateClub.mockReset();
+    await submit(FREE_REQUEST);
+    // No limit, so the form can't fill up.
+    expect(revalidateClub).not.toHaveBeenCalled();
+
+    (db.tables.forms[0] as Row).capacity = 2;
+    expect((await submit(FREE_REQUEST)).httpStatus).toBe(201);
+    expect(revalidateClub.mock.calls).toEqual([[CLUB_A]]);
+
+    // An unpaid sign-up holds no spot yet; its payment refreshes the pages.
+    revalidateClub.mockClear();
+    await submit(PAID_REQUEST);
+    expect(revalidateClub).not.toHaveBeenCalled();
+  });
+
+  it("keeps a recorded sign-up when the pages can't be refreshed", async () => {
+    revalidateClub.mockReset();
+    revalidateClub.mockImplementationOnce(() => { throw new Error("no cache here"); });
+    (db.tables.forms[0] as Row).capacity = 2;
+    expect((await submit(FREE_REQUEST)).httpStatus).toBe(201);
+    expect(sendEmail).toHaveBeenCalledTimes(1);
   });
 
   it("replays an existing submission with 200, no status link and no second email", async () => {

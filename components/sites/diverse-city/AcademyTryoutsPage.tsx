@@ -1,5 +1,4 @@
 import ResilientImage from "@/components/ResilientImage";
-import RegistrationCtaButton from "@/components/registration/RegistrationCtaButton";
 import type { TryoutContent } from "@/lib/queries";
 import {
   resolveTryoutsPageContent,
@@ -165,7 +164,7 @@ export default function AcademyTryoutsPage({
                         {tryout.headline || "Tryout opportunity"}
                       </h2>
                       <span className="bg-[#1E3653] px-3 py-1 font-display text-xs font-bold uppercase tracking-[0.14em] text-white">
-                        {tryout.status}
+                        {tryout.signupForm?.full ? "Full" : tryout.status}
                       </span>
                     </div>
                     <dl className="mt-8 grid gap-px overflow-hidden bg-[#1E3653]/15 sm:grid-cols-3">
@@ -184,18 +183,23 @@ export default function AcademyTryoutsPage({
                         </div>
                       ))}
                     </dl>
-                    {tryout.status === "closed" && tryout.closedMessage ? (
+                    {tryout.status === "closed" && !tryout.signupForm?.full && tryout.closedMessage ? (
                       <p className="mt-7 border border-[#1E3653]/15 bg-[#EDF2F7] p-5 font-body font-semibold text-[#1E3653]">
                         {tryout.closedMessage}
                       </p>
                     ) : null}
-                    {tryout.nativeRegistration ? (
+                    {tryout.signupForm?.full ? (
+                      <p className="mt-8 font-body font-semibold text-[#1E3653]">
+                        This tryout is full.
+                      </p>
+                    ) : tryout.signupForm ? (
                       <div className="mt-8">
-                        <RegistrationCtaButton
-                          form={tryout.nativeRegistration.form}
-                          label={tryout.nativeRegistration.label}
-                          className="rounded-none bg-[#FF1616] px-7 py-4 text-sm tracking-normal hover:bg-[#D70000] hover:opacity-100"
-                        />
+                        <a
+                          href={tryout.signupForm.href}
+                          className="inline-block bg-[#FF1616] px-7 py-4 font-display text-sm font-bold uppercase text-white transition-colors hover:bg-[#D70000]"
+                        >
+                          {tryout.signupForm.label}
+                        </a>
                       </div>
                     ) : tryout.action ? (
                       <div className="mt-8">

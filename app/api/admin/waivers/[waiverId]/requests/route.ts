@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { requireRegistrationRouteAuthorization } from "@/lib/registration-route-auth";
+import { requireClubAdminRouteAuthorization } from "@/lib/club-admin-route-auth";
 import { revalidateClub } from "@/lib/revalidate-club";
 import { verifiedClubRequestOrigin } from "@/lib/stripe-config";
 import { createClubWaiverRequest, listWaiverRequests } from "@/lib/waiver-admin";
@@ -27,7 +27,7 @@ async function waiverIdFrom(context: Context): Promise<string> {
 
 export async function GET(request: Request, context: Context) {
   try {
-    const { supabase, club } = await requireRegistrationRouteAuthorization(request);
+    const { supabase, club } = await requireClubAdminRouteAuthorization(request);
     const waiverId = await waiverIdFrom(context);
     return NextResponse.json({ requests: await listWaiverRequests(supabase, club.id, waiverId) });
   } catch (error) {
@@ -37,7 +37,7 @@ export async function GET(request: Request, context: Context) {
 
 export async function POST(request: Request, context: Context) {
   try {
-    const { supabase, club } = await requireRegistrationRouteAuthorization(request);
+    const { supabase, club } = await requireClubAdminRouteAuthorization(request);
     const waiverId = await waiverIdFrom(context);
     const parsed = createWaiverRequestSchema.safeParse(await request.json().catch(() => null));
     if (!parsed.success) throw new WaiverError("INVALID_WAIVER_REQUEST");
