@@ -325,7 +325,7 @@ describe("Insights on the classic admin", () => {
     expect(insights).toContain("2 clicks · no click rate (counted with the older method)");
     expect(insights).toContain("Some clicks were counted with the older method, so no click rate is shown.");
     expect(all).toContain("1,234,617 logo views, 2 clicks");
-    expect(one).toContain("website, with 2 clicks, counted with the older method.");
+    expect(one).toContain("website, with 2 clicks. Some clicks this month were counted with the older method.");
     expect(one).toContain('<span class="sr-only">No click rate</span>');
   });
 

@@ -174,15 +174,17 @@ describe("a month with older-method (rule_version 1) rows hides every click rate
 
   it("the printable sponsor page shows a dash, screen-reader text and the note, and older click wording", () => {
     for (const [sponsor, sentence] of [
-      [SPONSOR_A, "Your logo was seen 100 times on the Test club website, with 131 clicks, counted with the older method."],
-      [SPONSOR_B, "Your logo was seen 40 times on the Test club website, with 4 clicks, counted with the older method."],
+      // Sponsor B's own rows are all current, so neither page says its own clicks used the older method.
+      [SPONSOR_A, "Your logo was seen 100 times on the Test club website, with 131 clicks. Some clicks this month were counted with the older method."],
+      [SPONSOR_B, "Your logo was seen 40 times on the Test club website, with 4 clicks. Some clicks this month were counted with the older method."],
     ] as const) {
       const html = renderReport(MIXED, sponsor);
       expect(percents(html), sponsor).toEqual([]);
       expect(html).toMatch(
         /data-stat="click-rate"><dt>Click rate<\/dt><dd[^>]*><span aria-hidden="true">—<\/span><span class="sr-only">No click rate<\/span><\/dd><dd[^>]*>Counted with the older method<\/dd>/,
       );
-      expect(html).toMatch(/data-stat="clicks"><dt>Clicks<\/dt><dd[^>]*>\d+<\/dd><dd[^>]*>older method<\/dd>/);
+      expect(html).toMatch(/data-stat="clicks"><dt>Clicks<\/dt><dd[^>]*>\d+<\/dd><dd[^>]*>older method used this month<\/dd>/);
+      expect(html).not.toMatch(/clicks?, counted with/);
       expect(html).toContain(sentence);
       expect(html).not.toMatch(/from (a )?visitors? who saw|once per visit|Clicks from viewers/);
     }
@@ -244,13 +246,17 @@ describe("click copy under the current rule: clicks come only from visitors who 
   });
 
   it("never claims clicks from viewers for an older-method month, or for numbers the current rule cannot give", () => {
-    expect(sentence(40, 3, "older")).toBe("Your logo was seen 40 times on the Test club website, with 3 clicks, counted with the older method.");
-    expect(sentence(1, 1, "older")).toBe("Your logo was seen 1 time on the Test club website, with 1 click, counted with the older method.");
-    expect(sentence(40, 0, "older")).toBe("Your logo was seen 40 times on the Test club website, with no clicks.");
-    expect(sentence(0, 0, "older")).toBe("Your logo was not seen on the Test club website in December 2026.");
-    expect(sentence(0, 1, "older")).toBe("Your logo was not seen on the Test club website in December 2026. 1 click was counted with the older method.");
-    expect(sentence(0, 5)).toBe("Your logo was not seen on the Test club website in December 2026. 5 clicks were counted with the older method.");
-    expect(sentence(100, 131)).toBe("Your logo was seen 100 times on the Test club website, with 131 clicks, counted with the older method.");
+    const site = "Your logo was seen 40 times on the Test club website";
+    const notSeen = "Your logo was not seen on the Test club website in December 2026.";
+    const some = "Some clicks this month were counted with the older method.";
+    expect(sentence(40, 3, "older")).toBe(`${site}, with 3 clicks. ${some}`);
+    expect(sentence(1, 1, "older")).toBe(`Your logo was seen 1 time on the Test club website, with 1 click. ${some}`);
+    expect(sentence(40, 0, "older")).toBe(`${site}, with no clicks.`);
+    expect(sentence(0, 0, "older")).toBe(notSeen);
+    expect(sentence(0, 1, "older")).toBe(`${notSeen} 1 click was recorded. ${some}`);
+    // A current month has no older rows, so impossible numbers are stated without naming a method.
+    expect(sentence(0, 5)).toBe(`${notSeen} 5 clicks were recorded.`);
+    expect(sentence(100, 131)).toBe("Your logo was seen 100 times on the Test club website, with 131 clicks.");
     for (const [views, clicks, rule] of [[0, 1, "older"], [40, 3, "older"], [0, 5, "current"], [100, 131, "current"]] as const) {
       expect(sentence(views, clicks, rule)).not.toMatch(/from (a )?visitors? who saw/);
     }

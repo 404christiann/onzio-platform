@@ -187,9 +187,10 @@ function period(report: MonthlyReport): string {
 
 /**
  * The sponsor page's one sentence. Under the current rule a click counts only
- * from a visitor who saw the logo, so it says so. A month with rows counted by
- * the older method (rule from MonthlyReport.clickRule) says that instead, and
- * never claims the clicks came from visitors who saw the logo.
+ * from a visitor who saw the logo, so it says so. The rule is the whole month's
+ * (MonthlyReport.clickRule): in a month with older rows this sponsor's own
+ * clicks may all be current ones, so it says only that some clicks this month
+ * used the older method, and never that they came from visitors who saw it.
  */
 export function sponsorSentence(
   logoViews: number,
@@ -198,16 +199,18 @@ export function sponsorSentence(
   monthLabel: string,
   rule: SponsorClickRule,
 ): string {
-  // Clicks over logo views (or with none) cannot come from the current rule, so they get the older words too.
-  const older = rule !== "current" || clicks > logoViews;
+  const older = rule !== "current";
+  // More clicks than logo views cannot come from the current rule, so those are not called viewers' clicks.
+  const unexplained = clicks > logoViews;
+  const note = older && clicks > 0 ? " Some clicks this month were counted with the older method." : "";
   const clickCount = clicks === 1 ? "1 click" : `${formatCount(clicks)} clicks`;
   if (logoViews === 0) {
     const notSeen = `Your logo was not seen on the ${clubName} website in ${monthLabel}.`;
     if (clicks === 0) return notSeen;
-    return `${notSeen} ${clickCount} ${clicks === 1 ? "was" : "were"} counted with the older method.`;
+    return `${notSeen} ${clickCount} ${clicks === 1 ? "was" : "were"} recorded.${note}`;
   }
   const seen = `Your logo was seen ${formatCount(logoViews)} ${logoViews === 1 ? "time" : "times"} on the ${clubName} website`;
-  if (older) return clicks === 0 ? `${seen}, with no clicks.` : `${seen}, with ${clickCount}, counted with the older method.`;
+  if (older || unexplained) return clicks === 0 ? `${seen}, with no clicks.` : `${seen}, with ${clickCount}.${note}`;
   if (clicks === 0) return `${seen}, with no clicks from visitors who saw it.`;
   return `${seen}, with ${clicks === 1 ? "1 click from a visitor" : `${formatCount(clicks)} clicks from visitors`} who saw it.`;
 }
@@ -246,7 +249,7 @@ function SponsorSheet({
           id="clicks"
           label={sponsorClicksLabel(rule)}
           value={formatCount(totals.clicks)}
-          note={rule === "current" ? "once per visit" : "older method"}
+          note={rule === "current" ? "once per visit" : "older method used this month"}
         />
         <ClickRateFigure clicks={totals.clicks} logoViews={totals.logoViews} rule={rule} />
       </dl>
