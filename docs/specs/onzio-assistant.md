@@ -181,8 +181,8 @@ undo.
   later or no close date). It does not matter whether families could sign up at that moment: a form with a future
   open date, or one whose linked program is closed, would go public later by itself. The check reads only the
   form and its snapshot, so it cannot go stale: the restore runs only at the revision that was checked.
-- **The form's close date has already passed:** Undo restores the settings but the form stays closed, by the rule
-  in [Open and close dates](#open-and-close-dates). Staff are told that instead of being asked to confirm.
+- **The restored version's own close date has passed:** the settings come back but the form stays closed. Staff are
+  told that instead of being asked to confirm.
 - **The old link was taken:** if another form now uses it, the RPC refuses with `FORM_SLUG_TAKEN`. Nothing is
   written, and staff are told which link is in use and offered a new preview.
 - **An open form must still be publishable.** If a waiver was archived meanwhile, the RPC refuses and staff see
@@ -236,8 +236,9 @@ Called only by `assistant-log-service.ts`. They never write a form.
 - **`create_assistant_action`** checks editor access and that a snapshot exists at `before_revision`, so an
   action that could not be undone is refused at preview.
 - **`record_assistant_outcome`** does not trust its caller. For `applied` and `undone` it finds the receipt for
-  the stored operation id and checks that its action and `request_hash` match the stored request. No matching
-  receipt, no event. It then takes:
+  the stored operation id and checks its action and `request_hash`. For `applied` the hash must match the stored
+  `rpc_request`. For `undone` the request is rebuilt from `form_id`, `before_revision` as the target and the
+  `applied` event's `after_revision` as the expected revision. No matching receipt, no event. It then takes:
   - `after_revision` from the receipt's response
   - `actor_id` from the form snapshot at `after_revision`, which the form RPC saved with the person who made the
     change
@@ -277,10 +278,16 @@ of the existing `closed_at`, which records when a form was really closed.
   `close_due_forms` and `reconcile_assistant_actions`; staff and the public cannot. The cron's module is added
   to the service-role allowlist, and the assistant never imports it.
 - **Until the cron runs,** the admin shows "Closed by date", worked out from the dates.
-- **A form past its close date counts as closed, whether or not the cron has run.** `save_form` and
-  `restore_form_snapshot` apply this under the form's lock: if the form is stored as open but its close date has
-  passed, the same write also marks it closed. For a restore, the restored close date counts too. So moving or
-  clearing a passed date never reopens a form by itself. Opening it again always takes Open.
+- **A form past its close date counts as closed, whether or not the cron has run.** `save_form` applies this under
+  the form's lock: if the form is stored as open but its close date has passed, the save also marks it closed. So
+  moving or clearing a passed date never reopens a form by itself.
+- **Restoring a version** follows the restored version alone, so the result is the same before and after the cron:
+  the form is open if that version was open and its own close date has not passed, and closed otherwise. This
+  covers Undo and the builder's version history, which both ask for a confirm first. Those and Open are the only
+  ways to open a form again.
+- **Setting a close date in the past is refused** with `FORM_CLOSE_DATE_PASSED`; to stop sign-ups now, staff use
+  Close. Today is allowed. An old date that a save leaves unchanged is fine. A check constraint keeps the open
+  date on or before the close date.
 - **Reopening** a form whose close date has passed is refused with `FORM_CLOSE_DATE_PASSED` until the date is
   moved or cleared.
 - **Before the open date** the public form page says "Sign-ups open on March 1", not "Sign-ups closed". Today
@@ -333,7 +340,8 @@ status label, the public "opens on" state, and the dates in `lib/signups/linked-
 **Tests:** database tests for before, at and after each date; daylight saving changes; two clubs in different
 zones; a corrected time zone; a submission racing the close; `close_due_forms` run twice and
 run against a concurrent edit; a save without the new keys; restoring an old snapshot; changing a passed close date before and after the cron, with the
-same result; reopening past the close date; paying after the close date; `close_due_forms` refused to every role
+same result; restoring an open version before and after the cron, with the same result; setting a past close date;
+an open date after the close date; reopening past the close date; paying after the close date; `close_due_forms` refused to every role
 but `service_role`; the cron route refused without its secret. Unit tests for the public "opens on" state and the
 admin label.
 
