@@ -672,6 +672,8 @@ describe("waiver reminders", () => {
     expect(await errorCode(await remind())).toEqual({ status: 422, code: "WAIVER_NOT_PUBLISHED" });
     mocks.createClubWaiverRequest.mockRejectedValue(new WaiverError("WAIVER_REQUEST_REPLAYED"));
     expect(await errorCode(await remind())).toEqual({ status: 409, code: "WAIVER_REQUEST_REPLAYED" });
+    mocks.createClubWaiverRequest.mockRejectedValue(new WaiverError("IDEMPOTENCY_CONFLICT"));
+    expect(await errorCode(await remind())).toEqual({ status: 409, code: "IDEMPOTENCY_CONFLICT" });
     mocks.createClubWaiverRequest.mockRejectedValue(new Error("boom"));
     expect(await errorCode(await remind())).toEqual({ status: 500, code: "DATABASE_OPERATION_FAILED" });
     expect(mocks.revalidateClub).not.toHaveBeenCalled();

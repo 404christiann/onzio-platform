@@ -40,7 +40,13 @@ export function ManualMethodDialog({
   const linkInvalid = linkText.trim() !== "" && !isHttpsUrl(linkText.trim());
 
   function submit() {
-    const validation = validatePaymentMethodDraft({ ...draft, kind: "manual", provider: null });
+    const validation = validatePaymentMethodDraft({
+      ...draft,
+      kind: "manual",
+      provider: null,
+      // Moves on after a conflict, while the rest of the draft stays as typed.
+      expected_revision: initial.expected_revision,
+    });
     if (!validation.ok) {
       setIssues(validation.issues.map((issue) => issue.message));
       return;

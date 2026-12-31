@@ -122,14 +122,14 @@ describe("Ways to pay gates", () => {
 describe("GET /api/admin/signups/payment-methods", () => {
   it("returns the club's ways to pay and a read-only Stripe status without account ids", async () => {
     tables.club_payment_methods = {
-      data: [{ id: METHOD_ID, kind: "provider", provider: "stripe", label: "Card", instructions: null, link_url: null, enabled: true, position: 0 }],
+      data: [{ id: METHOD_ID, revision: 3, kind: "provider", provider: "stripe", label: "Card", instructions: null, link_url: null, enabled: true, position: 0 }],
       error: null,
     };
     tables.club_stripe_connect = { data: { charges_enabled: true, details_submitted: true, payouts_enabled: false }, error: null };
     const response = await get();
     expect(response.status).toBe(200);
     const body = await response.json();
-    expect(body.paymentMethods).toEqual([{ id: METHOD_ID, kind: "provider", provider: "stripe", label: "Card", instructions: null, link_url: null, enabled: true, position: 0 }]);
+    expect(body.paymentMethods).toEqual([{ id: METHOD_ID, revision: 3, kind: "provider", provider: "stripe", label: "Card", instructions: null, link_url: null, enabled: true, position: 0 }]);
     expect(body.stripeConnect).toEqual({ connected: true, chargesEnabled: true, detailsSubmitted: true, payoutsEnabled: false });
     expect(JSON.stringify(body)).not.toContain("acct_");
     expect(calls.club_stripe_connect[0]).toEqual(["select", "charges_enabled, details_submitted, payouts_enabled"]);
@@ -159,10 +159,10 @@ describe("POST /api/admin/signups/payment-methods", () => {
   });
 
   it("updates by id and toggles the Stripe provider row", async () => {
-    const response = await post({ method: { id: METHOD_ID, kind: "provider", provider: "stripe", label: "Card (Stripe)", enabled: false, position: 0 } });
+    const response = await post({ method: { id: METHOD_ID, expected_revision: 3, kind: "provider", provider: "stripe", label: "Card (Stripe)", enabled: false, position: 0 } });
     expect(response.status).toBe(200);
     const [, args] = mocks.rpc.mock.calls[0];
-    expect(args.p_request).toMatchObject({ id: METHOD_ID, kind: "provider", provider: "stripe", enabled: false });
+    expect(args.p_request).toMatchObject({ id: METHOD_ID, expected_revision: 3, kind: "provider", provider: "stripe", enabled: false });
     expect(args.p_operation_id).toMatch(/^[0-9a-f-]{36}$/);
   });
 
@@ -172,6 +172,7 @@ describe("POST /api/admin/signups/payment-methods", () => {
     { ...manual, kind: "provider", provider: null },
     { ...manual, provider: "stripe" },
     { ...manual, label: "" },
+    { ...manual, id: METHOD_ID },
     { ...manual, instructions: "x".repeat(2001) },
   ])("refuses an invalid method before the RPC: %j", async (method) => {
     const response = await post({ method });

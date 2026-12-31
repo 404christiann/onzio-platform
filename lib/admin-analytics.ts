@@ -66,10 +66,19 @@ export function isClassicAdminPath(pathname: string): boolean {
   return !/^\/admin\/(login|auth)(\/|$)/.test(pathname);
 }
 
+/**
+ * Sign-ups pages hold families' names, contact details and answers, so they are never recorded. The rule is
+ * the address, not the markup, because pop-ups render outside the section's ph-no-capture wrapper.
+ */
+export function isReplayBlockedPath(pathname: string): boolean {
+  return pathname === "/admin/signups" || pathname.startsWith("/admin/signups/");
+}
+
 // `initialized`: posthog.init has run (once per page load). `active`: the classic admin is mounted and
 // capture is allowed. Leaving the admin (logout, an expired session, any soft navigation) clears it.
 let initialized = false;
 let active = false;
+let replaying = false;
 let clubContext: ClubContextProps | null = null;
 
 /**
@@ -78,6 +87,8 @@ let clubContext: ClubContextProps | null = null;
  */
 function redactOnClassicAdmin<T>(event: T): T | null {
   if (!active || typeof window === "undefined" || !isClassicAdminPath(window.location.pathname)) return null;
+  // Second layer: recording is already stopped on these pages (updateSessionReplay).
+  if ((event as { event?: unknown }).event === "$snapshot" && isReplayBlockedPath(window.location.pathname)) return null;
   try {
     const masked = maskReplayInputEvents(event);
     return masked && redactEvent(masked);
@@ -188,9 +199,10 @@ export function initAdminAnalytics(env: AdminAnalyticsEnv): boolean {
   if (!config) return false;
   active = true;
   if (initialized) {
-    posthog.startSessionRecording();
+    updateSessionReplay(window.location.pathname);
     return true;
   }
+  replaying = !isReplayBlockedPath(window.location.pathname);
   posthog.init(config.key, {
     api_host: config.host,
     person_profiles: "identified_only",
@@ -218,6 +230,8 @@ export function initAdminAnalytics(env: AdminAnalyticsEnv): boolean {
       recordBody: false,
       captureCanvas: { recordCanvas: false },
     },
+    // Remote config cannot turn it back on for the page; updateSessionReplay takes over from here.
+    disable_session_recording: isReplayBlockedPath(window.location.pathname),
     enable_recording_console_log: false,
     capture_heatmaps: false,
     capture_dead_clicks: false,
@@ -240,6 +254,18 @@ export function initAdminAnalytics(env: AdminAnalyticsEnv): boolean {
   return true;
 }
 
+/**
+ * Turns replay off on a page that must not be recorded and on everywhere else. Call it in the same commit
+ * that shows the page: the recorder sees DOM changes a moment later, and must be stopped by then.
+ */
+export function updateSessionReplay(pathname: string): void {
+  const wanted = !isReplayBlockedPath(pathname);
+  if (!active || wanted === replaying) return;
+  replaying = wanted;
+  if (wanted) posthog.startSessionRecording();
+  else posthog.stopSessionRecording();
+}
+
 /** Copies only the four opaque fields, so an email, name or billing field passed in by mistake never leaves. */
 export function identifyAdminSession(identity: AdminSessionIdentity): void {
   if (!active) return;
@@ -253,6 +279,7 @@ export function identifyAdminSession(identity: AdminSessionIdentity): void {
 export function pauseAdminAnalytics(): void {
   if (!active) return;
   active = false;
+  replaying = false;
   posthog.stopSessionRecording();
 }
 

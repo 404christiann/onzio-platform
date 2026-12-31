@@ -101,6 +101,7 @@ describe("PostHog masking cannot be weakened quietly", () => {
   const source = read(POSTHOG);
 
   it.each([
+    ["disable_session_recording", "isReplayBlockedPath(window.location.pathname)"],
     ["maskAllInputs", "true"],
     ["maskTextSelector", '"*"'],
     ["maskAllElementAttributes", "false"],
@@ -133,6 +134,11 @@ describe("PostHog masking cannot be weakened quietly", () => {
     expect(source).toMatch(/text: data\.text \? "\*" : "",/);
     // The one place a recorder input event is rebuilt: nothing from it is spread into the copy.
     expect(source).not.toMatch(/\.\.\.data\b/);
+  });
+
+  it("follows the page in the protected admin layout, so replay is off across the sign-ups section", () => {
+    expect(read("components/admin/AdminAnalyticsProvider.tsx")).toMatch(/useSessionReplayRoute\(pathname\);/);
+    expect(read("hooks/useSessionReplayRoute.ts")).toMatch(/useLayoutEffect\(\(\) => \{\n\s+updateSessionReplay\(pathname\);\n\s+\}, \[pathname\]\);/);
   });
 
   it("changes no setting after init", () => {

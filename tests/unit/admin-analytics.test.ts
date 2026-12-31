@@ -110,6 +110,7 @@ describe("initAdminAnalytics", () => {
         recordBody: false,
         captureCanvas: { recordCanvas: false },
       },
+      disable_session_recording: false,
       enable_recording_console_log: false,
       capture_heatmaps: false,
       capture_dead_clicks: false,
@@ -234,6 +235,57 @@ describe("identifyAdminSession", () => {
     for (const pii of ["owner@example.com", "Pat Owner", "billing@example.com", "555-0100"]) {
       expect(sent).not.toContain(pii);
     }
+  });
+});
+
+describe("session replay on Sign-ups pages", () => {
+  it("blocks the whole section and nothing else", async () => {
+    const { isReplayBlockedPath } = await load();
+    for (const path of ["/admin/signups", "/admin/signups/", "/admin/signups/responses/1", "/admin/signups/waivers"]) {
+      expect(isReplayBlockedPath(path), path).toBe(true);
+    }
+    for (const path of ["/admin", "/admin/homepage", "/admin/signups-help"]) expect(isReplayBlockedPath(path), path).toBe(false);
+  });
+
+  it("starts with recording off when the first page is a Sign-ups page", async () => {
+    browser.location.pathname = "/admin/signups/responses";
+    const { initAdminAnalytics } = await load();
+    initAdminAnalytics(PRODUCTION);
+    expect(posthog.init.mock.calls[0][1].disable_session_recording).toBe(true);
+  });
+
+  it("stops on the way in, starts on the way out, and does neither while moving within one side", async () => {
+    const analytics = await load();
+    analytics.updateSessionReplay("/admin/signups");
+    expect(postHogCalls()).toBe(0);
+    analytics.initAdminAnalytics(PRODUCTION);
+    analytics.updateSessionReplay("/admin/schedule");
+    analytics.updateSessionReplay("/admin/signups");
+    analytics.updateSessionReplay("/admin/signups/waivers");
+    expect(posthog.stopSessionRecording).toHaveBeenCalledTimes(1);
+    expect(posthog.startSessionRecording).not.toHaveBeenCalled();
+    analytics.updateSessionReplay("/admin/homepage");
+    expect(posthog.startSessionRecording).toHaveBeenCalledTimes(1);
+  });
+
+  it("stays off when the admin is reopened on a Sign-ups page", async () => {
+    const analytics = await load();
+    analytics.initAdminAnalytics(PRODUCTION);
+    analytics.pauseAdminAnalytics();
+    browser.location.pathname = "/admin/signups";
+    analytics.initAdminAnalytics(PRODUCTION);
+    expect(posthog.startSessionRecording).not.toHaveBeenCalled();
+    analytics.updateSessionReplay("/admin/homepage");
+    expect(posthog.startSessionRecording).toHaveBeenCalledTimes(1);
+  });
+
+  it("before_send drops a snapshot on a Sign-ups page and still sends other events", async () => {
+    const analytics = await load();
+    analytics.initAdminAnalytics(PRODUCTION);
+    const beforeSend = posthog.init.mock.calls[0][1].before_send as (event: unknown) => unknown;
+    browser.location.pathname = "/admin/signups/responses";
+    expect(beforeSend({ event: "$snapshot", properties: { $snapshot_data: [] } })).toBeNull();
+    expect(beforeSend({ event: "admin_tab_viewed", properties: {} })).not.toBeNull();
   });
 });
 

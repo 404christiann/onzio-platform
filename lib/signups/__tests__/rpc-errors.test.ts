@@ -11,6 +11,7 @@ import {
 // The SQLSTATE each sign-ups function raises its code with (supabase/migrations/20261219120000_*;
 // REVISION_CONFLICT since 20261230120000_*).
 const RAISED: Array<[code: string, sqlstate: string, status: number]> = [
+  ["EXPECTED_REVISION_REQUIRED", "22023", 400],
   ["REVISION_CONFLICT", "PT409", 409],
   ["IDEMPOTENCY_CONFLICT", "23505", 409],
   ["FORM_NOT_FOUND", "P0002", 404],

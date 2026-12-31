@@ -1261,6 +1261,7 @@ export type Database = {
           link_url: string | null
           position: number
           provider: string | null
+          revision: number
           updated_at: string
         }
         Insert: {
@@ -1274,6 +1275,7 @@ export type Database = {
           link_url?: string | null
           position?: number
           provider?: string | null
+          revision?: number
           updated_at?: string
         }
         Update: {
@@ -1287,6 +1289,7 @@ export type Database = {
           link_url?: string | null
           position?: number
           provider?: string | null
+          revision?: number
           updated_at?: string
         }
         Relationships: [
@@ -4776,6 +4779,7 @@ export type Database = {
           created_at: string
           current_version_id: string | null
           id: string
+          revision: number
           title: string
           updated_at: string
         }
@@ -4785,6 +4789,7 @@ export type Database = {
           created_at?: string
           current_version_id?: string | null
           id?: string
+          revision?: number
           title: string
           updated_at?: string
         }
@@ -4794,6 +4799,7 @@ export type Database = {
           created_at?: string
           current_version_id?: string | null
           id?: string
+          revision?: number
           title?: string
           updated_at?: string
         }
@@ -5012,6 +5018,15 @@ export type Database = {
           p_expected_revision?: number
           p_form_id: string
           p_operation_id?: string
+        }
+        Returns: Json
+      }
+      archive_waiver: {
+        Args: {
+          p_club_id: string
+          p_expected_revision?: number
+          p_operation_id?: string
+          p_waiver_id: string
         }
         Returns: Json
       }
@@ -5313,6 +5328,7 @@ export type Database = {
         Args: {
           p_body: string
           p_club_id: string
+          p_expected_revision?: number
           p_operation_id?: string
           p_title: string
           p_waiver_id: string

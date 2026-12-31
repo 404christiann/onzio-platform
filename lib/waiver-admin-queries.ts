@@ -21,6 +21,7 @@ type QueryResult<T> = { data: T | null; error: DatabaseError };
 export type WaiverRow = {
   id: string;
   title: string;
+  revision: number;
   current_version_id: string | null;
   archived_at: string | null;
   created_at: string;
@@ -92,7 +93,7 @@ export async function requireWaiver(
   const waiver = row<WaiverRow>(
     await onzioSchema(supabase)
       .from("waivers")
-      .select("id,title,current_version_id,archived_at,created_at,updated_at")
+      .select("id,title,revision,current_version_id,archived_at,created_at,updated_at")
       .eq("club_id", clubId)
       .eq("id", waiverId)
       .maybeSingle(),
@@ -109,7 +110,7 @@ export async function listClubWaivers(
   const [waivers, versions, requests, signatures] = await Promise.all([
     db
       .from("waivers")
-      .select("id,title,current_version_id,archived_at,created_at,updated_at")
+      .select("id,title,revision,current_version_id,archived_at,created_at,updated_at")
       .eq("club_id", clubId)
       .order("created_at", { ascending: false }),
     db
@@ -130,6 +131,7 @@ export async function listClubWaivers(
     return {
       id: waiver.id,
       title: waiver.title,
+      revision: waiver.revision,
       archivedAt: waiver.archived_at,
       createdAt: waiver.created_at,
       updatedAt: waiver.updated_at,
