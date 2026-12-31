@@ -21,7 +21,8 @@ type SaveResponse = { paymentMethod: ClubPaymentMethod };
 type ListResponse = { paymentMethods: ClubPaymentMethod[]; stripeConnect: StripeConnectStatus };
 
 const CHANGED_ELSEWHERE =
-  "Someone else changed this way to pay, so nothing was saved. The list now shows the latest version. Open it again and make your change there.";
+  "Someone else changed this way to pay, so your change was not saved. Check the latest version in the list, then try again.";
+const HALF_MOVED = "The new order was only partly saved. Check the list, then move it again.";
 
 /**
  * The club's ways to pay for sign-up forms: card payments through Stripe and any number of manual
@@ -64,7 +65,6 @@ export function WaysToPay({
       method: "POST",
       body: { operationId, method: draft },
     });
-    // Every save re-reads the list afterwards, so the latest version is already on the screen behind this.
     if (!result.ok) return result.code === "REVISION_CONFLICT" ? CHANGED_ELSEWHERE : result.message;
     tracker.settle();
     setBanner({ tone: "success", message: successMessage });
@@ -104,10 +104,10 @@ export function WaysToPay({
     const [first, second] = current.position === other.position
       ? direction === -1 ? [other.position, other.position + 1] : [other.position + 1, other.position]
       : [other.position, current.position];
-    const error =
-      (await saveMethod({ ...draftFromMethod(current), position: first }, "Order saved.")) ??
-      (await saveMethod({ ...draftFromMethod(other), position: second }, "Order saved."));
-    if (error) setBanner({ tone: "error", message: error });
+    const firstError = await saveMethod({ ...draftFromMethod(current), position: first }, "Order saved.");
+    const secondError = firstError ? null : await saveMethod({ ...draftFromMethod(other), position: second }, "Order saved.");
+    if (firstError) setBanner({ tone: "error", message: firstError });
+    else if (secondError) setBanner({ tone: "error", message: HALF_MOVED });
     await refresh();
     setBusy(false);
   }

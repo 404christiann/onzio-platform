@@ -113,6 +113,7 @@ describe("save_club_payment_method request", () => {
   it("sends the id when updating", () => {
     expect(buildSavePaymentMethodRequest(valid(manual({ id: METHOD_ID, expected_revision: 4 })))).toMatchObject({ id: METHOD_ID, expected_revision: 4 });
     expect(paths(manual({ id: METHOD_ID }))).toEqual(["expected_revision"]);
+    expect(paths(manual({ expected_revision: 4 }))).toEqual(["expected_revision"]);
     expect(paths(manual({ id: "nope" }))).toContain("id");
   });
 

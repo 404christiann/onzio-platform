@@ -23,6 +23,7 @@ import {
   errorMessage,
   formatWaiverDate,
   shortSha,
+  WaiverApiError,
   waiverApi,
   type WaiverRequestDialogTab,
 } from "./WaiverRequestDialog";
@@ -66,6 +67,8 @@ type RequestsState = {
 
 const inputClass =
   "w-full rounded-md border border-input bg-background px-3 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50";
+
+const isRevisionConflict = (error: unknown) => error instanceof WaiverApiError && error.code === "REVISION_CONFLICT";
 
 const versionsUrl = (waiverId: string) => `/api/admin/waivers/${encodeURIComponent(waiverId)}/versions`;
 
@@ -117,20 +120,43 @@ export function WaiversManagerClient({
     openEditor({ waiverId: null, revision: null, nextVersion: 1, title: "", body: starterBody });
   }
 
+  async function reloadWaivers(): Promise<WaiverListItem[]> {
+    const { waivers: latest } = await waiverApi<{ waivers: WaiverListItem[] }>("/api/admin/waivers");
+    setWaivers(latest);
+    return latest;
+  }
+
+  /** Keeps what was typed and moves the editor on to the latest version, so publishing again replaces it knowingly. */
+  async function recoverFromConflict(waiverId: string) {
+    const latest = await reloadWaivers().catch(() => null);
+    const waiver = latest?.find((item) => item.id === waiverId);
+    if (!waiver) {
+      setEditorError("Someone else changed this waiver, and we could not load the latest version. Your text is still here. Try again.");
+      return;
+    }
+    const version = waiver.currentVersion?.versionNumber ?? 0;
+    setEditor((open) => open && { ...open, revision: waiver.revision, nextVersion: version + 1 });
+    setEditorError(
+      `Someone else changed this waiver while you were editing. The latest version is now v${version}. Your text is still here. Publish again to replace v${version} with it.`,
+    );
+  }
+
   function openNewVersion(waiver: WaiverListItem) {
     const actionKey = `publish:${waiver.id}`;
     setLoadingAction(actionKey);
     setActionError(null);
     startLoading(async () => {
       try {
+        // The revision first, then the text: the text can then only be as new as the revision or newer, and a
+        // change in between is refused on publish instead of overwritten.
+        const latest = (await reloadWaivers()).find((item) => item.id === waiver.id) ?? waiver;
         const { versions } = await waiverApi<{ versions: WaiverVersionItem[] }>(versionsUrl(waiver.id));
         const current = versions.find((version) => version.isCurrent) ?? versions[0];
-        // The list's revision, not a fresh one: if the waiver changed since, publishing is refused.
         openEditor({
           waiverId: waiver.id,
-          revision: waiver.revision,
-          nextVersion: (current?.versionNumber ?? waiver.currentVersion?.versionNumber ?? 0) + 1,
-          title: waiver.title,
+          revision: latest.revision,
+          nextVersion: (current?.versionNumber ?? latest.currentVersion?.versionNumber ?? 0) + 1,
+          title: latest.title,
           body: current?.body ?? "",
         });
       } catch (error) {
@@ -216,6 +242,7 @@ export function WaiversManagerClient({
         setEditor(null);
         setMessage(`Published "${title}" as v${result.version.versionNumber}.`);
       } catch (error) {
+        if (editor.waiverId && isRevisionConflict(error)) return recoverFromConflict(editor.waiverId);
         setEditorError(errorMessage(error));
       }
     });
@@ -238,7 +265,12 @@ export function WaiversManagerClient({
         setMessage(`Archived "${target.title}".`);
       } catch (error) {
         setArchiveTarget(null);
-        setActionError(errorMessage(error));
+        const reloaded = isRevisionConflict(error) && (await reloadWaivers().then(() => true, () => false));
+        setActionError(
+          reloaded
+            ? "Someone else changed this waiver, so it was not archived. The list now shows the latest version."
+            : errorMessage(error),
+        );
       }
     });
   }

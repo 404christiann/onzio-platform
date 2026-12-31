@@ -85,7 +85,7 @@ export const paymentMethodDraftSchema = z
     position: z.number().int().min(0).max(PAYMENT_METHOD_LIMITS.maxPosition).default(0),
   })
   .superRefine((draft, context) => {
-    if (draft.id !== null && draft.expected_revision === null) {
+    if ((draft.id === null) !== (draft.expected_revision === null)) {
       context.addIssue({ code: "custom", path: ["expected_revision"], message: "Reload the page and try again." });
     }
     // club_payment_methods_kind_provider_check: (kind = 'provider') = (provider is not null).
@@ -116,7 +116,7 @@ export const SAVE_PAYMENT_METHOD_REQUEST_KEYS = [
 
 export type SavePaymentMethodRequest = {
   id?: string;
-  expected_revision?: number;
+  expected_revision?: number | null;
   kind: PaymentMethodKind;
   provider: PaymentProvider | null;
   label: string;
@@ -129,9 +129,7 @@ export type SavePaymentMethodRequest = {
 /** The exact save_club_payment_method request for a validated draft. A new method sends no id. */
 export function buildSavePaymentMethodRequest(draft: PaymentMethodDraft): SavePaymentMethodRequest {
   return {
-    ...(draft.id && draft.expected_revision !== null
-      ? { id: draft.id, expected_revision: draft.expected_revision }
-      : {}),
+    ...(draft.id ? { id: draft.id, expected_revision: draft.expected_revision } : {}),
     kind: draft.kind,
     provider: draft.kind === "provider" ? draft.provider : null,
     label: draft.label,

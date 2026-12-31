@@ -34,6 +34,7 @@ const WAIVER_ERROR_CODES: Record<string, { code: string; status: number }> = {
   WAIVER_ARCHIVED: { code: "WAIVER_NOT_PUBLISHED", status: 422 },
   WAIVER_NOT_FOUND: { code: "REMINDER_NOT_APPLICABLE", status: 422 },
   WAIVER_REQUEST_REPLAYED: { code: "WAIVER_REQUEST_REPLAYED", status: 409 },
+  IDEMPOTENCY_CONFLICT: { code: "IDEMPOTENCY_CONFLICT", status: 409 },
   SIGNUP_NOT_FOUND: { code: "SIGNUP_NOT_FOUND", status: 404 },
   FORBIDDEN: { code: "FORBIDDEN", status: 403 },
   NOT_AUTHORIZED: { code: "FORBIDDEN", status: 403 },

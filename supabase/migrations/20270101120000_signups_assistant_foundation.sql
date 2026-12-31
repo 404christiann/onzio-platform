@@ -4,11 +4,13 @@
 --   1. waivers and club_payment_methods get a revision column, starting at 1, like onzio.forms.
 --   2. expected_revision is required to change an existing form, waiver or way to pay. A missing one raises
 --      EXPECTED_REVISION_REQUIRED (22023); a stale one raises REVISION_CONFLICT (PT409). Creating one has
---      nothing to check.
+--      nothing to check, so a revision sent without an id is refused: the id was probably forgotten.
 --   3. New RPC onzio.archive_waiver, replacing the app's direct update.
 --   4. A receipt stores a SHA-256 of its request. An operation id reused with other content raises
 --      IDEMPOTENCY_CONFLICT (23505) instead of returning the first answer. This covers every sign-ups RPC
---      that takes an operation id, the payment buttons included.
+--      that takes an operation id, the payment buttons included. One exception: create_waiver_request does
+--      not compare the token or its expiry, which the server makes new on every call. The app compares the
+--      token itself and answers WAIVER_REQUEST_REPLAYED.
 --   5. authenticated loses insert, update and delete on the seven form settings tables, and their write
 --      policies go. Reads are unchanged. service_role is unchanged.
 --
@@ -215,6 +217,9 @@ begin
   v_explicit_methods := pg_catalog.jsonb_typeof(p_request -> 'payment_method_ids') is not distinct from 'array';
 
   if v_new then
+    if p_request ->> 'expected_revision' is not null then
+      raise exception 'INVALID_FORM_REQUEST' using errcode = '22023', detail = 'expected_revision without form_id';
+    end if;
     insert into onzio.forms (
       club_id, slug, title, description, kind, participant_mode, capacity, collect_payment, status, revision
     ) values (
@@ -547,6 +552,9 @@ begin
   v_id := (p_request ->> 'id')::uuid;
 
   if v_id is null then
+    if p_request ->> 'expected_revision' is not null then
+      raise exception 'INVALID_PAYMENT_METHOD_REQUEST' using errcode = '22023', detail = 'expected_revision without id';
+    end if;
     insert into onzio.club_payment_methods (
       club_id, kind, provider, label, instructions, link_url, enabled, position
     ) values (
@@ -637,6 +645,9 @@ begin
   if p_waiver_id is null then
     if p_title is null then
       raise exception 'INVALID_WAIVER_REQUEST' using errcode = '22023', detail = 'title is required';
+    end if;
+    if p_expected_revision is not null then
+      raise exception 'INVALID_WAIVER_REQUEST' using errcode = '22023', detail = 'expected revision without a waiver id';
     end if;
     insert into onzio.waivers (club_id, title) values (p_club_id, p_title) returning * into v_waiver;
   else

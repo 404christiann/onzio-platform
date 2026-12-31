@@ -186,6 +186,8 @@ export function WaiverRequestDialog({
         setCopyState("idle");
         setRecipientEmail("");
       } catch (error) {
+        // The first try did go through, but its link cannot be shown again: the next one is a new link.
+        if (error instanceof WaiverApiError && error.code === "WAIVER_REQUEST_REPLAYED") operations.settle();
         setFormError(errorMessage(error));
         return;
       }

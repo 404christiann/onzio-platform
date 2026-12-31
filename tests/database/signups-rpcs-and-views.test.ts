@@ -1718,6 +1718,14 @@ describe("every change names the revision it replaces", () => {
     expect(await digest("onzio.forms")).toBe(before);
   });
 
+  it("refuses a revision sent without an id, instead of creating a duplicate", async () => {
+    await asUser(OWNER);
+    const club = { p_club_id: ALPHA };
+    await expectRpcFailure("22023", "save_form", { ...club, p_request: { expected_revision: 4, slug: slug(), title: "Camp" } }, "INVALID_FORM_REQUEST");
+    await expectRpcFailure("22023", "save_club_payment_method", { ...club, p_request: { expected_revision: 4, kind: "manual", label: "Wire" } }, "INVALID_PAYMENT_METHOD_REQUEST");
+    await expectRpcFailure("22023", "publish_waiver_version", { ...club, p_waiver_id: null, p_title: "Release", p_body: "Text", p_expected_revision: 4 }, "INVALID_WAIVER_REQUEST");
+  });
+
   it("holds a way to pay to its revision, and leaves creating one unchanged", async () => {
     await asUser(OWNER);
     const save = (request: Json) => ({ p_club_id: ALPHA, p_request: request });

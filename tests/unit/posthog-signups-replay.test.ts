@@ -4,29 +4,48 @@
  * left again. Pop-ups render in document.body, outside the section's ph-no-capture wrapper, so only
  * stopping the recorder keeps them out.
  */
+import { createElement, Fragment } from "react";
+import { createPortal, flushSync } from "react-dom";
+import { createRoot, type Root } from "react-dom/client";
 import { afterAll, beforeAll, expect, it } from "vitest";
 
+import { useSessionReplayRoute } from "@/hooks/useSessionReplayRoute";
 import { blockNetwork, open } from "@/tests/helpers/posthog-sdk";
 
 const KEY = "phc_test_key";
 const sent: { event: string; properties: Record<string, unknown> }[] = [];
 const requests: { url: string; body: unknown }[] = [];
 let sdk: typeof import("posthog-js").default;
-let analytics: typeof import("@/lib/admin-analytics");
+let root: Root;
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const replay = () => JSON.stringify(sent.filter((data) => data.event === "$snapshot").map((data) => open(data.properties.$snapshot_data)));
 
-/** As a Next.js navigation commits: address, new page, then the layout effect, all in one task. */
-function visit(path: string, marker: string) {
-  window.history.pushState({}, "", path);
-  document.body.innerHTML = `<main class="${marker}-page"><input class="${marker}-input"></main>`;
-  analytics.updateSessionReplay(path);
+function Admin({ path, marker, popUp }: { path: string; marker: string; popUp: boolean }) {
+  useSessionReplayRoute(path);
+  return createElement(
+    Fragment,
+    null,
+    createElement("main", { key: marker, className: `${marker}-page` }),
+    popUp && createPortal(
+      createElement("div", { role: "dialog", className: `${marker}-dialog` }, createElement("input"), createElement("button", null, "Save")),
+      document.body,
+    ),
+  );
 }
 
-/** A pop-up, with typing and a click in it. */
-async function usePopUp(marker: string) {
-  document.body.insertAdjacentHTML("beforeend", `<div role="dialog" class="${marker}-dialog"><input><button>Save</button></div>`);
+const show = (path: string, marker: string, popUp = false) =>
+  flushSync(() => root.render(createElement(Admin, { path, marker, popUp })));
+
+/** The address changes, then React commits the new page and runs the hook, as a Next.js navigation does. */
+function visit(path: string, marker: string) {
+  window.history.pushState({}, "", path);
+  show(path, marker);
+}
+
+/** Opens a pop-up, types and clicks in it. It stays open until the next visit. */
+async function openPopUp(marker: string) {
+  show(window.location.pathname, marker, true);
   await wait(50);
   const dialog = document.querySelector(`.${marker}-dialog`)!;
   const input = dialog.querySelector("input")!;
@@ -42,27 +61,27 @@ beforeAll(async () => {
     [KEY]: { config: { supportedCompression: ["gzip-js"], sessionRecording: { endpoint: "/s/", minimumDurationMilliseconds: 0 } }, siteApps: [] },
   };
   await import("posthog-js/dist/lazy-recorder");
-  analytics = await import("@/lib/admin-analytics");
+  const analytics = await import("@/lib/admin-analytics");
   sdk = (await import("posthog-js")).default;
 
+  root = createRoot(document.body.appendChild(document.createElement("div")));
   visit("/admin/signups/responses", "first");
   expect(analytics.initAdminAnalytics({ vercelEnv: "production", key: KEY, host: "https://posthog.example.test" })).toBe(true);
   sdk.on("eventCaptured", (data: unknown) => sent.push(data as (typeof sent)[number]));
   await wait(300);
-  await usePopUp("first");
+  await openPopUp("first");
 
   visit("/admin/homepage", "home");
   await wait(300);
-  await usePopUp("home");
+  await openPopUp("home");
   await wait(2300); // the recorder sends what it has every two seconds
 
   visit("/admin/signups/waivers", "second");
-  await usePopUp("second");
-  await wait(2300);
-
+  await openPopUp("second");
+  // Straight out again: anything recorded and still waiting would now be sent from an address that allows it.
   visit("/admin/schedule", "schedule");
   await wait(300);
-  await usePopUp("schedule");
+  await openPopUp("schedule");
   await wait(2300);
 }, 20_000);
 
