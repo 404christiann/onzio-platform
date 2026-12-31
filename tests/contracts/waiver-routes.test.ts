@@ -518,6 +518,13 @@ describe("POST /api/waivers/sign", () => {
     });
   });
 
+  // The waiver page sends Referrer-Policy: no-referrer, under which a non-CORS POST carries Origin: null.
+  it("signs with Origin: null and no Referer", async () => {
+    mocks.submitSignature.mockResolvedValue({ alreadySigned: false, receipt });
+    const response = await sign(body(), "alpha-onzio.vercel.app", { origin: "null" });
+    expect(response.status).toBe(201);
+  });
+
   it("returns 200 with alreadySigned for an idempotent repeat", async () => {
     mocks.submitSignature.mockResolvedValue({ alreadySigned: true, receipt });
     const response = await sign(body());
