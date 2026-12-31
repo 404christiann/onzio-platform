@@ -1,6 +1,6 @@
 # Onzio assistant (Plan 2, v1)
 
-Status: proposed, waiting for review. Written against `main` at `2fcb7387` (#309).
+Status: decisions settled, waiting for approval to merge. Written against `main` at `2fcb7387` (#309).
 This document changes no code. Nothing in it is built yet, except where it says "today".
 
 ## What it is
@@ -19,8 +19,8 @@ side. Staff press Apply, and can press Undo afterwards. There is no AI in v1.
    revisions or a diff.
 5. **A stale change is never retried by itself.** On `PT409` staff get a fresh card and decide again.
 6. **Undo never wipes a later edit.** It works only while the form is still at the revision Apply produced.
-7. **Undo that puts a form back to open, or widens an open form's dates, needs an explicit confirm**, checked on
-   the server.
+7. **Undo needs an explicit confirm whenever the restored form could be public, now or later.** The server checks
+   it.
 8. **The log is append-only.**
 9. **Owners and admins only, with a fresh session.**
 
@@ -120,8 +120,8 @@ type SettingsChange =
 3. Build the exact RPC request. For settings that is the full `save_form` request at the loaded revision.
 4. Compute the card by comparing the loaded form with **that request**, not with what staff asked for, so side
    effects show up.
-5. Store the request, the change, the RPC request, the card, `before_revision` and two new operation ids, one for Apply and one
-   for Undo. Return the card and the action id.
+5. Store the request, the change, the RPC request, the card, `before_revision` and two new operation ids,
+   one for Apply and one for Undo. Return the card and the action id.
 
 If someone saves between the reads in step 1, the card could mix two versions. The form row, with its revision,
 is read first, so Apply then fails with `PT409` instead of saving the mix.
@@ -138,7 +138,7 @@ is read first, so Apply then fails with `PT409` instead of saving the mix.
 | Capacity added to a paid form | Which ways to pay are dropped, because a capped paid form takes Stripe only |
 | Question removed | Existing answers are kept |
 | Open | The publish checklist. A failed check blocks Apply and says what to fix |
-| Dates changed | The first and last day families can sign up, in the club's time zone |
+| Dates changed | The first and last day families can sign up, with the time zone named |
 | Dates changed after the close date has passed | The form stays closed. Opening it again is a separate card |
 | Close or archive | Families can no longer sign up. Unpaid sign-ups can still pay, as today |
 
@@ -175,14 +175,17 @@ undo.
   preview. A scheduled close counts as a change.
 - **Only the latest change can be undone.** After changes A and B, undoing B creates a new revision, so A can
   no longer be undone from the assistant. Version history in the builder still can.
-- **Undo would put the form back to open:** the server answers `REOPEN_CONFIRMATION_REQUIRED` until the request
-  carries `confirmReopen: true`. It asks whenever the version being restored is open and not archived, and either
-  the form now is closed, a draft or archived, or the restored dates are wider (an earlier or no open date, a
-  later or no close date). It does not matter whether families could sign up at that moment: a form with a future
-  open date, or one whose linked program is closed, would go public later by itself. The check reads only the
-  form and its snapshot, so it cannot go stale: the restore runs only at the revision that was checked.
-- **The restored version's own close date has passed:** the settings come back but the form stays closed. Staff are
-  told that instead of being asked to confirm.
+- **The restored form could be public, now or later:** the server answers `REOPEN_CONFIRMATION_REQUIRED` until the
+  request carries `confirmReopen: true`. It asks whenever the version being restored is open and not archived, and
+  its status, archived state, `opens_at` or `closes_at` differs from the form as it is now.
+  - This covers an immediate reopen and a restored future `opens_at`, which would make the form public later.
+  - It does not matter whether families could sign up at that moment. A form whose linked program is closed still
+    needs the confirm, because it can go public when the program reopens.
+  - Undoing a title change on an open form asks nothing: the form was public before and stays so.
+  - The check reads only the form and its snapshot, so it cannot go stale: the restore runs only at the revision
+    that was checked.
+- **The restored version's own `closes_at` has passed:** the settings come back but the form stays closed, so it
+  cannot become public. Staff are told that instead of being asked to confirm.
 - **The old link was taken:** if another form now uses it, the RPC refuses with `FORM_SLUG_TAKEN`. Nothing is
   written, and staff are told which link is in use and offered a new preview.
 - **An open form must still be publishable.** If a waiver was archived meanwhile, the RPC refuses and staff see
@@ -225,8 +228,8 @@ transaction.
 - Update, delete and truncate are refused by the existing append-only trigger function. Only the archived-club
   purge can delete.
 - **No free text.** These rows cannot be erased while a club is active, so they hold only choices and form
-  settings, the same kind of content `form_snapshots` already keeps. Text typed into the picker's search is never sent or stored. If Plan 3
-  wants to keep what staff typed to the AI, it needs its own store that can be erased.
+  settings, the same kind of content `form_snapshots` already keeps. Text typed into the picker's search is never
+  sent or stored. If Plan 3 wants to keep what staff typed to the AI, it needs its own store that can be erased.
 - The rows never go to analytics, server logs or error reports.
 
 ### Log RPCs
@@ -259,20 +262,33 @@ So an event can be late but never wrong, and the form is never written twice.
 
 ## Open and close dates
 
-New nullable `date` columns on `onzio.forms`: `scheduled_open_on` and `scheduled_close_on`. The names stay clear
-of the existing `closed_at`, which records when a form was really closed.
+New nullable `timestamptz` columns on `onzio.forms`: `opens_at` and `closes_at`. Do not confuse `closes_at`, when the
+form is due to close, with the existing `closed_at`, when it was really closed.
 
-- **Whole days on the club's calendar.** "Closes March 14" takes sign-ups through March 14 and closes when March
-  15 starts for the club. This matches tryouts. The columns hold plain dates, compared with the existing
-  `club_today`, so they stay right if the club's time zone is corrected later.
+- **Staff pick whole days; the database stores instants.** One server function in the app layer turns a date and
+  the club's time zone into an instant, daylight saving included. The browser sends the date only.
+  - `opens_at` is the first moment of the open date.
+  - `closes_at` is the end of the close date, stored as the first moment of the next day. "Closes March 14" takes
+    sign-ups until March 15 begins, so a form takes them while `opens_at <= now() < closes_at`.
+  - The screens turn `closes_at` back into "through March 14". Adding a time of day later needs no schema change.
+- **A save that does not touch a date sends back the stored instant,** never a newly computed one.
+- **If a club's time zone is corrected later,** by the operator script or by the one-time setting from the owner's
+  browser, existing `opens_at` and `closes_at` values stay the same moments.
+  - They are not recomputed. That would change forms with no person, revision or Undo behind it, and could open or
+    close a form by surprise.
+  - A stored moment may then no longer be midnight for the club. The builder and the card show its real date and
+    time, such as "March 15, 3:00 AM Eastern", and ask staff to pick the day again. Picking it computes the
+    instant in the new zone as a normal, undoable change.
+  - The operator script that changes a club's time zone lists that club's forms with an open or close date still
+    to come, so they can be checked.
 - **The dates limit a form that is open; they never open a draft.** Staff publish the form and it starts taking
   sign-ups on its open date. Nothing goes public without a person pressing Open.
-- **The database check is what closes the form, not the cron.** `form_accepting` also returns false before the
-  open date and after the close date. `submit_signup` and the public form page already call it.
+- **The database check is what closes the form, not the cron.** `form_accepting` also returns false before
+  `opens_at` and from `closes_at` on. `submit_signup` and the public form page already call it.
 - **The cron tidies up.** The repository's docs put Vercel on Hobby, where crons run once a day, so up to a day
   can pass before the stored status changes. `close_due_forms` takes each form's lock, checks again that it is
-  open and due, then sets `status = 'closed'` and `closed_at` to the moment the close date ended, adds one
-  revision and saves a snapshot with no actor. A second run finds nothing to do.
+  open and due, then sets `status = 'closed'` and `closed_at = closes_at`, adds one revision and saves
+  a snapshot with no actor. A second run finds nothing to do.
 - **Who can run it:** the route checks `CRON_SECRET` as a bearer token, like the other `/api/cron/*` routes, and
   answers 401 without it. It calls the RPC with the service-role client. Only `service_role` can execute
   `close_due_forms` and `reconcile_assistant_actions`; staff and the public cannot. The cron's module is added
@@ -282,12 +298,12 @@ of the existing `closed_at`, which records when a form was really closed.
   the form's lock: if the form is stored as open but its close date has passed, the save also marks it closed. So
   moving or clearing a passed date never reopens a form by itself.
 - **Restoring a version** follows the restored version alone, so the result is the same before and after the cron:
-  the form is open if that version was open and its own close date has not passed, and closed otherwise. This
-  covers Undo and the builder's version history, which both ask for a confirm first. Those and Open are the only
-  ways to open a form again.
+  the form is open if that version was open and its own `closes_at` has not passed, and closed otherwise. This
+  covers Undo and the builder's version history. Those and Open are the only ways to open
+  a form again.
 - **Setting a close date in the past is refused** with `FORM_CLOSE_DATE_PASSED`; to stop sign-ups now, staff use
-  Close. Today is allowed. An old date that a save leaves unchanged is fine. A check constraint keeps the open
-  date on or before the close date.
+  Close. Today is allowed. An old date that a save leaves unchanged is fine. A check constraint keeps
+  `opens_at` before `closes_at`; the same day for both is fine.
 - **Reopening** a form whose close date has passed is refused with `FORM_CLOSE_DATE_PASSED` until the date is
   moved or cleared.
 - **Before the open date** the public form page says "Sign-ups open on March 1", not "Sign-ups closed". Today
@@ -337,13 +353,19 @@ status label, the public "opens on" state, and the dates in `lib/signups/linked-
   forward. If that has to wait, an operator script written with A1 clears one form's dates, adds a revision and
   saves a snapshot, so the history stays true. It lives in the private ops repository and needs a `go`.
 
-**Tests:** database tests for before, at and after each date; daylight saving changes; two clubs in different
-zones; a corrected time zone; a submission racing the close; `close_due_forms` run twice and
-run against a concurrent edit; a save without the new keys; restoring an old snapshot; changing a passed close date before and after the cron, with the
-same result; restoring an open version before and after the cron, with the same result; setting a past close date;
-an open date after the close date; reopening past the close date; paying after the close date; `close_due_forms` refused to every role
-but `service_role`; the cron route refused without its secret. Unit tests for the public "opens on" state and the
-admin label.
+**Tests:**
+
+- Dates: just before, at and just after each instant; days when daylight saving starts and ends; two clubs in
+  different zones; a day picked, stored and shown again as the same day.
+- Time zone corrected: stored instants unchanged, shown with their time, and recomputed only when staff pick the
+  day again; a save of another setting leaves them alone.
+- Saving: without the new keys; a past close date; an open date after the close date.
+- Closing: a submission racing the close; `close_due_forms` run twice and against a concurrent edit; paying after
+  the close date.
+- Same result before and after the cron: changing a passed close date; restoring an open version.
+- Restoring a version from before the columns existed; reopening past the close date.
+- Access: `close_due_forms` refused to every role but `service_role`; the cron route refused without its secret.
+- Unit: the public "opens on" state and the admin label.
 
 ### A2. Engine and log
 
@@ -360,12 +382,18 @@ migration sets a 5 second `lock_timeout` and rolls back rather than queue behind
 - Database: every role refused on direct writes; another club's rows invisible; update, delete and truncate
   refused; an `applied` event refused without a receipt; `after_revision` taken from the receipt; a repaired event
   naming the person who made the change, not the one who triggered the repair; a receipt with another request
-  refused; the sweep run
-  twice; the archived-club purge with log rows present.
+  refused; the sweep run twice; the archived-club purge with log rows present.
 - Behavior: nothing on the form changes before Apply; Apply pressed twice writes once; an edit between preview
   and Apply gives a fresh card and keeps the edit; an edit after Apply blocks Undo and survives; undoing a
-  close, an archive or a narrower date needs the confirm, also with a future open date or a closed linked program;
-  undoing a link change when the old link is taken; a crash between write and log is repaired.
+  link change when the old link is taken; a crash between write and log is repaired.
+- **Undo confirm (required by Christian):** without `confirmReopen`, Undo is refused and the form is unchanged; with
+  it, Undo goes through. Tested for each of:
+  - an immediate reopen: undoing a close, and undoing an archive
+  - a restored future `opens_at`: undoing a close, and undoing a change that cleared or moved the date
+  - a restored later or empty `closes_at`
+  - a form whose linked program is closed at that moment
+
+  And no confirm for a title change, or when the restored `closes_at` has passed.
 - Card: each row of [What the card must say](#what-the-card-must-say).
 - Architecture: the assistant never reaches the database directly.
 - The existing form route tests pass unchanged after the move.
@@ -393,16 +421,17 @@ supabase migration list --linked      # remote matches the branch
 
 A1's cron may need a new heartbeat environment variable. That is a separate `go`.
 
-## Decisions for review
+## Decisions
 
-The spec is written with the recommended answer to each.
+Decided by Christian on December 31, 2026.
 
-| # | Question | Recommended | Otherwise |
-| --- | --- | --- | --- |
-| 1 | Does "payment choices" include turning payment on or off for a form? | No, only which ways to pay it offers. Turning payment off also removes the form's prices, so it stays in the builder | Add a `collectPayment` change with its own warning |
-| 2 | Command box or guided picker? | Guided picker with type-ahead: form, then action, then value. No command wording to learn, and no wording to misread | A typed grammar such as `close <form>`, which needs its own error handling |
-| 3 | Dates with or without a time of day? | Whole days | Store a time as well. It is cheaper to decide now than to change the columns later |
-| 4 | Its own per-club switch? | Yes, `signups_assistant`, off by default | Reuse `signups_v2`, so it appears on deploy for every club that has Sign-ups |
+| # | Question | Decision |
+| --- | --- | --- |
+| 1 | Does "payment choices" include turning payment on or off? | No, only which ways to pay a form offers. Turning payment on or off changes how money flows, so it stays in the builder |
+| 2 | Command box or guided picker? | Guided picker in v1. Typed commands come with the AI in Plan 3 |
+| 3 | Dates with or without a time of day? | Whole days on screen, instants in the database, computed on the server |
+| 4 | Its own per-club switch? | Yes, off by default, the same pattern as `signups_v2` |
+| 5 | When does Undo need a confirm? | Whenever the restored form could be public, now or later |
 
 ## Not verified
 
