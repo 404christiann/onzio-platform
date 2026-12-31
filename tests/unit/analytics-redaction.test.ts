@@ -277,3 +277,21 @@ describe("redactEvent", () => {
     expect(() => redactEvent(loop)).toThrow();
   });
 });
+
+describe("redactUrlSecrets: campaign links keep their page", () => {
+  it.each([
+    ["encoded ampersand", "https://club.example.test/?utm_source=ig&utm_campaign=Boys+%26+Girls", "https://club.example.test/?utm_source=ig&utm_campaign=[token]"],
+    ["encoded hash", "/programs?utm_campaign=%231+camp", "/programs?utm_campaign=[token]"],
+    ["encoded semicolon", "/programs?utm_campaign=camp%3B+u12", "/programs?utm_campaign=[token]"],
+    ["encoded link with a query", "/?utm_content=https%3A%2F%2Fclub.example.test%2Fa%3Fkey%3Dvalue&utm_source=ig", "/?utm_content=[token]&utm_source=ig"],
+    ["long readable slug", "/?utm_campaign=2027_spring_tryouts_u13_u14_boys_girls_instagram_story", "/?utm_campaign=2027_spring_tryouts_u13_u14_boys_girls_instagram_story"],
+    ["token under a reviewed name", `/?utm_campaign=${T}`, "/?utm_campaign=[token]"],
+    ["long unbroken lower-case value", `/?v=${"ab12".repeat(16)}`, "/?v=[token]"],
+  ])("%s", (_label, input, expected) => {
+    expect(redactUrlSecrets(input)).toBe(expected);
+  });
+
+  it.each([`/waiver/'${T}`, `/signup/status/x'${T}`, `/_clubs/alpha/waiver/'${T}'`])("redacts a token after an apostrophe: %s", (input) => {
+    expect(redactUrlSecrets(input)).not.toContain(T);
+  });
+});

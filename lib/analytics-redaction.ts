@@ -10,9 +10,10 @@ const SEPARATOR = String.raw`(?:\/|\\|%(?:25)*(?:2f|5c))`;
 
 // The only routes with a token in the path: app/%5Fclubs/[slug]/{waiver,signup/status}/[token].
 // No prefix is required, so custom domains, /_clubs/<slug>/ and /%5Fclubs/ all match. Everything after
-// the route goes, up to a literal ? # space quote or angle bracket: an encoded one is still path.
+// the route goes, up to a literal ? # space double quote or angle bracket: an encoded one is still path,
+// and so is an apostrophe, which browsers leave as it is.
 const TOKEN_ROUTE = new RegExp(
-  `(waiver|signup(?:${SEPARATOR})+status)(${SEPARATOR}[^?#\\s"'<>]*)`,
+  `(waiver|signup(?:${SEPARATOR})+status)(${SEPARATOR}[^?#\\s"<>]*)`,
   "gi",
 );
 const SPLIT_ON_SEPARATOR = new RegExp(`(${SEPARATOR})`, "i");
@@ -43,8 +44,8 @@ const REVIEWED_PARAMS = new Set([
   "paymentstatus", "waiverstatus", "spotconfirmed", "cancelled", "checkout",
   "v", "ver",
 ]);
-// As long as our tokens. No reviewed value needs to be.
-const TOKEN_LENGTH_RUN = /[A-Za-z0-9_-]{43}/;
+// As long as our tokens.
+const TOKEN_LENGTH_RUN = /[A-Za-z0-9_-]{43,}/g;
 // The app's in-page anchors are short lower-case words, which a token, a code or an id is not.
 const PLAIN_ANCHOR = /^(?=.{1,32}$)[a-z]+(?:-[a-z]+)*$/;
 const PARAM_NAME = /^[\w.+%[\]-]{1,64}$/;
@@ -75,7 +76,18 @@ function redactJwts(value: string): string {
   });
 }
 
-const looksSecret = (text: string): boolean => TOKEN_LENGTH_RUN.test(text) || redactJwts(text) !== text;
+// A long lower-case slug of separate words is a campaign name; a random token has capitals or no breaks.
+const isLongToken = (run: string): boolean => /[A-Z]/.test(run) || !/[_-]/.test(run);
+
+const looksSecret = (text: string): boolean =>
+  (text.match(TOKEN_LENGTH_RUN) ?? []).some(isLongToken) || redactJwts(text) !== text;
+
+/** Whether a value hides a delimiter behind encoding, so that decoding it would start another part. */
+function hidesDelimiter(value: string): boolean {
+  if (!value.includes("%")) return false;
+  const decoded = fullyDecode(value);
+  return decoded === null || /[?#&;]/.test(decoded);
+}
 
 /** One part of a query or fragment: kept only if it is explained, as a reviewed pair or a plain anchor. */
 function redactPart(part: string, delimiter: string): string {
@@ -86,7 +98,7 @@ function redactPart(part: string, delimiter: string): string {
   const value = part.slice(equals + 1);
   if (!PARAM_NAME.test(name) || looksSecret(name)) return REDACTED;
   if (!value || value === REDACTED) return part;
-  return REVIEWED_PARAMS.has(name.toLowerCase()) && !looksSecret(value) ? part : `${name}=${REDACTED}`;
+  return REVIEWED_PARAMS.has(name.toLowerCase()) && !looksSecret(value) && !hidesDelimiter(value) ? part : `${name}=${REDACTED}`;
 }
 
 function redactQueries(value: string): string {
