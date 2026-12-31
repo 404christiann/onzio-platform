@@ -19,7 +19,8 @@ side. Staff press Apply, and can press Undo afterwards. There is no AI in v1.
    revisions or a diff.
 5. **A stale change is never retried by itself.** On `PT409` staff get a fresh card and decide again.
 6. **Undo never wipes a later edit.** It works only while the form is still at the revision Apply produced.
-7. **Undo that would let families sign up again needs an explicit confirm**, checked on the server.
+7. **Undo that puts a form back to open, or widens an open form's dates, needs an explicit confirm**, checked on
+   the server.
 8. **The log is append-only.**
 9. **Owners and admins only, with a fresh session.**
 
@@ -108,6 +109,8 @@ type SettingsChange =
 - **One card is one form and one RPC call.** Several settings fit on one card because `save_form` saves them
   together. "Change the price and open it" is two cards: two RPC calls cannot succeed or fail as one.
 - A change that leaves the form as it is gets "Nothing to change" and no log row.
+- Price and way-to-pay changes on a form that does not take payment are refused with "Turn on payment in the form
+  builder first". `buildSaveFormRequest` drops prices from a free form, so they would otherwise vanish quietly.
 - Core questions (`is_core`) cannot be removed. The public form needs a name and an email.
 
 ## Preview
@@ -117,7 +120,7 @@ type SettingsChange =
 3. Build the exact RPC request. For settings that is the full `save_form` request at the loaded revision.
 4. Compute the card by comparing the loaded form with **that request**, not with what staff asked for, so side
    effects show up.
-5. Store the change, the request, the card, `before_revision` and two new operation ids, one for Apply and one
+5. Store the request, the change, the RPC request, the card, `before_revision` and two new operation ids, one for Apply and one
    for Undo. Return the card and the action id.
 
 If someone saves between the reads in step 1, the card could mix two versions. The form row, with its revision,
@@ -135,6 +138,8 @@ is read first, so Apply then fails with `PT409` instead of saving the mix.
 | Capacity added to a paid form | Which ways to pay are dropped, because a capped paid form takes Stripe only |
 | Question removed | Existing answers are kept |
 | Open | The publish checklist. A failed check blocks Apply and says what to fix |
+| Dates changed | The first and last day families can sign up, in the club's time zone |
+| Dates changed after the close date has passed | The form stays closed. Opening it again is a separate card |
 | Close or archive | Families can no longer sign up. Unpaid sign-ups can still pay, as today |
 
 The spots count is read at preview and can be out of date by Apply. It informs staff; the database enforces
@@ -170,10 +175,16 @@ undo.
   preview. A scheduled close counts as a change.
 - **Only the latest change can be undone.** After changes A and B, undoing B creates a new revision, so A can
   no longer be undone from the assistant. Version history in the builder still can.
-- **Undo would let families sign up again:** the server compares whether the form takes sign-ups now and would
-  after Undo, dates included. If it would start to, it answers `REOPEN_CONFIRMATION_REQUIRED` until the request
-  carries `confirmReopen: true`. This covers undoing a close, an archive and a date change. The check cannot go
-  stale, because the restore runs only at the revision that was checked.
+- **Undo would put the form back to open:** the server answers `REOPEN_CONFIRMATION_REQUIRED` until the request
+  carries `confirmReopen: true`. It asks whenever the version being restored is open and not archived, and either
+  the form now is closed, a draft or archived, or the restored dates are wider (an earlier or no open date, a
+  later or no close date). It does not matter whether families could sign up at that moment: a form with a future
+  open date, or one whose linked program is closed, would go public later by itself. The check reads only the
+  form and its snapshot, so it cannot go stale: the restore runs only at the revision that was checked.
+- **The form's close date has already passed:** Undo restores the settings but the form stays closed, by the rule
+  in [Open and close dates](#open-and-close-dates). Staff are told that instead of being asked to confirm.
+- **The old link was taken:** if another form now uses it, the RPC refuses with `FORM_SLUG_TAKEN`. Nothing is
+  written, and staff are told which link is in use and offered a new preview.
 - **An open form must still be publishable.** If a waiver was archived meanwhile, the RPC refuses and staff see
   why.
 - **One difference can remain:** a price the change added, and a family has since used, is turned off rather
@@ -191,7 +202,8 @@ Two tables, so that nothing is ever updated.
 | `club_id`, `id` | Primary key `(club_id, id)` |
 | `form_id` | Foreign key `(club_id, form_id)` to `onzio.forms`, on delete cascade |
 | `actor_id` | From `auth.uid()`, never from the request |
-| `change` | What staff asked for, as the change object. No free text is stored |
+| `request` | What staff asked for: the source (`picker` in v1) and the choices they made, as structured data. No typed search text |
+| `change` | The change object the server built from the request |
 | `rpc_request`, `card` | The exact RPC request and the card as shown |
 | `before_revision` | |
 | `apply_operation_id`, `undo_operation_id` | Unique per club |
@@ -201,10 +213,10 @@ Two tables, so that nothing is ever updated.
 
 | Column | Notes |
 | --- | --- |
-| `club_id`, `action_id`, `status` | Primary key, so recording a status twice changes nothing. Foreign key `(club_id, action_id)` |
+| `club_id`, `action_id`, `status` | Primary key, so recording a status twice changes nothing. Foreign key `(club_id, action_id)`, on delete cascade, which the archived-club purge needs |
 | `status` | `previewed`, `applied`, `undone`, `conflicted` |
 | `after_revision` | Set on `applied` and `undone` |
-| `actor_id`, `created_at` | |
+| `actor_id`, `created_at` | Who did it and when. See [Log RPCs](#log-rpcs) |
 
 The current status is the latest event. The first `previewed` event is written with the action, in one
 transaction.
@@ -212,8 +224,8 @@ transaction.
 - Row-level security: owners and admins read their own club's rows. No role except the RPC owner can write.
 - Update, delete and truncate are refused by the existing append-only trigger function. Only the archived-club
   purge can delete.
-- **No free text.** These rows cannot be erased while a club is active, so they hold only form settings, the same
-  content `form_snapshots` already keeps. Text typed into the picker's search is never sent or stored. If Plan 3
+- **No free text.** These rows cannot be erased while a club is active, so they hold only choices and form
+  settings, the same kind of content `form_snapshots` already keeps. Text typed into the picker's search is never sent or stored. If Plan 3
   wants to keep what staff typed to the AI, it needs its own store that can be erased.
 - The rows never go to analytics, server logs or error reports.
 
@@ -224,8 +236,15 @@ Called only by `assistant-log-service.ts`. They never write a form.
 - **`create_assistant_action`** checks editor access and that a snapshot exists at `before_revision`, so an
   action that could not be undone is refused at preview.
 - **`record_assistant_outcome`** does not trust its caller. For `applied` and `undone` it finds the receipt for
-  the stored operation id and takes `after_revision` from it. No receipt, no event. For `conflicted` it requires
-  that there is no Apply receipt and that the form has moved past `before_revision`.
+  the stored operation id and checks that its action and `request_hash` match the stored request. No matching
+  receipt, no event. It then takes:
+  - `after_revision` from the receipt's response
+  - `actor_id` from the form snapshot at `after_revision`, which the form RPC saved with the person who made the
+    change
+  - `created_at` from the receipt
+
+  So a repaired event names the right person and time, whoever triggers the repair. For `conflicted` it requires
+  that there is no Apply receipt and that the form has moved past `before_revision`; the actor is the caller.
 
 ### If the server stops between the write and the log
 
@@ -239,26 +258,34 @@ So an event can be late but never wrong, and the form is never written twice.
 
 ## Open and close dates
 
-New nullable columns on `onzio.forms`: `scheduled_open_at` and `scheduled_close_at` (`timestamptz`). The names
-stay clear of the existing `closed_at`, which records when a form was really closed.
+New nullable `date` columns on `onzio.forms`: `scheduled_open_on` and `scheduled_close_on`. The names stay clear
+of the existing `closed_at`, which records when a form was really closed.
 
-- **Whole days in the club's time zone.** "Closes March 14" takes sign-ups through March 14, so it is stored as
-  the start of March 15 in the club's zone. This matches tryouts, which close the day after their date.
+- **Whole days on the club's calendar.** "Closes March 14" takes sign-ups through March 14 and closes when March
+  15 starts for the club. This matches tryouts. The columns hold plain dates, compared with the existing
+  `club_today`, so they stay right if the club's time zone is corrected later.
 - **The dates limit a form that is open; they never open a draft.** Staff publish the form and it starts taking
   sign-ups on its open date. Nothing goes public without a person pressing Open.
 - **The database check is what closes the form, not the cron.** `form_accepting` also returns false before the
-  open date and from the close moment on. `submit_signup` and the public form page already call it.
+  open date and after the close date. `submit_signup` and the public form page already call it.
 - **The cron tidies up.** The repository's docs put Vercel on Hobby, where crons run once a day, so up to a day
   can pass before the stored status changes. `close_due_forms` takes each form's lock, checks again that it is
-  open and due, then sets `status = 'closed'` and `closed_at = scheduled_close_at`, adds one revision and saves
-  a snapshot with no actor. A second run finds nothing to do.
+  open and due, then sets `status = 'closed'` and `closed_at` to the moment the close date ended, adds one
+  revision and saves a snapshot with no actor. A second run finds nothing to do.
 - **Who can run it:** the route checks `CRON_SECRET` as a bearer token, like the other `/api/cron/*` routes, and
   answers 401 without it. It calls the RPC with the service-role client. Only `service_role` can execute
   `close_due_forms` and `reconcile_assistant_actions`; staff and the public cannot. The cron's module is added
   to the service-role allowlist, and the assistant never imports it.
-- **Between the close moment and the cron,** the admin shows "Closed by date", worked out from the dates.
+- **Until the cron runs,** the admin shows "Closed by date", worked out from the dates.
+- **A form past its close date counts as closed, whether or not the cron has run.** `save_form` and
+  `restore_form_snapshot` apply this under the form's lock: if the form is stored as open but its close date has
+  passed, the same write also marks it closed. For a restore, the restored close date counts too. So moving or
+  clearing a passed date never reopens a form by itself. Opening it again always takes Open.
 - **Reopening** a form whose close date has passed is refused with `FORM_CLOSE_DATE_PASSED` until the date is
   moved or cleared.
+- **Before the open date** the public form page says "Sign-ups open on March 1", not "Sign-ups closed". Today
+  `loadFormState` turns every refusal from `form_accepting` into "closed", so it gets a new `scheduled` state,
+  read from the form's dates first. If a linked program or tryout is closed, the page still says closed.
 - Program and tryout pages must read the dates too. They are cached, so a "Register" button can linger for a
   while; the form page behind it already says closed.
 - Unpaid sign-ups can still pay after the close date, as they can after a manual close today.
@@ -289,7 +316,7 @@ objects and the log depend on it.
 
 **Contains:** the columns, `form_accepting`, `save_form`, `publish_form`, `restore_form_snapshot`,
 `capture_form_snapshot`, the new `close_due_forms`, a daily cron route, date fields in the builder, the admin
-status label, and the dates in `lib/signups/linked-forms.ts`.
+status label, the public "opens on" state, and the dates in `lib/signups/linked-forms.ts`.
 
 **Safe while the previous deploy is live:**
 
@@ -304,10 +331,11 @@ status label, and the dates in `lib/signups/linked-forms.ts`.
   saves a snapshot, so the history stays true. It lives in the private ops repository and needs a `go`.
 
 **Tests:** database tests for before, at and after each date; daylight saving changes; two clubs in different
-zones; a submission racing the close; `close_due_forms` run twice and run against a concurrent edit; a save
-without the new keys; restoring an old snapshot; reopening past the close date; paying after the close date; `close_due_forms` refused to every role but
-`service_role`; the cron route refused without its secret.
-Unit tests for the day-to-instant conversion and the admin label.
+zones; a corrected time zone; a submission racing the close; `close_due_forms` run twice and
+run against a concurrent edit; a save without the new keys; restoring an old snapshot; changing a passed close date before and after the cron, with the
+same result; reopening past the close date; paying after the close date; `close_due_forms` refused to every role
+but `service_role`; the cron route refused without its secret. Unit tests for the public "opens on" state and the
+admin label.
 
 ### A2. Engine and log
 
@@ -322,11 +350,14 @@ migration sets a 5 second `lock_timeout` and rolls back rather than queue behind
 **Tests:**
 
 - Database: every role refused on direct writes; another club's rows invisible; update, delete and truncate
-  refused; an `applied` event refused without a receipt; `after_revision` taken from the receipt; the sweep run
+  refused; an `applied` event refused without a receipt; `after_revision` taken from the receipt; a repaired event
+  naming the person who made the change, not the one who triggered the repair; a receipt with another request
+  refused; the sweep run
   twice; the archived-club purge with log rows present.
 - Behavior: nothing on the form changes before Apply; Apply pressed twice writes once; an edit between preview
   and Apply gives a fresh card and keeps the edit; an edit after Apply blocks Undo and survives; undoing a
-  close, an archive or a date needs the confirm; a crash between write and log is repaired.
+  close, an archive or a narrower date needs the confirm, also with a future open date or a closed linked program;
+  undoing a link change when the old link is taken; a crash between write and log is repaired.
 - Card: each row of [What the card must say](#what-the-card-must-say).
 - Architecture: the assistant never reaches the database directly.
 - The existing form route tests pass unchanged after the move.
@@ -362,7 +393,7 @@ The spec is written with the recommended answer to each.
 | --- | --- | --- | --- |
 | 1 | Does "payment choices" include turning payment on or off for a form? | No, only which ways to pay it offers. Turning payment off also removes the form's prices, so it stays in the builder | Add a `collectPayment` change with its own warning |
 | 2 | Command box or guided picker? | Guided picker with type-ahead: form, then action, then value. No command wording to learn, and no wording to misread | A typed grammar such as `close <form>`, which needs its own error handling |
-| 3 | Dates with or without a time of day? | Whole days | Add a time field. The columns already hold one |
+| 3 | Dates with or without a time of day? | Whole days | Store a time as well. It is cheaper to decide now than to change the columns later |
 | 4 | Its own per-club switch? | Yes, `signups_assistant`, off by default | Reuse `signups_v2`, so it appears on deploy for every club that has Sign-ups |
 
 ## Not verified
