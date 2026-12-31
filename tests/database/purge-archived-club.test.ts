@@ -1,6 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
 import { Client } from "pg";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { emptyChickFilAContent } from "@/lib/chick-fil-a-content";
@@ -20,58 +18,10 @@ import { localPostgresConfig } from "../helpers/local-postgres";
 
 // Operator hard purge (onzio.purge_archived_club): one transaction that
 // deletes every row of an archived club and leaves every other club as it
-// was. Each test runs in a transaction that is rolled back, and applies the
-// migration inside it, so it runs whether or not the local database has it.
+// was. Each test runs in a transaction that is rolled back, against the
+// function the migrated database has. Never replay a migration's definition
+// here: it would replace the live one and test the wrong function.
 
-const MIGRATION = resolve(
-  __dirname,
-  "../../supabase/migrations/20261111080000_purge_archived_club.sql",
-);
-// Rose City (cinematic@2) redefines the function with its 15 tables; it
-// must win over the main definition above.
-const ROSE_CITY_MIGRATION = resolve(
-  __dirname,
-  "../../supabase/migrations/20261117020000_cinematic_purge_tables.sql",
-);
-// TELEMETRY-01 redefines it again with onzio.page_events, and TELEMETRY-02 with the three rollup
-// tables first; the latest definition must win over
-// both. Only the purge part of that migration is applied here: its tables
-// already exist in the local database.
-const TELEMETRY_MIGRATION = resolve(
-  __dirname,
-  "../../supabase/migrations/20261121230000_page_telemetry_rollups.sql",
-);
-function telemetryPurgeDefinition(): string {
-  const sql = readFileSync(TELEMETRY_MIGRATION, "utf8");
-  const start = sql.indexOf("create or replace function onzio_private.purge_archived_club");
-  if (start < 0) throw new Error("TELEMETRY-02 migration lost its purge definition");
-  return sql.slice(start);
-}
-// SIGNUPS P1 redefines it once more with the sign-up tables first and the
-// onzio.purging flag; it is the latest definition and must win over all of the
-// above. As with TELEMETRY-02, only its purge part is applied here.
-const SIGNUPS_MIGRATION = resolve(
-  __dirname,
-  "../../supabase/migrations/20261218120000_signups_expand_schema.sql",
-);
-function signupsPurgeDefinition(): string {
-  const sql = readFileSync(SIGNUPS_MIGRATION, "utf8");
-  const start = sql.indexOf("create or replace function onzio_private.purge_archived_club");
-  if (start < 0) throw new Error("SIGNUPS P1 migration lost its purge definition");
-  return sql.slice(start);
-}
-// SIGNUPS P10-1 moves tryouts, program photos and programs ahead of onzio.forms, which they now
-// reference. It is the latest definition; only its purge part is applied here.
-const PROGRAMS_LINK_MIGRATION = resolve(
-  __dirname,
-  "../../supabase/migrations/20261223120000_signups_programs_tryouts_link.sql",
-);
-function programsLinkPurgeDefinition(): string {
-  const sql = readFileSync(PROGRAMS_LINK_MIGRATION, "utf8");
-  const start = sql.indexOf("create or replace function onzio_private.purge_archived_club");
-  if (start < 0) throw new Error("SIGNUPS P10-1 migration lost its purge definition");
-  return sql.slice(start);
-}
 const OPERATOR = USER_IDS.ownerAal2;
 const LEDGERS = ["onzio.audit_events", "onzio.stripe_events", "onzio.club_exports"];
 // SIGNUPS P2: private tables whose (club_id, form_id) foreign key cascades from onzio.forms, which the
@@ -110,8 +60,6 @@ declare
   season uuid := gen_random_uuid();
   player uuid := gen_random_uuid();
   match uuid := gen_random_uuid();
-  form uuid := gen_random_uuid();
-  price uuid := gen_random_uuid();
   program uuid := gen_random_uuid();
   doc uuid := gen_random_uuid();
   digest text := repeat('d', 64);
@@ -176,11 +124,6 @@ begin
   insert into onzio.shop_carousel_photos (club_id, kit_variant, url, media_asset_id) values (c, 'home', 'https://example.com/c.png', asset);
   insert into onzio.shop_purchase_details (club_id) values (c);
 
-  insert into onzio.registration_forms (id, club_id, slug, title) values (form, c, 'join', 'Join');
-  insert into onzio.registration_form_fields (club_id, form_id, field_key, label, field_type) values (c, form, 'name', 'Name', 'name');
-  insert into onzio.registration_price_options (id, club_id, form_id, label, amount_cents) values (price, c, form, 'Full', 1000);
-  insert into onzio.registrations (club_id, form_id, answers, registrant_email, price_option_id, price_label, amount_cents, waiver_accepted_at, status_token_hash, participant_type)
-  values (c, form, '{}'::jsonb, 'parent@example.com', price, 'Full', 1000, now(), repeat('e', 64), 'adult');
   insert into onzio.programs (id, club_id, slug, display_title, hero_media_asset_id) values (program, c, 'youth', 'Youth', asset);
   insert into onzio.program_media (club_id, program_id, media_asset_id) values (c, program, asset);
   insert into onzio.tryouts (club_id, program_id, hero_media_asset_id) values (c, program, asset);
@@ -385,11 +328,6 @@ beforeEach(async () => {
   db = new Client(localPostgresConfig());
   await db.connect();
   await db.query("begin");
-  await db.query(readFileSync(MIGRATION, "utf8"));
-  await db.query(readFileSync(ROSE_CITY_MIGRATION, "utf8"));
-  await db.query(telemetryPurgeDefinition());
-  await db.query(signupsPurgeDefinition());
-  await db.query(programsLinkPurgeDefinition());
   club = randomUUID();
   slug = `purge-${club.slice(0, 8)}`;
   exportId = `export_${club}`;
