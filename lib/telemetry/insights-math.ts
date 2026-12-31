@@ -67,10 +67,30 @@ export function formatDuration(ms: number): string {
   return hours > 0 ? `${hours}:${String(minutes).padStart(2, "0")}:${seconds}` : `${minutes}:${seconds}`;
 }
 
-/** Clicks per logo view, 0..1, or null with no logo views (no rate to show). */
+/** Shown where a click rate would be when the stored numbers cannot give a true one. */
+export const CLICK_RATE_NOT_ENOUGH_DATA = "Not enough data";
+
+export type SponsorClickRate =
+  | { rate: number; reason: null }
+  /** no-logo-views: the logo was not seen. not-enough-data: more clicks than logo views. */
+  | { rate: null; reason: "no-logo-views" | "not-enough-data" };
+
+/**
+ * The one rule for a sponsor click rate, used by every place that shows one.
+ * Clicks are counted at most once per visit that saw the logo, so a rollup day
+ * never has more clicks than logo views. Days rolled up before that rule (until
+ * they are backfilled) can, and a rate over 100% would not be true, so there
+ * is no rate then, never a capped 100%.
+ */
+export function sponsorClickRate(clicks: number, logoViews: number): SponsorClickRate {
+  if (!Number.isFinite(logoViews) || logoViews <= 0) return { rate: null, reason: "no-logo-views" };
+  if (!Number.isFinite(clicks) || clicks < 0 || clicks > logoViews) return { rate: null, reason: "not-enough-data" };
+  return { rate: clicks / logoViews, reason: null };
+}
+
+/** Clicks per logo view, 0..1, or null when there is no true rate to show (see sponsorClickRate). */
 export function clickRate(clicks: number, logoViews: number): number | null {
-  if (!Number.isFinite(clicks) || !Number.isFinite(logoViews) || logoViews <= 0) return null;
-  return clicks / logoViews;
+  return sponsorClickRate(clicks, logoViews).rate;
 }
 
 /** A click rate for people to read: "4.2%"; "—" when there is none. */

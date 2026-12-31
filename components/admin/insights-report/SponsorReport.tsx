@@ -7,6 +7,7 @@ import type { SponsorSummary } from "@/components/admin/insights/classic/sponsor
 import { buttonVariants } from "@/components/ui/button";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { formatClubDate } from "@/lib/club-time";
+import { CLICK_RATE_NOT_ENOUGH_DATA, sponsorClickRate } from "@/lib/telemetry/insights-math";
 import type { BusyDay, MonthlyReport, SponsorPage } from "@/lib/telemetry/report-data";
 import { PrintButton } from "./PrintButton";
 import ResilientNativeImage from "@/components/ResilientNativeImage";
@@ -81,6 +82,19 @@ function Figure({ id, label, value, note }: { id: string; label: string; value: 
       <dd className={styles.figureValue}>{value}</dd>
       {note ? <dd className={styles.figureNote}>{note}</dd> : null}
     </div>
+  );
+}
+
+/** The rate from sponsorClickRate(), so never over 100%; a dash with the reason when there is none. */
+function ClickRateFigure({ clicks, logoViews }: { clicks: number; logoViews: number }) {
+  const { rate, reason } = sponsorClickRate(clicks, logoViews);
+  return (
+    <Figure
+      id="click-rate"
+      label="Click rate"
+      value={formatRate(rate)}
+      note={reason === "not-enough-data" ? CLICK_RATE_NOT_ENOUGH_DATA : undefined}
+    />
   );
 }
 
@@ -177,7 +191,7 @@ function SponsorSheet({
         <Figure id="logo-views" label="Logo views" value={formatCount(totals.logoViews)} />
         <Figure id="people-seen" label="People who saw it" value={formatCount(totals.viewerDays)} note="visitor-days" />
         <Figure id="clicks" label="Clicks" value={formatCount(totals.clicks)} />
-        <Figure id="click-rate" label="Click rate" value={formatRate(totals.clickRate)} />
+        <ClickRateFigure clicks={totals.clicks} logoViews={totals.logoViews} />
       </dl>
       <section className={styles.block} aria-label="Busiest days">
         <h3 className={styles.blockTitle}>Busiest days</h3>

@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { clubLogoUrl } from "@/lib/club-branding";
 import { clubToday, formatClubDate } from "@/lib/club-time";
+import { clickRate } from "@/lib/telemetry/insights-math";
 
 // TELEMETRY-05: the monthly sponsor report's data. Two halves.
 //  - Pure helpers that turn the already-rolled-up daily rows into the numbers a sponsor sees. Safe to
@@ -228,7 +229,7 @@ export function buildMonthlyReport(input: {
       name: known ? known.name : REMOVED_SPONSOR_NAME,
       logoUrl: known ? known.logo_url ?? null : null,
       removed: !known,
-      totals: { logoViews, viewerDays, clicks, clickRate: logoViews > 0 ? clicks / logoViews : null },
+      totals: { logoViews, viewerDays, clicks, clickRate: clickRate(clicks, logoViews) },
       busiestDays: busiestDates.map(([date, siteViews]) => ({
         date,
         siteViews,

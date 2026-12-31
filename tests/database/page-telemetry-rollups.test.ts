@@ -409,3 +409,99 @@ describe("onzio.rollup_page_telemetry", () => {
     await rejects(() => db.query("delete from onzio.page_daily_breakdowns"), { code: "42501" });
   });
 });
+
+// Sponsor click/view parity (20261230130000_sponsor_click_view_parity.sql): a click counts once per
+// visit that saw that sponsor's logo, so a sponsor never has more clicks than logo views. Bot and
+// prefetch hits on /r/<id> are never recorded at all (tests/contracts/page-telemetry-sponsor-redirect.test.ts).
+describe("onzio.rollup_page_telemetry sponsor clicks", () => {
+  const SC2 = "00000000-0000-4000-8000-0000000000c2";
+
+  it("counts a seen-then-clicked visit once, repeated clicks once, and a click without a logo view in its visit not at all", async () => {
+    const c = CLUB_IDS.charlie;
+    const cb = await clubToday(c);
+    // Seen, then clicked: 1 view, 1 click.
+    const seenClicked = randomUUID();
+    await seed(c, cb, { type: "logo_seen", visitor: "P1", visit: seenClicked, mins: 20, sponsor: SC });
+    await seed(c, cb, { type: "click", visitor: "P1", visit: seenClicked, mins: 19, sponsor: SC });
+    // Seen once, clicked three times in the same visit: 1 view, 1 click.
+    const repeated = randomUUID();
+    await seed(c, cb, { type: "logo_seen", visitor: "P2", visit: repeated, mins: 18, sponsor: SC });
+    for (const mins of [17, 16, 15]) await seed(c, cb, { type: "click", visitor: "P2", visit: repeated, mins, sponsor: SC });
+    // Clicked with no logo view in the visit (before the dwell, blocked beacon, direct hit): 0.
+    await seed(c, cb, { type: "click", visitor: "P3", visit: randomUUID(), mins: 14, sponsor: SC });
+    await seed(c, cb, { type: "click", visitor: "P3b", visit: randomUUID(), mins: 14, sponsor: SC });
+    // Saw another sponsor's logo, clicked this one: 0 for this one, 0 clicks for the other.
+    const other = randomUUID();
+    await seed(c, cb, { type: "logo_seen", visitor: "P4", visit: other, mins: 13, sponsor: SC2 });
+    await seed(c, cb, { type: "click", visitor: "P4", visit: other, mins: 12, sponsor: SC });
+    // A staff logo view never makes a click count.
+    const staffSeen = randomUUID();
+    await seed(c, cb, { type: "logo_seen", visitor: "P5", visit: staffSeen, mins: 11, sponsor: SC, staff: true });
+    await seed(c, cb, { type: "click", visitor: "P5", visit: staffSeen, mins: 10, sponsor: SC });
+    // Two page views in one visit saw the logo, one click: 2 views, 1 click.
+    const twoPages = randomUUID();
+    await seed(c, cb, { type: "logo_seen", visitor: "P6", visit: twoPages, mins: 9, sponsor: SC, path: "/" });
+    await seed(c, cb, { type: "logo_seen", visitor: "P6", visit: twoPages, mins: 8, sponsor: SC, path: "/news" });
+    await seed(c, cb, { type: "click", visitor: "P6", visit: twoPages, mins: 7, sponsor: SC, path: "/" });
+
+    await rollup();
+    expect(await sponsors(c, cb)).toEqual([
+      { sponsor_id: SC, logo_views: 4, logo_viewers: 3, clicks: 3 },
+      { sponsor_id: SC2, logo_views: 1, logo_viewers: 1, clicks: 0 },
+    ]);
+  });
+
+  it("matches the click to the logo view by visit, not by the click's stored path", async () => {
+    const c = CLUB_IDS.charlie;
+    const cb = await clubToday(c);
+    const visit = randomUUID();
+    await seed(c, cb, { type: "logo_seen", visitor: "Q", visit, mins: 5, sponsor: SC, path: "/news/match-report" });
+    // A missing or foreign Referer stores path '/'.
+    await seed(c, cb, { type: "click", visitor: "Q", visit, mins: 4, sponsor: SC, path: "/" });
+    await rollup();
+    expect(await sponsors(c, cb)).toEqual([{ sponsor_id: SC, logo_views: 1, logo_viewers: 1, clicks: 1 }]);
+  });
+
+  it("never stores more clicks than logo views, whatever the click traffic", async () => {
+    const c = CLUB_IDS.charlie;
+    const cb = await clubToday(c);
+    for (let index = 0; index < 12; index += 1) {
+      const visit = randomUUID();
+      const visitor = `R${index % 5}`;
+      const seenSponsor = index % 2 ? SC : SC2;
+      if (index % 3 === 0) await seed(c, cb, { type: "logo_seen", visitor, visit, mins: 30 - index, sponsor: seenSponsor });
+      for (let click = 0; click < (index % 4) + 1; click += 1) {
+        await seed(c, cb, { type: "click", visitor, visit, mins: 29 - index, sponsor: SC });
+        await seed(c, cb, { type: "click", visitor, visit, mins: 29 - index, sponsor: SC2 });
+      }
+    }
+    for (let ago = 0; ago < 3; ago += 1) {
+      await seed(c, cb, { ago, type: "click", visitor: `old${ago}`, visit: randomUUID(), mins: 1, sponsor: SC });
+    }
+    await rollup();
+    await asOwner();
+    const { rows } = await db.query(
+      "select local_date::text, sponsor_id::text, logo_views, clicks from onzio.sponsor_daily_rollups where club_id = $1",
+      [c],
+    );
+    expect(rows.length).toBeGreaterThan(0);
+    expect(rows.filter((row) => row.clicks > row.logo_views)).toEqual([]);
+    // Visits 0, 3, 6 and 9 saw a logo and clicked it, once each.
+    expect(rows.reduce((sum, row) => sum + row.clicks, 0)).toBe(4);
+  });
+
+  it("never writes to the raw events", async () => {
+    const c = CLUB_IDS.charlie;
+    const cb = await clubToday(c);
+    const visit = randomUUID();
+    await seed(c, cb, { type: "logo_seen", visitor: "T", visit, mins: 3, sponsor: SC });
+    await seed(c, cb, { type: "click", visitor: "T", visit, mins: 2, sponsor: SC });
+    await seed(c, cb, { type: "click", visitor: "T", visit, mins: 1, sponsor: SC });
+    await asOwner();
+    const raw = "select to_jsonb(e) as r from onzio.page_events e where club_id = $1 order by id";
+    const before = (await db.query(raw, [c])).rows;
+    await rollup();
+    await asOwner();
+    expect((await db.query(raw, [c])).rows).toEqual(before);
+  });
+});

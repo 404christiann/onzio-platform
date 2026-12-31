@@ -13,7 +13,7 @@ export type SponsorLine = {
   /** Logo viewers summed over days: visitor-days, never unique people. */
   viewerDays: number;
   clicks: number;
-  /** clicks / logoViews; null when the logo was never seen. */
+  /** clickRate(clicks, logoViews): null when the logo was never seen or there is no true rate. */
   clickRate: number | null;
 };
 

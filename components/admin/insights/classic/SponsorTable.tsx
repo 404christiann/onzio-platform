@@ -1,13 +1,15 @@
-import { formatCount, formatRate } from "@/lib/telemetry/insights-math";
+import { CLICK_RATE_NOT_ENOUGH_DATA, formatCount, formatRate, sponsorClickRate } from "@/lib/telemetry/insights-math";
 import type { SponsorSummary } from "./sponsor-lines";
 
 // UI-POLISH-INSIGHTS: the per-sponsor table, the main object of the Insights tab
 // and the report's summary page. Logo views, clicks and click rate, most seen
 // first, with a total row. Below 640px the rows reflow into a list. The print
 // variant is the bare table. Server rendered; the numbers come from sponsorSummary().
+// The rate always comes from sponsorClickRate(), so it is never over 100%.
 
-function Rate({ rate }: { rate: number | null }) {
-  if (rate === null) {
+function Rate({ clicks, logoViews }: { clicks: number; logoViews: number }) {
+  const { rate, reason } = sponsorClickRate(clicks, logoViews);
+  if (reason === "no-logo-views") {
     return (
       <>
         <span aria-hidden="true">—</span>
@@ -15,7 +17,24 @@ function Rate({ rate }: { rate: number | null }) {
       </>
     );
   }
+  if (reason === "not-enough-data") {
+    return (
+      <span data-click-rate="not-enough-data">
+        <span aria-hidden="true">—</span>
+        <span className="sr-only">No click rate: </span>
+        <span className="block text-[13px] font-normal text-muted-foreground">{CLICK_RATE_NOT_ENOUGH_DATA}</span>
+      </span>
+    );
+  }
   return <>{formatRate(rate)}</>;
+}
+
+/** The phone list's rate words: "4.2% click rate", "no click rate". */
+function rateWords(clicks: number, logoViews: number): string {
+  const { rate, reason } = sponsorClickRate(clicks, logoViews);
+  if (reason === "no-logo-views") return "no click rate";
+  if (reason === "not-enough-data") return `no click rate (${CLICK_RATE_NOT_ENOUGH_DATA.toLowerCase()})`;
+  return `${formatRate(rate)} click rate`;
 }
 
 const CELL = "px-4 py-3 text-right";
@@ -62,7 +81,7 @@ export function SponsorTable({
             <td className={CELL}>{formatCount(line.logoViews)}</td>
             <td className={CELL}>{formatCount(line.clicks)}</td>
             <td className={CELL}>
-              <Rate rate={line.clickRate} />
+              <Rate clicks={line.clicks} logoViews={line.logoViews} />
             </td>
           </tr>
         ))}
@@ -76,7 +95,7 @@ export function SponsorTable({
             <td className={CELL}>{formatCount(summary.logoViews)}</td>
             <td className={CELL}>{formatCount(summary.clicks)}</td>
             <td className={CELL}>
-              <Rate rate={summary.clickRate} />
+              <Rate clicks={summary.clicks} logoViews={summary.logoViews} />
             </td>
           </tr>
         </tfoot>
@@ -141,7 +160,7 @@ function PhoneList({ summary, caption }: { summary: SponsorSummary; caption: str
             </span>
             <span className="text-[13px] font-normal tabular-nums text-muted-foreground">
               {formatCount(row.clicks)} {row.clicks === 1 ? "click" : "clicks"} ·{" "}
-              {row.clickRate === null ? "no click rate" : `${formatRate(row.clickRate)} click rate`}
+              {rateWords(row.clicks, row.logoViews)}
             </span>
           </li>
         ))}
