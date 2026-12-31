@@ -4549,6 +4549,7 @@ export type Database = {
           local_date: string
           logo_viewers: number
           logo_views: number
+          rule_version: number
           sponsor_id: string
         }
         Insert: {
@@ -4557,6 +4558,7 @@ export type Database = {
           local_date: string
           logo_viewers?: number
           logo_views?: number
+          rule_version?: number
           sponsor_id: string
         }
         Update: {
@@ -4565,6 +4567,7 @@ export type Database = {
           local_date?: string
           logo_viewers?: number
           logo_views?: number
+          rule_version?: number
           sponsor_id?: string
         }
         Relationships: [
