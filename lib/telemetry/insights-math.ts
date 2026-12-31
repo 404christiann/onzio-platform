@@ -80,30 +80,75 @@ export function clicksFromViewers(clicks: number): string {
   return clicks === 1 ? "1 click from a viewer" : `${formatCount(clicks)} clicks from viewers`;
 }
 
+/** Said instead of SPONSOR_CLICKS_RULE for a month or window with older-rule rows. */
+export const SPONSOR_CLICKS_OLDER_NOTE = "Some clicks were counted with the older method, so no click rate is shown.";
+
+/** SPONSOR_CLICKS_RULE, or SPONSOR_CLICKS_OLDER_NOTE when older-rule rows are included. */
+export function sponsorClicksNote(rule: SponsorClickRule): string {
+  return rule === "current" ? SPONSOR_CLICKS_RULE : SPONSOR_CLICKS_OLDER_NOTE;
+}
+
+/** The clicks column label: "Clicks from viewers" only when every row used the current rule. */
+export function sponsorClicksLabel(rule: SponsorClickRule): string {
+  return rule === "current" ? SPONSOR_CLICKS_LABEL : "Clicks";
+}
+
+/** clicksFromViewers() under the current rule; plain "12 clicks" when older-rule rows are included. */
+export function sponsorClicksWords(clicks: number, rule: SponsorClickRule): string {
+  if (rule === "current") return clicksFromViewers(clicks);
+  return clicks === 1 ? "1 click" : `${formatCount(clicks)} clicks`;
+}
+
 /** Shown where a click rate would be when the stored numbers cannot give a true one. */
 export const CLICK_RATE_NOT_ENOUGH_DATA = "Not enough data";
+/** Shown where a click rate would be for a month or window with rows counted by the older click rule. */
+export const CLICK_RATE_OLDER_METHOD = "Counted with the older method";
+
+/**
+ * Which click rule a month or window was counted with. onzio.sponsor_daily_rollups.rule_version is 2
+ * for every row the current rollup wrote (one click per visit that saw the logo) and 1 for rows from
+ * before it. "older" when any row is not 2, so older and current numbers are never read as comparable.
+ */
+export type SponsorClickRule = "current" | "older";
+export const CURRENT_CLICK_RULE_VERSION = 2;
+
+/**
+ * The click rule of a set of rollup rows. A row counts as current only when its rule_version is
+ * exactly 2; a missing or unknown one is treated as older, never silently as current.
+ */
+export function sponsorClickRule(rows: Iterable<{ rule_version?: unknown }>): SponsorClickRule {
+  for (const row of rows) {
+    if (Number(row.rule_version) !== CURRENT_CLICK_RULE_VERSION) return "older";
+  }
+  return "current";
+}
 
 export type SponsorClickRate =
   | { rate: number; reason: null }
-  /** no-logo-views: the logo was not seen. not-enough-data: more clicks than logo views. */
-  | { rate: null; reason: "no-logo-views" | "not-enough-data" };
+  /**
+   * older-method: the month or window has rows counted with the older click rule.
+   * no-logo-views: the logo was not seen. not-enough-data: more clicks than logo views.
+   */
+  | { rate: null; reason: "older-method" | "no-logo-views" | "not-enough-data" };
 
 /**
  * The one rule for a sponsor click rate, used by every place that shows one.
- * Clicks are counted at most once per visit that saw the logo, so a rollup day
- * never has more clicks than logo views. Days rolled up before that rule (until
- * they are backfilled) can, and a rate over 100% would not be true, so there
- * is no rate then, never a capped 100%.
+ * A month or window with any row from the older click rule has no rate at all,
+ * so an old rate never sits next to a new one. Under the current rule clicks are
+ * counted at most once per visit that saw the logo, so a rollup day never has
+ * more clicks than logo views; if the numbers ever say otherwise there is no
+ * rate, never a capped 100%.
  */
-export function sponsorClickRate(clicks: number, logoViews: number): SponsorClickRate {
+export function sponsorClickRate(clicks: number, logoViews: number, rule: SponsorClickRule): SponsorClickRate {
+  if (rule !== "current") return { rate: null, reason: "older-method" };
   if (!Number.isFinite(logoViews) || logoViews <= 0) return { rate: null, reason: "no-logo-views" };
   if (!Number.isFinite(clicks) || clicks < 0 || clicks > logoViews) return { rate: null, reason: "not-enough-data" };
   return { rate: clicks / logoViews, reason: null };
 }
 
 /** Clicks per logo view, 0..1, or null when there is no true rate to show (see sponsorClickRate). */
-export function clickRate(clicks: number, logoViews: number): number | null {
-  return sponsorClickRate(clicks, logoViews).rate;
+export function clickRate(clicks: number, logoViews: number, rule: SponsorClickRule): number | null {
+  return sponsorClickRate(clicks, logoViews, rule).rate;
 }
 
 /** A click rate for people to read: "4.2%"; "—" when there is none. */

@@ -1,6 +1,16 @@
 -- Sponsor click/view parity: sponsor clicks are counted in the same unit as logo views, so a sponsor's
--- clicks can never exceed its logo views. Redefines onzio_private.rollup_page_telemetry(integer) only,
--- and gives it a sponsor-only backfill mode that only the database owner can use.
+-- clicks can never exceed its logo views. Adds onzio.sponsor_daily_rollups.rule_version, redefines
+-- onzio_private.rollup_page_telemetry(integer), and gives it a sponsor-only backfill mode that only the
+-- database owner can use.
+--
+-- Counting-rule label: onzio.sponsor_daily_rollups.rule_version smallint not null default 1, check
+-- (rule_version in (1, 2)). 1 = the older click rule (every /r/ hit that passed the bot filter), 2 = the
+-- new rule below. Every existing row gets the default, 1. Every row the rollup below writes, in normal
+-- mode (cron, service role) and in backfill mode, is written with 2. Rows the backfill does not touch
+-- (partly retained or expired days) keep 1. The report never shows a click rate for a month or window
+-- that has a row with 1 (lib/telemetry/insights-math.ts, sponsorClickRate), so old and new rates are
+-- never shown side by side. The table's existing table-level grants (select to authenticated) and its
+-- RLS policy cover the new column; no column-level grant is added.
 --
 -- Why: a click was every hit on /r/<sponsor> (app/_clubs/[slug]/r/[sponsor]/route.ts) that passed the
 -- user-agent bot and prefetch filter, and that filter is not enough. In an affected month most recorded
@@ -26,25 +36,28 @@
 --
 -- The function below is the earlier definition (20261121230000_page_telemetry_rollups.sql, section 4)
 -- with these changes only:
---   1. the clicks expression of the onzio.sponsor_daily_rollups insert (the new rule below);
+--   1. the clicks expression of the onzio.sponsor_daily_rollups insert (the new rule below), and its
+--      rule_version column, written as 2;
 --   2. the sponsor block runs first in the club loop, then "continue when v_backfill" skips the
 --      page_daily_totals and page_daily_breakdowns block (its deletes and inserts are unchanged);
 --   3. the sponsor backfill mode (below), which only the database owner can turn on.
--- Normal mode (the cron and the service role) is unchanged: same signature, default, security definer,
--- search_path, 1..7 window check, advisory lock, club selection, deletes, inserts, logo_views,
+-- Normal mode (the cron and the service role) is otherwise unchanged: same signature, default, security
+-- definer, search_path, 1..7 window check, advisory lock, club selection, deletes, inserts, logo_views,
 -- logo_viewers, return value and grants. The onzio.rollup_page_telemetry wrapper is not touched.
 --
 -- Sponsor backfill mode. Turned on only by the transaction-local setting
 --   select set_config('onzio.sponsor_rollup_backfill', 'on', true);
--- which scripts/sponsor-rollup-parity-backfill.sql sets right before it calls this function. Then:
---   * only onzio.sponsor_daily_rollups is deleted and re-inserted; page_daily_totals and
---     page_daily_breakdowns are not touched;
+-- set by an operator's backfill script right before it calls this function. The backfill script and
+-- its operating steps live in the private ops repo, not here. Then:
+--   * only onzio.sponsor_daily_rollups is deleted and re-inserted (with rule_version 2);
+--     page_daily_totals and page_daily_breakdowns are not touched;
 --   * p_days may be 1..90, and per club the window is clamped to the club-local days whose whole day
 --     is still inside raw retention, with a margin: the first day is
 --       ((now() - 90 days + 1 day) at time zone <club time zone>)::date + 1,
 --     so its local midnight is less than 89 days ago. The retention sweeps delete by occurred_at older
 --     than 90 days, so no day in the window has lost a row, even if the sweep runs during the backfill
---     or a club's time zone changed (local_date was set at write time). Older days are not touched;
+--     or a club's time zone changed (local_date was set at write time). Older days are not touched
+--     and keep rule_version 1;
 --   * clubs with sponsor events or sponsor rows in that window are recomputed;
 --   * the result also has "mode": "sponsor_backfill" and "windows": [{clubId, from, through}].
 -- Guard: the mode needs a direct owner session: no SET ROLE active (PostgREST always sets one for anon,
@@ -76,22 +89,38 @@
 -- local_date match below is therefore implied, and is kept explicit so the per-day guarantee holds on
 -- its own.
 --
--- Applying this migration changes no stored numbers. The cron rewrites the last 3 days at its next run;
--- every older day keeps its old click number until the manually run
--- scripts/sponsor-rollup-parity-backfill.sql recomputes every fully retained day through today (see its
--- header). Nothing here backfills.
+-- Applying this migration changes no stored numbers; it only labels every existing row
+-- rule_version 1. The cron rewrites the last 3 days (as rule_version 2) at its next run; every older
+-- day keeps its old click number and rule_version 1 until the manually run backfill (ops repo)
+-- recomputes every fully retained day through today. Nothing here backfills.
 --
 -- ROLLBACK NOTES (nothing here is applied automatically; in this order):
---   1. Restore the previous definition: run the "create function onzio_private.rollup_page_telemetry"
+--   1. Roll back the app code that reads rule_version first (lib/telemetry/report-data.ts and
+--      lib/telemetry/insights-data.ts select it), or step 4 breaks every sponsor report read.
+--   2. Restore the previous definition: run the "create function onzio_private.rollup_page_telemetry"
 --      statement of 20261121230000_page_telemetry_rollups.sql section 4 as "create or replace function"
---      (same text; its clicks expression is count(*) filter (where e.event_type = 'click'), and it has no
---      backfill mode), followed by the same revoke and grant as below. The backfill script then refuses
---      to run (its guard looks for the backfill mode).
---   2. If the backfill was applied, restore onzio.sponsor_daily_rollups from the CSV backup taken before
---      it, as described in the ROLLBACK NOTES of scripts/sponsor-rollup-parity-backfill.sql.
---   3. Optionally run onzio.rollup_page_telemetry(7) as the service role so the last 7 days use the old
+--      (same text; its clicks expression is count(*) filter (where e.event_type = 'click'), it does not
+--      name rule_version, so its rows get the default 1, and it has no backfill mode), followed by the
+--      same revoke and grant as below. The backfill script then refuses to run (its guard looks for the
+--      backfill mode).
+--   3. If the backfill was applied, restore onzio.sponsor_daily_rollups from the CSV backup taken before
+--      it, as described in the backfill script's rollback notes (ops repo). Do this before step 4: the
+--      backup has a rule_version column.
+--   4. Only after steps 1 to 3, drop the label (its check constraint goes with it):
+--        alter table onzio.sponsor_daily_rollups drop column rule_version;
+--   5. Optionally run onzio.rollup_page_telemetry(7) as the service role so the last 7 days use the old
 --      count again.
---   4. notify pgrst, 'reload schema';
+--   6. notify pgrst, 'reload schema';
+
+-- The counting-rule label. Existing rows get 1 (the older click rule); the rollup below writes 2.
+alter table onzio.sponsor_daily_rollups
+  add column rule_version smallint not null default 1
+    constraint sponsor_daily_rollups_rule_version check (rule_version in (1, 2));
+
+comment on column onzio.sponsor_daily_rollups.rule_version is
+  'Click counting rule of this row: 1 = older rule (every /r/ hit that passed the bot filter), 2 = one '
+  'click per visit that saw the sponsor''s logo (20261230130000_sponsor_click_view_parity.sql). The '
+  'report shows no click rate for a month or window with any row of 1.';
 
 create or replace function onzio_private.rollup_page_telemetry(
   p_days integer default 3
@@ -184,9 +213,10 @@ begin
     where r.club_id = v_club.id and r.local_date between v_start and v_today;
 
     -- Clicks use the logo view's unit: one per visit that saw this sponsor's logo (see the header).
-    -- logo_views and logo_viewers are unchanged.
+    -- logo_views and logo_viewers are unchanged. rule_version 2 labels the row with that rule, in
+    -- normal and backfill mode alike.
     insert into onzio.sponsor_daily_rollups (
-      club_id, local_date, sponsor_id, logo_views, logo_viewers, clicks
+      club_id, local_date, sponsor_id, logo_views, logo_viewers, clicks, rule_version
     )
     select
       v_club.id, e.local_date, e.sponsor_id,
@@ -206,7 +236,8 @@ begin
               and seen.event_type = 'logo_seen'
               and not seen.is_staff
           )
-      )
+      ),
+      2
     from onzio.page_events e
     where e.club_id = v_club.id
       and not e.is_staff

@@ -4,7 +4,7 @@ import { buttonVariants } from "@/components/ui/button";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { formatClubDate } from "@/lib/club-time";
 import type { InsightsResult } from "@/lib/telemetry/insights-data";
-import { SPONSOR_CLICKS_RULE, type InsightsRange } from "@/lib/telemetry/insights-math";
+import { sponsorClicksLabel, sponsorClicksNote, type InsightsRange } from "@/lib/telemetry/insights-math";
 import { reportHref, type MonthlyReport } from "@/lib/telemetry/report-data";
 import { SiteTraffic } from "./SiteTraffic";
 import { SponsorTable } from "./SponsorTable";
@@ -97,7 +97,7 @@ export function ClassicSponsorInsights({
         description={
           count === 0
             ? "Add your sponsors on the Sponsors page to count how often their logos are seen."
-            : `${count} ${count === 1 ? "sponsor" : "sponsors"} on your website. A logo view is one time a visitor had the logo on screen. ${SPONSOR_CLICKS_RULE}`
+            : `${count} ${count === 1 ? "sponsor" : "sponsors"} on your website. A logo view is one time a visitor had the logo on screen. ${sponsorClicksNote(summary.clickRule)}`
         }
         actions={
           count === 0 ? null : (
@@ -128,7 +128,7 @@ export function ClassicSponsorInsights({
           <div className="overflow-hidden rounded-xl border border-border bg-card shadow-sm">
             <SponsorTable
               summary={summary}
-              caption={`Sponsor logo views, clicks from viewers and click rate, ${report.monthLabel}`}
+              caption={`Sponsor logo views, ${sponsorClicksLabel(summary.clickRule).toLowerCase()} and click rate, ${report.monthLabel}`}
             />
           </div>
         )}

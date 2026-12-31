@@ -34,8 +34,9 @@ function totals(local_date: string, overrides: Partial<TotalsRow> = {}): TotalsR
   return { local_date, views: 0, visitors: 0, visits: 0, engaged_ms: 0, engaged_views: 0, dropped: 0, ...overrides };
 }
 
+/** A rollup row of current data: rule_version 2 unless a test says otherwise. */
 function logos(local_date: string, sponsor_id: string, overrides: Partial<SponsorRow> = {}): SponsorRow {
-  return { local_date, sponsor_id, logo_views: 0, logo_viewers: 0, clicks: 0, ...overrides };
+  return { local_date, sponsor_id, logo_views: 0, logo_viewers: 0, clicks: 0, rule_version: 2, ...overrides };
 }
 
 function report(overrides: Partial<Parameters<typeof buildMonthlyReport>[0]> = {}) {
@@ -348,7 +349,9 @@ describe("buildMonthlyReport: site traffic", () => {
         } as unknown as TotalsRow,
       ],
       sponsor: NIKE,
-      sponsorRows: [{ local_date: "2026-11-02", sponsor_id: NIKE, logo_views: "8", logo_viewers: "6", clicks: "2" } as unknown as SponsorRow],
+      sponsorRows: [
+        { local_date: "2026-11-02", sponsor_id: NIKE, logo_views: "8", logo_viewers: "6", clicks: "2", rule_version: "2" } as unknown as SponsorRow,
+      ],
     });
     expect(result.site).toEqual({
       views: 100,
@@ -456,6 +459,46 @@ describe("buildMonthlyReport: sponsor pages", () => {
   });
 });
 
+describe("buildMonthlyReport: the month's click rule (rule_version)", () => {
+  const current: SponsorRow[] = [
+    logos("2026-11-02", NIKE, { logo_views: 30, logo_viewers: 20, clicks: 3 }),
+    logos("2026-11-02", ACME, { logo_views: 40, logo_viewers: 25, clicks: 4 }),
+  ];
+
+  it("is current when every row of the month is rule_version 2, and gives true rates", () => {
+    const result = report({ sponsorRows: current });
+    expect(result.clickRule).toBe("current");
+    expect(result.pages.map((page) => page.totals.clickRate)).toEqual([0.1, 0.1]);
+    expect(report({ sponsorRows: [] }).clickRule).toBe("current");
+  });
+
+  it("is older for the whole month when any sponsor's row is rule_version 1, with no rate for anyone", () => {
+    const rows = [...current, logos("2026-11-20", ZED, { logo_views: 5, logo_viewers: 5, clicks: 1, rule_version: 1 })];
+    const all = report({ sponsorRows: rows });
+    expect(all.clickRule).toBe("older");
+    expect(all.pages.map((page) => page.totals.clickRate)).toEqual([null, null, null]);
+    // A one-sponsor page decides from the whole month too, even when its own rows are all 2.
+    const nike = report({ sponsor: NIKE, sponsorRows: rows });
+    expect(nike.clickRule).toBe("older");
+    expect(nike.pages[0].totals).toEqual({ logoViews: 30, viewerDays: 20, clicks: 3, clickRate: null });
+  });
+
+  it("treats a missing or unknown rule_version as older, never as current", () => {
+    const missing = { local_date: "2026-11-03", sponsor_id: NIKE, logo_views: 10, logo_viewers: 8, clicks: 1 } as unknown as SponsorRow;
+    expect(report({ sponsorRows: [...current, missing] }).clickRule).toBe("older");
+    for (const rule_version of [null, 0, 3, "x"]) {
+      const odd = logos("2026-11-03", NIKE, { logo_views: 10, rule_version: rule_version as unknown as number });
+      expect(report({ sponsorRows: [...current, odd] }).clickRule, String(rule_version)).toBe("older");
+    }
+  });
+
+  it("ignores rows outside the month", () => {
+    const rows = [...current, logos("2026-10-31", NIKE, { logo_views: 9, clicks: 20, rule_version: 1 })];
+    expect(report({ sponsorRows: rows }).clickRule).toBe("current");
+    expect(report({ month: "2026-10", now: NOW, sponsorRows: rows }).clickRule).toBe("older");
+  });
+});
+
 describe("buildMonthlyReport: busiest days and matches", () => {
   const month: TotalsRow[] = [
     totals("2026-11-01", { views: 10 }),
@@ -553,6 +596,7 @@ describe("buildMonthlyReport: busiest days and matches", () => {
 // The other three reads are awaited without .range(), so the query is also a thenable that answers empty.
 type StubCall = {
   table: string;
+  columns?: string;
   filters: Array<[operator: string, column: string, value: unknown]>;
   orders: Array<[column: string, ascending: boolean]>;
   range: [from: number, to: number] | null;
@@ -566,7 +610,7 @@ function stubClient(respond: (call: StubCall) => StubAnswer) {
     calls.push(call);
     const answer = () => (table === "sponsor_daily_rollups" ? respond(call) : { data: [], error: null });
     const query = {
-      select: () => query,
+      select: (columns: string) => ((call.columns = columns), query),
       eq: (column: string, value: unknown) => (call.filters.push(["eq", column, value]), query),
       gte: (column: string, value: unknown) => (call.filters.push(["gte", column, value]), query),
       lt: (column: string, value: unknown) => (call.filters.push(["lt", column, value]), query),
@@ -625,6 +669,8 @@ describe("readMonthlyReportRows: the sponsor rows are read a page at a time", ()
     await read(client);
     expect(rollupCalls()).toHaveLength(3);
     for (const call of rollupCalls()) {
+      // rule_version is read with every row, so the month's click rule is never guessed.
+      expect(call.columns).toBe("local_date,sponsor_id,logo_views,logo_viewers,clicks,rule_version");
       expect(call.filters).toEqual([
         ["eq", "club_id", CLUB],
         ["gte", "local_date", "2026-10-01"],

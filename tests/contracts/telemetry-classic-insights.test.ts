@@ -251,14 +251,15 @@ describe("Insights on the classic admin", () => {
   const month = "2026-10";
   const [seen, few, unseen] = ["a", "b", "c"].map((letter) => `${letter.repeat(8)}-0000-4000-8000-000000000000`);
 
-  function seedMonth() {
+  /** seenRule: the rule_version of the most seen sponsor's row (1 = counted with the older method). */
+  function seedMonth(seenRule = 2) {
     mocks.readReportMonths.mockResolvedValue({ status: "ready", months: [month] });
     mocks.readMonthlyReportRows.mockResolvedValue({
       status: "ready",
       totals: [{ local_date: "2026-10-05", views: 500, visitors: 300, visits: 350, engaged_ms: 0, engaged_views: 0, dropped: 0 }],
       sponsorRows: [
-        { local_date: "2026-10-05", sponsor_id: seen, logo_views: 1234567, logo_viewers: 900000, clicks: 0 },
-        { local_date: "2026-10-05", sponsor_id: few, logo_views: 50, logo_viewers: 40, clicks: 2 },
+        { local_date: "2026-10-05", sponsor_id: seen, logo_views: 1234567, logo_viewers: 900000, clicks: 0, rule_version: seenRule },
+        { local_date: "2026-10-05", sponsor_id: few, logo_views: 50, logo_viewers: 40, clicks: 2, rule_version: 2 },
       ],
       sponsors: [
         { id: unseen, name: "Rose Quarter Dental", logo_url: null },
@@ -305,6 +306,27 @@ describe("Insights on the classic admin", () => {
     expect(plain(all)).toContain("1,234,617 logo views, 2 clicks from viewers");
     expect(plain(one)).toContain("Your logo was seen 50 times on the");
     expect(plain(one)).toContain("website, with 2 clicks from visitors who saw it.");
+    for (const html of [insights, all, one]) expect(html).not.toContain("Counted with the older method");
+  });
+
+  it("hides every click rate of a month with an older-method row, on the tab, the summary and a sponsor page", async () => {
+    // Only the most seen sponsor's row is older; Tepito Tacos' own row is current.
+    seedMonth(1);
+    const plain = (html: string) => html.replace(/<!-- -->/g, "");
+    const insights = plain(await insightsPage({ month }));
+    const all = plain(await reportPage({ month, sponsor: "all" }));
+    const one = plain(await reportPage({ month, sponsor: few }));
+    for (const html of [insights, all, one]) {
+      expect(html).toContain("Counted with the older method");
+      expect(html).not.toContain("4.0%");
+      expect(html).not.toContain("clicks from viewers");
+      expect(html).not.toContain("A click counts once per visit, and only from a visitor who saw the logo.");
+    }
+    expect(insights).toContain("2 clicks · no click rate (counted with the older method)");
+    expect(insights).toContain("Some clicks were counted with the older method, so no click rate is shown.");
+    expect(all).toContain("1,234,617 logo views, 2 clicks");
+    expect(one).toContain("website, with 2 clicks, counted with the older method.");
+    expect(one).toContain('<span class="sr-only">No click rate</span>');
   });
 
   it("says when the visitor numbers fail to load, and keeps the sponsor table and link builder", async () => {

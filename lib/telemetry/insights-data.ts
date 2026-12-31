@@ -5,7 +5,9 @@ import {
   INSIGHTS_DIMENSIONS,
   INSIGHTS_TOP_LIMIT,
   insightsWindow,
+  sponsorClickRule,
   sponsorDisplayName,
+  type SponsorClickRule,
   type InsightsDimension,
   type InsightsRange,
 } from "@/lib/telemetry/insights-math";
@@ -58,7 +60,7 @@ export type InsightsSponsorRow = {
   /** logo_viewers summed over days: visitor-days. */
   logoViewerDays: number;
   clicks: number;
-  /** clicks / logoViews, null with no logo views. */
+  /** clicks / logoViews; null with no logo views or when the window has older-rule rows. */
   clickRate: number | null;
 };
 
@@ -73,6 +75,8 @@ export type InsightsData = {
   daily: InsightsDay[];
   top: Record<InsightsDimension, InsightsTopRow[]>;
   sponsors: InsightsSponsorRow[];
+  /** The click rule of the window's sponsor rows; "older" when any row is (then no click rate). */
+  sponsorClickRule: SponsorClickRule;
   matches: InsightsMatch[];
   dropped: number;
   /** Latest computed_at of the club's rollups, ISO string; null if none in range. */
@@ -148,7 +152,10 @@ export async function loadInsightsData(
       ),
       fetchAll(() =>
         inWindow(
-          db.from("sponsor_daily_rollups").select("local_date,sponsor_id,logo_views,logo_viewers,clicks").eq("club_id", clubId),
+          db
+            .from("sponsor_daily_rollups")
+            .select("local_date,sponsor_id,logo_views,logo_viewers,clicks,rule_version")
+            .eq("club_id", clubId),
         )
           .order("local_date", { ascending: true })
           .order("sponsor_id", { ascending: true }),
@@ -251,10 +258,11 @@ export async function loadInsightsData(
       if (named.error) return { status: "error" };
       for (const row of named.data ?? []) names.set(String(row.id), String(row.name ?? ""));
     }
+    const rule = sponsorClickRule(sponsorRows);
     const sponsors: InsightsSponsorRow[] = sponsorIds
       .map((sponsorId) => {
         const sum = sponsorSums.get(sponsorId)!;
-        return { sponsorId, ...sponsorDisplayName(names, sponsorId), ...sum, clickRate: clickRate(sum.clicks, sum.logoViews) };
+        return { sponsorId, ...sponsorDisplayName(names, sponsorId), ...sum, clickRate: clickRate(sum.clicks, sum.logoViews, rule) };
       })
       .sort((a, b) => b.logoViews - a.logoViews || a.name.localeCompare(b.name) || (a.sponsorId < b.sponsorId ? -1 : 1));
 
@@ -279,6 +287,7 @@ export async function loadInsightsData(
       daily,
       top,
       sponsors,
+      sponsorClickRule: rule,
       matches,
       dropped: totals.dropped,
       computedAt: computedAt === null ? null : new Date(computedAt).toISOString(),

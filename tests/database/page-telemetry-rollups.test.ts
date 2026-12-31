@@ -137,6 +137,17 @@ async function sponsors(clubId: string, date: string) {
     )
   ).rows;
 }
+/** rule_version per sponsor row of one club-local day. */
+async function ruleVersions(clubId: string, date: string) {
+  await asOwner();
+  return (
+    await db.query(
+      `select sponsor_id::text, rule_version
+       from onzio.sponsor_daily_rollups where club_id = $1 and local_date = $2::date order by sponsor_id`,
+      [clubId, date],
+    )
+  ).rows;
+}
 async function allRows(clubId: string) {
   await asOwner();
   return (
@@ -506,8 +517,8 @@ describe("onzio.rollup_page_telemetry sponsor clicks", () => {
   });
 });
 
-// Sponsor backfill mode of the same function (20261230130000_sponsor_click_view_parity.sql), used by
-// scripts/sponsor-rollup-parity-backfill.sql: owner session only, sponsor rows only, every fully retained
+// Sponsor backfill mode of the same function (20261230130000_sponsor_click_view_parity.sql), used by the
+// operator backfill script in the ops repo: owner session only, sponsor rows only, every fully retained
 // club-local day through today, older days kept.
 describe("onzio_private.rollup_page_telemetry sponsor backfill mode", () => {
   type Backfill = {
@@ -696,5 +707,94 @@ describe("onzio_private.rollup_page_telemetry sponsor backfill mode", () => {
     }
     expect((await backfill(1)).days).toBe(1);
     expect((await backfill(90)).days).toBe(90);
+  });
+
+  // The counting-rule label: 1 = the older click rule, 2 = the rule above. The report hides the click
+  // rate of any month or window with a 1 row (lib/telemetry/insights-math.ts).
+  describe("rule_version", () => {
+    it("is 1 for a row stored without it (every row present before the migration)", async () => {
+      const c = CLUB_IDS.charlie;
+      const cb = await clubToday(c);
+      await staleRow(c, cb, 40, 3, 5);
+      expect(await ruleVersions(c, await dayOf(cb, 40))).toEqual([{ sponsor_id: SC, rule_version: 1 }]);
+    });
+
+    it("is 2 for every row the normal rollup writes or recomputes, and 1 outside its window", async () => {
+      const c = CLUB_IDS.charlie;
+      const cb = await clubToday(c);
+      // A brand-new day, an old-rule row in the cron window, and an old-rule row outside it.
+      await seedDay(c, cb, 0);
+      await seedDay(c, cb, 1);
+      await staleRow(c, cb, 1, 1, 4);
+      await staleRow(c, cb, 10, 1, 4);
+      await rollup();
+      expect(await ruleVersions(c, cb)).toEqual([{ sponsor_id: SC, rule_version: 2 }]);
+      expect(await ruleVersions(c, await dayOf(cb, 1))).toEqual([{ sponsor_id: SC, rule_version: 2 }]);
+      expect(await sponsors(c, await dayOf(cb, 1))).toEqual([NEW_DAY]);
+      expect(await ruleVersions(c, await dayOf(cb, 10))).toEqual([{ sponsor_id: SC, rule_version: 1 }]);
+    });
+
+    it("is 2 for every row the backfill recomputes; rows on days it does not touch stay 1", async () => {
+      const c = CLUB_IDS.charlie;
+      const cb = await clubToday(c);
+      for (const ago of [0, 30, 85, 92, 120]) await staleRow(c, cb, ago, 1, 4);
+      for (const ago of [0, 30, 85, 92]) await seedDay(c, cb, ago);
+      await backfill();
+      for (const ago of [0, 30, 85]) {
+        expect(await ruleVersions(c, await dayOf(cb, ago)), `day -${ago}`).toEqual([{ sponsor_id: SC, rule_version: 2 }]);
+      }
+      // Partly retained (92) and fully expired (120) days keep their old-rule rows and label.
+      for (const ago of [92, 120]) {
+        expect(await ruleVersions(c, await dayOf(cb, ago)), `day -${ago}`).toEqual([{ sponsor_id: SC, rule_version: 1 }]);
+        expect(await sponsors(c, await dayOf(cb, ago))).toEqual([{ sponsor_id: SC, logo_views: 1, logo_viewers: 1, clicks: 4 }]);
+      }
+      await asOwner();
+      const { rows } = await db.query(
+        "select count(*)::int as n from onzio.sponsor_daily_rollups where club_id = $1 and local_date >= $2::date and rule_version <> 2",
+        [c, await firstRetainedDay(c)],
+      );
+      expect(rows[0].n).toBe(0);
+    });
+
+    it("accepts only 1 and 2, and is never null", async () => {
+      const c = CLUB_IDS.charlie;
+      const cb = await clubToday(c);
+      for (const value of [0, 3, -1, null]) {
+        await rejects(async () => {
+          await asOwner();
+          await db.query(
+            `insert into onzio.sponsor_daily_rollups (club_id, local_date, sponsor_id, logo_views, logo_viewers, clicks, rule_version)
+             values ($1, $2::date, $3, 1, 1, 0, $4)`,
+            [c, cb, SC, value],
+          );
+        }, { code: value === null ? "23502" : "23514" });
+      }
+      await staleRow(c, cb, 3, 1, 0);
+      await rejects(async () => {
+        await asOwner();
+        await db.query("update onzio.sponsor_daily_rollups set rule_version = 3 where club_id = $1", [c]);
+      }, { code: "23514", message: expect.stringContaining("sponsor_daily_rollups_rule_version") });
+      for (const value of [1, 2]) {
+        await asOwner();
+        await db.query("update onzio.sponsor_daily_rollups set rule_version = $2 where club_id = $1", [c, value]);
+        expect(await ruleVersions(c, await dayOf(cb, 3))).toEqual([{ sponsor_id: SC, rule_version: value }]);
+      }
+    });
+
+    it("is readable through the table's existing select grant and RLS, with no column-level grant of its own", async () => {
+      await asOwner();
+      const { rows } = await db.query(
+        `select grantee, privilege_type from information_schema.column_privileges
+         where table_schema = 'onzio' and table_name = 'sponsor_daily_rollups' and column_name = 'rule_version'
+           and grantee in ('anon', 'authenticated', 'service_role') order by grantee, privilege_type`,
+      );
+      // Column privileges here come only from the table-level grant: select to authenticated.
+      expect(rows).toEqual([{ grantee: "authenticated", privilege_type: "SELECT" }]);
+      const attacl = await db.query(
+        `select a.attacl is null as none from pg_attribute a
+         where a.attrelid = 'onzio.sponsor_daily_rollups'::regclass and a.attname = 'rule_version'`,
+      );
+      expect(attacl.rows).toEqual([{ none: true }]);
+    });
   });
 });

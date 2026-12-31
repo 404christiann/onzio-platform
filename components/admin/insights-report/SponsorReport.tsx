@@ -9,10 +9,12 @@ import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { formatClubDate } from "@/lib/club-time";
 import {
   CLICK_RATE_NOT_ENOUGH_DATA,
-  SPONSOR_CLICKS_LABEL,
-  SPONSOR_CLICKS_RULE,
-  clicksFromViewers,
+  CLICK_RATE_OLDER_METHOD,
   sponsorClickRate,
+  sponsorClicksLabel,
+  sponsorClicksNote,
+  sponsorClicksWords,
+  type SponsorClickRule,
 } from "@/lib/telemetry/insights-math";
 import type { BusyDay, MonthlyReport, SponsorPage } from "@/lib/telemetry/report-data";
 import { PrintButton } from "./PrintButton";
@@ -81,7 +83,7 @@ function Masthead({ clubName, clubLogoUrl, title }: { clubName: string; clubLogo
   );
 }
 
-function Figure({ id, label, value, note }: { id: string; label: string; value: string; note?: string }) {
+function Figure({ id, label, value, note }: { id: string; label: string; value: ReactNode; note?: string }) {
   return (
     <div className={styles.figure} data-stat={id}>
       <dt>{label}</dt>
@@ -91,9 +93,27 @@ function Figure({ id, label, value, note }: { id: string; label: string; value: 
   );
 }
 
-/** The rate from sponsorClickRate(), so never over 100%; a dash with the reason when there is none. */
-function ClickRateFigure({ clicks, logoViews }: { clicks: number; logoViews: number }) {
-  const { rate, reason } = sponsorClickRate(clicks, logoViews);
+/**
+ * The rate from sponsorClickRate() with the month's click rule, so never over 100% and never an
+ * older-method rate; a dash with the reason when there is none.
+ */
+function ClickRateFigure({ clicks, logoViews, rule }: { clicks: number; logoViews: number; rule: SponsorClickRule }) {
+  const { rate, reason } = sponsorClickRate(clicks, logoViews, rule);
+  if (reason === "older-method") {
+    return (
+      <Figure
+        id="click-rate"
+        label="Click rate"
+        value={
+          <>
+            <span aria-hidden="true">—</span>
+            <span className="sr-only">No click rate</span>
+          </>
+        }
+        note={CLICK_RATE_OLDER_METHOD}
+      />
+    );
+  }
   return (
     <Figure
       id="click-rate"
@@ -166,20 +186,28 @@ function period(report: MonthlyReport): string {
 }
 
 /**
- * The sponsor page's one sentence. A click counts only from a visitor who saw
- * the logo, so it says so; months with days counted before that rule (more
- * clicks than logo views, or clicks with no logo view) say that instead.
+ * The sponsor page's one sentence. Under the current rule a click counts only
+ * from a visitor who saw the logo, so it says so. A month with rows counted by
+ * the older method (rule from MonthlyReport.clickRule) says that instead, and
+ * never claims the clicks came from visitors who saw the logo.
  */
-export function sponsorSentence(logoViews: number, clicks: number, clubName: string, monthLabel: string): string {
-  const before = "counted before a click needed a logo view.";
+export function sponsorSentence(
+  logoViews: number,
+  clicks: number,
+  clubName: string,
+  monthLabel: string,
+  rule: SponsorClickRule,
+): string {
+  // Clicks over logo views (or with none) cannot come from the current rule, so they get the older words too.
+  const older = rule !== "current" || clicks > logoViews;
+  const clickCount = clicks === 1 ? "1 click" : `${formatCount(clicks)} clicks`;
   if (logoViews === 0) {
     const notSeen = `Your logo was not seen on the ${clubName} website in ${monthLabel}.`;
     if (clicks === 0) return notSeen;
-    return `${notSeen} ${clicks === 1 ? "1 click was" : `${formatCount(clicks)} clicks were`} ${before}`;
+    return `${notSeen} ${clickCount} ${clicks === 1 ? "was" : "were"} counted with the older method.`;
   }
   const seen = `Your logo was seen ${formatCount(logoViews)} ${logoViews === 1 ? "time" : "times"} on the ${clubName} website`;
-  // clicks > logoViews >= 1, so there are at least two clicks here.
-  if (clicks > logoViews) return `${seen}. Some of its ${formatCount(clicks)} clicks were ${before}`;
+  if (older) return clicks === 0 ? `${seen}, with no clicks.` : `${seen}, with ${clickCount}, counted with the older method.`;
   if (clicks === 0) return `${seen}, with no clicks from visitors who saw it.`;
   return `${seen}, with ${clicks === 1 ? "1 click from a visitor" : `${formatCount(clicks)} clicks from visitors`} who saw it.`;
 }
@@ -196,9 +224,9 @@ function SponsorSheet({
   clubLogoUrl: string;
 }) {
   const { totals } = page;
-  const seen = sponsorSentence(totals.logoViews, totals.clicks, clubName, report.monthLabel);
-  // Only days counted before clicks needed a logo view can give more clicks than logo views.
-  const olderCount = totals.clicks > totals.logoViews;
+  // The whole month's rule, so a one-sponsor page agrees with the summary of the same month.
+  const rule = report.clickRule;
+  const seen = sponsorSentence(totals.logoViews, totals.clicks, clubName, report.monthLabel, rule);
   return (
     <section className={styles.sheet} data-report-page aria-label={`${page.name}, ${report.monthLabel}`}>
       <Masthead clubName={clubName} clubLogoUrl={clubLogoUrl} title={`Sponsor report · ${period(report)}`} />
@@ -216,11 +244,11 @@ function SponsorSheet({
         <Figure id="people-seen" label="People who saw it" value={formatCount(totals.viewerDays)} note="visitor-days" />
         <Figure
           id="clicks"
-          label={SPONSOR_CLICKS_LABEL}
+          label={sponsorClicksLabel(rule)}
           value={formatCount(totals.clicks)}
-          note={olderCount ? "includes older counts" : "once per visit"}
+          note={rule === "current" ? "once per visit" : "older method"}
         />
-        <ClickRateFigure clicks={totals.clicks} logoViews={totals.logoViews} />
+        <ClickRateFigure clicks={totals.clicks} logoViews={totals.logoViews} rule={rule} />
       </dl>
       <section className={styles.block} aria-label="Busiest days">
         <h3 className={styles.blockTitle}>Busiest days</h3>
@@ -254,16 +282,16 @@ function SummarySheet({
       <div>
         <h2 className={styles.title}>
           {formatCount(summary.logoViews)} logo {summary.logoViews === 1 ? "view" : "views"},{" "}
-          {clicksFromViewers(summary.clicks)}
+          {sponsorClicksWords(summary.clicks, summary.clickRule)}
         </h2>
         <p className={styles.text}>
-          For your own records. Send each sponsor their own page. {SPONSOR_CLICKS_RULE}
+          For your own records. Send each sponsor their own page. {sponsorClicksNote(summary.clickRule)}
         </p>
       </div>
       <div className={styles.summaryTable}>
         <SponsorTable
           summary={summary}
-          caption={`Sponsor logo views, clicks from viewers and click rate, ${report.monthLabel}`}
+          caption={`Sponsor logo views, ${sponsorClicksLabel(summary.clickRule).toLowerCase()} and click rate, ${report.monthLabel}`}
           variant="print"
         />
       </div>

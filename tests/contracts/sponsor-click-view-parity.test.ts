@@ -3,21 +3,23 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
 // Sponsor click/view parity: a sponsor click counts once per visit that saw that sponsor's logo, so a
-// sponsor can never have more clicks than logo views. The backfill script recomputes older days by
-// calling the cron's own function in its sponsor backfill mode. There is no database on every machine,
-// so this file pins the SQL itself; tests/database/page-telemetry-rollups.test.ts runs it in CI. The
-// /r/<id> route keeps recording every hit (tests/contracts/page-telemetry-sponsor-redirect.test.ts).
+// sponsor can never have more clicks than logo views, and every row the rollup writes is labelled
+// rule_version 2. Older days are recomputed by an operator script that lives in the private ops repo
+// (never in this public repo) and calls the cron's own function in its sponsor backfill mode. There is
+// no database on every machine, so this file pins the SQL itself;
+// tests/database/page-telemetry-rollups.test.ts runs it in CI. The /r/<id> route keeps recording every
+// hit (tests/contracts/page-telemetry-sponsor-redirect.test.ts).
 
 const ROOT = process.cwd();
 const MIGRATIONS = resolve(ROOT, "supabase/migrations");
 const PARITY = "20261230130000_sponsor_click_view_parity.sql";
 const ORIGINAL = "20261121230000_page_telemetry_rollups.sql";
-const BACKFILL = "scripts/sponsor-rollup-parity-backfill.sql";
+/** Where the operator backfill script used to live. It must not be in the public repo. */
+const REMOVED_BACKFILL = "scripts/sponsor-rollup-parity-backfill.sql";
 
 const read = (path: string) => readFileSync(path, "utf8");
 const migration = read(resolve(MIGRATIONS, PARITY));
 const original = read(resolve(MIGRATIONS, ORIGINAL));
-const backfill = read(resolve(ROOT, BACKFILL));
 const migrationFiles = readdirSync(MIGRATIONS).filter((file) => file.endsWith(".sql")).sort();
 
 /** SQL without full-line comments, whitespace collapsed. */
@@ -103,9 +105,15 @@ describe("sponsor click/view parity migration", () => {
     const oldSponsor = between(before, SPONSOR_INSERT, "end loop;");
     const newSponsor = between(after, SPONSOR_INSERT, CONTINUE);
     expect(between(oldSponsor, LOGO_VIEWERS, SPONSOR_FROM).slice(LOGO_VIEWERS.length).trim()).toBe(OLD_CLICKS);
-    expect(between(newSponsor, LOGO_VIEWERS, SPONSOR_FROM).slice(LOGO_VIEWERS.length).trim()).toBe(NEW_CLICKS);
-    // The only change to the sponsor insert is the clicks expression.
-    expect(newSponsor.replace(NEW_CLICKS, OLD_CLICKS)).toBe(oldSponsor);
+    // The new clicks expression, then rule_version 2 for every row written.
+    expect(between(newSponsor, LOGO_VIEWERS, SPONSOR_FROM).slice(LOGO_VIEWERS.length).trim()).toBe(`${NEW_CLICKS}, 2`);
+    // The only changes to the sponsor insert are the clicks expression and the rule_version label.
+    expect(newSponsor).toContain(`${SPONSOR_INSERT} ( club_id, local_date, sponsor_id, logo_views, logo_viewers, clicks, rule_version ) select`);
+    expect(
+      newSponsor
+        .replace(`${NEW_CLICKS}, 2`, OLD_CLICKS)
+        .replace("logo_viewers, clicks, rule_version )", "logo_viewers, clicks )"),
+    ).toBe(oldSponsor);
     // No path or placement in the key: a click with a missing or foreign Referer stores path '/'.
     expect(NEW_CLICKS).not.toMatch(/path/);
     // One sponsor insert, so the cron and the backfill share it.
@@ -151,17 +159,49 @@ describe("sponsor click/view parity migration", () => {
     expect(after).toContain("v_start := greatest(v_start, (v_retained_after at time zone v_club.time_zone)::date + 1);");
   });
 
-  it("only redefines the private rollup, never writes raw events, and grants nothing new", () => {
+  it("only adds rule_version and redefines the private rollup, never writes raw events, and grants nothing new", () => {
     const sql = normalize(migration);
     expect([...sql.matchAll(/create (?:or replace )?function ([^\s(]+)/g)].map((match) => match[1])).toEqual([
       "onzio_private.rollup_page_telemetry",
     ]);
     expect(sql).not.toMatch(/(update|delete from|truncate|insert into) onzio\.page_events\b/);
-    expect(sql).not.toMatch(/\b(alter|drop) (table|function)\b/);
+    // The one table change: the rule_version column, before the function that writes it.
+    expect([...sql.matchAll(/\balter table [^;]+;/g)].map((match) => match[0])).toEqual([
+      "alter table onzio.sponsor_daily_rollups add column rule_version smallint not null default 1 constraint sponsor_daily_rollups_rule_version check (rule_version in (1, 2));",
+    ]);
+    expect(sql.indexOf("add column rule_version")).toBeLessThan(sql.search(DEFINES_ROLLUP));
+    expect(sql).not.toMatch(/\bdrop (table|function|column|policy)\b/);
+    expect(sql).not.toMatch(/\b(create|alter) policy\b/);
+    // Table-level grants already cover the new column: no table or column grant or revoke is added.
     expect([...sql.matchAll(/\bgrant [^;]+;/g)].map((match) => match[0])).toEqual([
       "grant execute on function onzio_private.rollup_page_telemetry(integer) to service_role;",
     ]);
+    expect(sql).not.toMatch(/\b(grant|revoke) [^;]*\bon (table )?onzio\.sponsor_daily_rollups\b/);
+    expect(sql).not.toMatch(/\b(grant|revoke) \w+ \(/);
     expect(migration).toMatch(/ROLLBACK NOTES/);
+  });
+
+  it("labels existing rows 1 and rows the rollup writes 2, in normal and backfill mode, and says how to roll it back", () => {
+    const text = header(migration).replace(/\s*--\s*/g, " ");
+    expect(text).toMatch(/Every existing row gets the default, 1\./);
+    expect(text).toMatch(/in normal mode \(cron, service role\) and in backfill mode, is written with 2/);
+    expect(text).toMatch(/Rows the backfill does not touch \(partly retained or expired days\) keep 1/);
+    // Rollback: the app code and the old function first, the CSV restore, then the column.
+    const notes = text.slice(text.indexOf("ROLLBACK NOTES"));
+    expect(notes).toContain("alter table onzio.sponsor_daily_rollups drop column rule_version;");
+    expect(notes.indexOf("Roll back the app code")).toBeLessThan(notes.indexOf("Restore the previous definition"));
+    expect(notes.indexOf("Restore the previous definition")).toBeLessThan(notes.indexOf("drop column rule_version"));
+    expect(notes.indexOf("CSV backup")).toBeLessThan(notes.indexOf("drop column rule_version"));
+  });
+
+  it("keeps operator steps and the backfill script's path out of the public migration", () => {
+    expect(migration).not.toContain("scripts/");
+    expect(migration).not.toMatch(/\bpsql\b|\\copy|OPERATING STEPS|DB_URL/);
+    expect(header(migration)).toMatch(/backfill script and\s*\n--\s*its operating steps live in the private ops repo/);
+  });
+
+  it("names no club, sponsor or other id", () => {
+    expect(migration).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i);
   });
 
   it("explains the automated clicks and why there is no write-time flag", () => {
@@ -174,7 +214,7 @@ describe("sponsor click/view parity migration", () => {
 });
 
 describe("the backfill and the cron share one function", () => {
-  const sql = normalize(backfill);
+  const after = rollupDefinition(migration);
 
   it("the cron calls onzio.rollup_page_telemetry, which calls onzio_private.rollup_page_telemetry", () => {
     const rollup = read(resolve(ROOT, "lib/telemetry/rollup.ts"));
@@ -184,82 +224,45 @@ describe("the backfill and the cron share one function", () => {
     expect(wrapper).toContain("as $$ select onzio_private.rollup_page_telemetry(p_days); $$;");
   });
 
-  it("the backfill calls that same function in backfill mode and has no counting logic of its own", () => {
-    expect(sql).toContain(
-      "select set_config('onzio.sponsor_rollup_backfill', 'on', true) as backfill_mode; create temporary table parity_result on commit drop as select onzio_private.rollup_page_telemetry(90) as result; select set_config('onzio.sponsor_rollup_backfill', 'off', true) as backfill_mode;",
-    );
-    expect(sql.match(/rollup_page_telemetry\(\d+\)/g)).toEqual(["rollup_page_telemetry(90)"]);
-    // No click rule, no raw events, no writes of its own (only temporary tables).
-    for (const banned of ["page_events", "event_type", "visit_id", "visitor_hash", "logo_seen", "count(distinct"]) {
-      expect(sql, banned).not.toContain(banned);
-    }
-    expect(sql).not.toMatch(/\b(insert into|delete from|update|truncate)\b/);
-    expect(sql).not.toMatch(/\b(alter|drop) (table|function|index|view|schema)\b/);
-    expect(sql).not.toMatch(/\bcreate (table|function|index|or replace)\b/);
+  it("backfill mode is a setting of that same function: one sponsor delete and insert, one click rule and one label for both modes", () => {
+    // The mode only widens the window and the club selection; the sponsor rows are written once.
+    expect(after.split(SPONSOR_DELETE)).toHaveLength(2);
+    expect(after.split(SPONSOR_INSERT)).toHaveLength(2);
+    expect(after.split(NEW_CLICKS)).toHaveLength(2);
+    // The insert sits outside any "if v_backfill" branch: it comes after the window is set and before
+    // the only place the modes part, "continue when v_backfill".
+    const loop = between(after, "v_clubs := v_clubs + 1;", CONTINUE);
+    expect(loop).toContain(SPONSOR_INSERT);
+    expect(loop).not.toMatch(/\bif\b[^;]*v_backfill/);
+    expect(between(after, SPONSOR_INSERT, CONTINUE)).toContain(`${NEW_CLICKS}, 2 from onzio.page_events e`);
+    // No other migration defines a backfill mode or writes sponsor rollups with their own rule.
+    const others = migrationFiles.filter((file) => file !== PARITY).map((file) => normalize(read(resolve(MIGRATIONS, file))));
+    expect(others.filter((sql) => sql.includes("onzio.sponsor_rollup_backfill"))).toEqual([]);
+    expect(others.filter((sql) => sql.includes("rule_version"))).toEqual([]);
   });
 });
 
-describe("sponsor rollup parity backfill script", () => {
-  const sql = normalize(backfill);
-  const top = header(backfill);
+describe("the operator backfill script is not in the public repo", () => {
+  /** Every file under a directory, relative to the repo root. */
+  const filesUnder = (directory: string): string[] =>
+    existsSync(resolve(ROOT, directory))
+      ? readdirSync(resolve(ROOT, directory), { recursive: true, encoding: "utf8" }).map((file) => `${directory}/${file}`)
+      : [];
 
-  it("lives outside supabase/ so no deploy or db push applies it", () => {
-    expect(existsSync(resolve(ROOT, BACKFILL))).toBe(true);
-    expect(BACKFILL.startsWith("supabase/")).toBe(false);
-    expect(migrationFiles.some((file) => /parity_backfill|rollup-parity/.test(file))).toBe(false);
+  it("has no copy at its old path or anywhere under scripts/, supabase/, docs/, lib/ or tests/", () => {
+    expect(existsSync(resolve(ROOT, REMOVED_BACKFILL))).toBe(false);
+    const files = ["scripts", "supabase", "docs", "lib", "tests"].flatMap(filesUnder);
+    expect(files.filter((file) => /parity[-_]backfill/i.test(file))).toEqual([]);
   });
 
-  it("aborts on error and is a dry run unless apply=1; any other value fails before anything runs", () => {
-    expect(sql.startsWith("\\set ON_ERROR_STOP on \\if :{?apply} \\else \\set apply 0 \\endif begin;")).toBe(true);
-    expect(sql).toContain("if current_setting('onzio.sponsor_parity_apply') not in ('0', '1') then raise exception");
-    expect(sql).toContain("select case when :'apply' = '1' then 'on' else 'off' end as apply_on \\gset");
-    // The validation comes before the lock and the run.
-    expect(sql.indexOf("not in ('0', '1')")).toBeLessThan(sql.indexOf("pg_advisory_xact_lock"));
-    expect(sql.indexOf("not in ('0', '1')")).toBeLessThan(sql.indexOf("rollup_page_telemetry(90)"));
-    // The only commit is behind the apply switch; otherwise it rolls back.
-    expect(sql.match(/\bcommit;/g)).toHaveLength(1);
-    expect(sql).toMatch(/\\if :apply_on commit; \\echo '[^']*' \\else rollback; \\echo '[^']*' \\endif$/);
-  });
-
-  it("checks the migration, takes the cron's lock, and aborts if anything but the recomputed sponsor rows changed", () => {
-    expect(sql).toContain("pg_get_functiondef('onzio_private.rollup_page_telemetry(integer)'::regprocedure)");
-    expect(sql).toContain("'onzio.sponsor_rollup_backfill' in pg_get_functiondef");
-    expect(sql.indexOf("pg_advisory_xact_lock(hashtextextended('onzio.rollup_page_telemetry', 0))")).toBeLessThan(
-      sql.indexOf("create temporary table parity_before"),
-    );
-    expect(sql).toContain("raise exception 'page_daily_totals or page_daily_breakdowns changed; aborting'");
-    expect(sql).toContain("raise exception 'a sponsor row outside the recompute windows changed; aborting'");
-    expect(sql).toContain("raise exception 'the rollup did not run in sponsor backfill mode'");
-  });
-
-  it("reports before/after rows and per-sponsor, per-month old vs new logo views and clicks, with partial and unchanged months", () => {
-    for (const column of ["rows_before_total", "rows_after_total", "rows_with_more_clicks_than_views_in_windows"]) {
-      expect(sql).toContain(` as ${column}`);
+  it("is not named by the migration, the rollup code or the tests that cover them", () => {
+    for (const file of [
+      `supabase/migrations/${PARITY}`,
+      "lib/telemetry/rollup.ts",
+      "lib/telemetry/insights-math.ts",
+      "tests/database/page-telemetry-rollups.test.ts",
+    ]) {
+      expect(read(resolve(ROOT, file)), file).not.toContain("sponsor-rollup-parity-backfill");
     }
-    for (const column of ["old_logo_views", "new_logo_views", "old_clicks", "new_clicks"]) {
-      expect(sql).toContain(`sum(j.${column}) as ${column}`);
-    }
-    expect(sql).toContain("'unchanged: older than full raw retention'");
-    expect(sql).toContain("'partial: recomputed from '");
-  });
-
-  it("documents the numbered operating steps, exact commands, retention edge, cron window and rollback", () => {
-    expect(top).toMatch(/OPERATING STEPS/);
-    const steps = [...top.matchAll(/^-- {3}(\d)\. /gm)].map((match) => Number(match[1]));
-    expect(steps).toEqual([1, 2, 3, 4, 5]);
-    expect(top).toContain("psql \"$DB_URL\" -X -v ON_ERROR_STOP=1 -f scripts/sponsor-rollup-parity-backfill.sql");
-    expect(top).toContain("psql \"$DB_URL\" -X -v ON_ERROR_STOP=1 -v apply=1 -f scripts/sponsor-rollup-parity-backfill.sql");
-    expect(top).toMatch(/\\copy \(select club_id, local_date, sponsor_id, logo_views, logo_viewers, clicks from onzio\.sponsor_daily_rollups[^)]*\) to '[^']+\.csv' with \(format csv, header\)/);
-    expect(top.indexOf("Dry run")).toBeLessThan(top.indexOf("Back up"));
-    expect(top.indexOf("Back up")).toBeLessThan(top.indexOf("Only after a go"));
-    expect(top).toMatch(/No separate cron run is needed before/);
-    expect(top).toMatch(/RETENTION EDGE/);
-    expect(top).toMatch(/ROLLBACK NOTES/);
-  });
-
-  it("names no club, sponsor or other id", () => {
-    const uuid = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
-    expect(backfill).not.toMatch(uuid);
-    expect(migration).not.toMatch(uuid);
   });
 });

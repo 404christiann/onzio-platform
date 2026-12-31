@@ -1,4 +1,4 @@
-import { clickRate } from "@/lib/telemetry/insights-math";
+import { clickRate, type SponsorClickRule } from "@/lib/telemetry/insights-math";
 import type { MonthlyReport, SponsorListing, TotalsRow } from "@/lib/telemetry/report-data";
 
 // UI-POLISH-INSIGHTS: what the Insights tab and the report's summary page show
@@ -13,7 +13,7 @@ export type SponsorLine = {
   /** Logo viewers summed over days: visitor-days, never unique people. */
   viewerDays: number;
   clicks: number;
-  /** clickRate(clicks, logoViews): null when the logo was never seen or there is no true rate. */
+  /** null when the logo was never seen, the month has older-rule rows, or there is no true rate. */
   clickRate: number | null;
 };
 
@@ -22,6 +22,8 @@ export type SponsorSummary = {
   logoViews: number;
   clicks: number;
   clickRate: number | null;
+  /** The month's click rule (MonthlyReport.clickRule); every rate in the table follows it. */
+  clickRule: SponsorClickRule;
 };
 
 /**
@@ -55,7 +57,13 @@ export function sponsorSummary(report: MonthlyReport, listed: readonly SponsorLi
   lines.sort((a, b) => b.logoViews - a.logoViews || b.clicks - a.clicks || a.name.localeCompare(b.name, "en"));
   const logoViews = lines.reduce((sum, line) => sum + line.logoViews, 0);
   const clicks = lines.reduce((sum, line) => sum + line.clicks, 0);
-  return { lines, logoViews, clicks, clickRate: clickRate(clicks, logoViews) };
+  return {
+    lines,
+    logoViews,
+    clicks,
+    clickRate: clickRate(clicks, logoViews, report.clickRule),
+    clickRule: report.clickRule,
+  };
 }
 
 /** The month name people say: "November", or "November 2025" for another year. */

@@ -120,15 +120,15 @@ async function seed(client: Client): Promise<void> {
   }
   for (const [clubId, date, sponsorId, logoViews, logoViewers, clicks] of ROLLUPS) {
     await client.query(
-      `insert into onzio.sponsor_daily_rollups (club_id, local_date, sponsor_id, logo_views, logo_viewers, clicks)
-       values ($1, $2, $3, $4, $5, $6)`,
+      `insert into onzio.sponsor_daily_rollups (club_id, local_date, sponsor_id, logo_views, logo_viewers, clicks, rule_version)
+       values ($1, $2, $3, $4, $5, $6, 2)`,
       [clubId, date, sponsorId, logoViews, logoViewers, clicks],
     );
   }
   // Sponsor n logs n logo views and n logo viewers on each of the month's days (2002-12-01 to 2002-12-31).
   await client.query(
-    `insert into onzio.sponsor_daily_rollups (club_id, local_date, sponsor_id, logo_views, logo_viewers, clicks)
-     select $1::uuid, $2::date + d, ('f0000003-0000-4000-8000-0001' || lpad(n::text, 8, '0'))::uuid, n, n, 0
+    `insert into onzio.sponsor_daily_rollups (club_id, local_date, sponsor_id, logo_views, logo_viewers, clicks, rule_version)
+     select $1::uuid, $2::date + d, ('f0000003-0000-4000-8000-0001' || lpad(n::text, 8, '0'))::uuid, n, n, 0, 2
      from generate_series(1, $3::int) as n, generate_series(0, $4::int - 1) as d`,
     [ALPHA, `${BIG_MONTH}-01`, BIG_SPONSORS, BIG_DAYS],
   );

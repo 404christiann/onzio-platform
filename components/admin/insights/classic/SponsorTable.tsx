@@ -1,10 +1,12 @@
 import {
   CLICK_RATE_NOT_ENOUGH_DATA,
-  SPONSOR_CLICKS_LABEL,
-  clicksFromViewers,
+  CLICK_RATE_OLDER_METHOD,
   formatCount,
   formatRate,
   sponsorClickRate,
+  sponsorClicksLabel,
+  sponsorClicksWords,
+  type SponsorClickRule,
 } from "@/lib/telemetry/insights-math";
 import type { SponsorSummary } from "./sponsor-lines";
 
@@ -12,11 +14,21 @@ import type { SponsorSummary } from "./sponsor-lines";
 // and the report's summary page. Logo views, clicks from viewers and click rate,
 // most seen first, with a total row. Below 640px the rows reflow into a list. The
 // print variant is the bare table. Server rendered; the numbers come from
-// sponsorSummary(). The rate always comes from sponsorClickRate(), so it is never
-// over 100%. Clicks are labelled with SPONSOR_CLICKS_LABEL everywhere.
+// sponsorSummary(). The rate always comes from sponsorClickRate() with the
+// month's click rule, so it is never over 100% and a month with older-rule rows
+// shows no rate at all. Clicks are labelled with sponsorClicksLabel() everywhere.
 
-function Rate({ clicks, logoViews }: { clicks: number; logoViews: number }) {
-  const { rate, reason } = sponsorClickRate(clicks, logoViews);
+function Rate({ clicks, logoViews, rule }: { clicks: number; logoViews: number; rule: SponsorClickRule }) {
+  const { rate, reason } = sponsorClickRate(clicks, logoViews, rule);
+  if (reason === "older-method") {
+    return (
+      <span data-click-rate="older-method">
+        <span aria-hidden="true">—</span>
+        <span className="sr-only">No click rate: </span>
+        <span className="block text-[13px] font-normal text-muted-foreground">{CLICK_RATE_OLDER_METHOD}</span>
+      </span>
+    );
+  }
   if (reason === "no-logo-views") {
     return (
       <>
@@ -38,8 +50,9 @@ function Rate({ clicks, logoViews }: { clicks: number; logoViews: number }) {
 }
 
 /** The phone list's rate words: "4.2% click rate", "no click rate". */
-function rateWords(clicks: number, logoViews: number): string {
-  const { rate, reason } = sponsorClickRate(clicks, logoViews);
+function rateWords(clicks: number, logoViews: number, rule: SponsorClickRule): string {
+  const { rate, reason } = sponsorClickRate(clicks, logoViews, rule);
+  if (reason === "older-method") return `no click rate (${CLICK_RATE_OLDER_METHOD.toLowerCase()})`;
   if (reason === "no-logo-views") return "no click rate";
   if (reason === "not-enough-data") return `no click rate (${CLICK_RATE_NOT_ENOUGH_DATA.toLowerCase()})`;
   return `${formatRate(rate)} click rate`;
@@ -70,7 +83,7 @@ export function SponsorTable({
             Logo views
           </th>
           <th scope="col" className={`${CELL} py-2 font-medium`}>
-            {SPONSOR_CLICKS_LABEL}
+            {sponsorClicksLabel(summary.clickRule)}
           </th>
           <th scope="col" className={`${CELL} py-2 font-medium`}>
             Click rate
@@ -89,7 +102,7 @@ export function SponsorTable({
             <td className={CELL}>{formatCount(line.logoViews)}</td>
             <td className={CELL}>{formatCount(line.clicks)}</td>
             <td className={CELL}>
-              <Rate clicks={line.clicks} logoViews={line.logoViews} />
+              <Rate clicks={line.clicks} logoViews={line.logoViews} rule={summary.clickRule} />
             </td>
           </tr>
         ))}
@@ -103,7 +116,7 @@ export function SponsorTable({
             <td className={CELL}>{formatCount(summary.logoViews)}</td>
             <td className={CELL}>{formatCount(summary.clicks)}</td>
             <td className={CELL}>
-              <Rate clicks={summary.clicks} logoViews={summary.logoViews} />
+              <Rate clicks={summary.clicks} logoViews={summary.logoViews} rule={summary.clickRule} />
             </td>
           </tr>
         </tfoot>
@@ -167,7 +180,8 @@ function PhoneList({ summary, caption }: { summary: SponsorSummary; caption: str
               </span>
             </span>
             <span className="text-[13px] font-normal tabular-nums text-muted-foreground">
-              {clicksFromViewers(row.clicks)} · {rateWords(row.clicks, row.logoViews)}
+              {sponsorClicksWords(row.clicks, summary.clickRule)} ·{" "}
+              {rateWords(row.clicks, row.logoViews, summary.clickRule)}
             </span>
           </li>
         ))}

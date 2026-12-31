@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { clubLogoUrl } from "@/lib/club-branding";
 import { clubToday, formatClubDate } from "@/lib/club-time";
-import { clickRate } from "@/lib/telemetry/insights-math";
+import { clickRate, sponsorClickRule, type SponsorClickRule } from "@/lib/telemetry/insights-math";
 
 // TELEMETRY-05: the monthly sponsor report's data. Two halves.
 //  - Pure helpers that turn the already-rolled-up daily rows into the numbers a sponsor sees. Safe to
@@ -23,7 +23,15 @@ export type TotalsRow = {
   engaged_views: number;
   dropped: number;
 };
-export type SponsorRow = { local_date: string; sponsor_id: string; logo_views: number; logo_viewers: number; clicks: number };
+/** rule_version: 2 for rows the current click rule wrote, 1 for older ones (see sponsorClickRule). */
+export type SponsorRow = {
+  local_date: string;
+  sponsor_id: string;
+  logo_views: number;
+  logo_viewers: number;
+  clicks: number;
+  rule_version: number;
+};
 export type SponsorListing = { id: string; name: string; logo_url: string | null };
 export type MatchRow = { date: string; opponent: string; home: boolean | null };
 
@@ -124,6 +132,11 @@ export type MonthlyReport = {
   soFar: boolean;
   throughDate: string | null;
   site: SiteTraffic;
+  /**
+   * The click rule of all of the month's sponsor rows, whichever sponsor is shown, so every view of
+   * the month agrees. "older" when any row is from the older rule: then no click rate is given.
+   */
+  clickRule: SponsorClickRule;
   pages: SponsorPage[];
 };
 
@@ -164,6 +177,8 @@ export function buildMonthlyReport(input: {
   const sponsorRows = input.sponsorRows
     .map((row) => ({ ...row, local_date: plainDate(row.local_date), sponsor_id: String(row.sponsor_id ?? "").toLowerCase() }))
     .filter((row) => inMonth(row.local_date));
+  // Decided from every sponsor row of the month, before any sponsor is picked.
+  const rule = sponsorClickRule(sponsorRows);
   const matches = input.matches.map((row) => ({ ...row, date: plainDate(row.date) })).filter((row) => inMonth(row.date));
 
   let views = 0;
@@ -229,7 +244,7 @@ export function buildMonthlyReport(input: {
       name: known ? known.name : REMOVED_SPONSOR_NAME,
       logoUrl: known ? known.logo_url ?? null : null,
       removed: !known,
-      totals: { logoViews, viewerDays, clicks, clickRate: clickRate(clicks, logoViews) },
+      totals: { logoViews, viewerDays, clicks, clickRate: clickRate(clicks, logoViews, rule) },
       busiestDays: busiestDates.map(([date, siteViews]) => ({
         date,
         siteViews,
@@ -270,6 +285,7 @@ export function buildMonthlyReport(input: {
       trafficDays,
       dropped,
     },
+    clickRule: rule,
     pages,
   };
 }
@@ -321,7 +337,7 @@ async function readSponsorRollupRows(
     const from = page * SPONSOR_ROWS_PAGE_SIZE;
     const { data, error } = await onzio
       .from("sponsor_daily_rollups")
-      .select("local_date,sponsor_id,logo_views,logo_viewers,clicks")
+      .select("local_date,sponsor_id,logo_views,logo_viewers,clicks,rule_version")
       .eq("club_id", clubId)
       .gte("local_date", start)
       .lt("local_date", next)
