@@ -45,6 +45,8 @@ type EditorState = {
   /** The waiver's revision when its text was loaded; null for a new waiver. */
   revision: number | null;
   nextVersion: number;
+  /** The saved title when the editor opened, to tell an edited title from an old one. */
+  savedTitle: string;
   title: string;
   body: string;
 };
@@ -117,7 +119,7 @@ export function WaiversManagerClient({
   }
 
   function openCreate() {
-    openEditor({ waiverId: null, revision: null, nextVersion: 1, title: "", body: starterBody });
+    openEditor({ waiverId: null, revision: null, nextVersion: 1, savedTitle: "", title: "", body: starterBody });
   }
 
   async function reloadWaivers(): Promise<WaiverListItem[]> {
@@ -134,8 +136,19 @@ export function WaiversManagerClient({
       setEditorError("Someone else changed this waiver, and we could not load the latest version. Your text is still here. Try again.");
       return;
     }
+    if (waiver.archivedAt) {
+      setEditorError("Someone else archived this waiver while you were editing, so it can't get a new version. Copy your text if you need it.");
+      return;
+    }
     const version = waiver.currentVersion?.versionNumber ?? 0;
-    setEditor((open) => open && { ...open, revision: waiver.revision, nextVersion: version + 1 });
+    setEditor((open) => open && {
+      ...open,
+      revision: waiver.revision,
+      nextVersion: version + 1,
+      // A title this admin did not touch must not undo someone else's rename.
+      title: open.title === open.savedTitle ? waiver.title : open.title,
+      savedTitle: waiver.title,
+    });
     setEditorError(
       `Someone else changed this waiver while you were editing. The latest version is now v${version}. Your text is still here. Publish again to replace v${version} with it.`,
     );
@@ -150,12 +163,17 @@ export function WaiversManagerClient({
         // The revision first, then the text: the text can then only be as new as the revision or newer, and a
         // change in between is refused on publish instead of overwritten.
         const latest = (await reloadWaivers()).find((item) => item.id === waiver.id) ?? waiver;
+        if (latest.archivedAt) {
+          setActionError(`"${latest.title}" was archived by someone else, so it can't get a new version.`);
+          return;
+        }
         const { versions } = await waiverApi<{ versions: WaiverVersionItem[] }>(versionsUrl(waiver.id));
         const current = versions.find((version) => version.isCurrent) ?? versions[0];
         openEditor({
           waiverId: waiver.id,
           revision: latest.revision,
           nextVersion: (current?.versionNumber ?? latest.currentVersion?.versionNumber ?? 0) + 1,
+          savedTitle: latest.title,
           title: latest.title,
           body: current?.body ?? "",
         });

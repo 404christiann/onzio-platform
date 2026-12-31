@@ -22,6 +22,8 @@ type ListResponse = { paymentMethods: ClubPaymentMethod[]; stripeConnect: Stripe
 
 const CHANGED_ELSEWHERE =
   "Someone else changed this way to pay, so your change was not saved. Check the latest version in the list, then try again.";
+const CHANGED_WHILE_EDITING =
+  "Someone else changed this way to pay while you were editing. Your changes are still here. Save again to replace theirs.";
 const HALF_MOVED = "The new order was only partly saved. Check the list, then move it again.";
 
 /**
@@ -50,22 +52,26 @@ export function WaysToPay({
   const manual = methods.filter((method) => method.kind === "manual");
   const nextPosition = methods.reduce((max, method) => Math.max(max, method.position + 1), 0);
 
-  async function refresh() {
+  async function refresh(): Promise<ClubPaymentMethod[] | null> {
     const result = await signupsRequest<ListResponse>("/api/admin/signups/payment-methods");
     if (result.ok) {
       setMethods(result.data.paymentMethods);
       setStripeConnect(result.data.stripeConnect);
+      return result.data.paymentMethods;
     }
+    return null;
   }
 
-  /** Saves one method; returns the error message, or null on success. */
-  async function saveMethod(draft: PaymentMethodDraft, successMessage: string): Promise<string | null> {
+  /** Saves one method; returns the error, or null on success. */
+  async function saveMethod(draft: PaymentMethodDraft, successMessage: string): Promise<{ code: string; message: string } | null> {
     const operationId = tracker.idFor("save_club_payment_method", draft);
     const result = await signupsRequest<SaveResponse>("/api/admin/signups/payment-methods", {
       method: "POST",
       body: { operationId, method: draft },
     });
-    if (!result.ok) return result.code === "REVISION_CONFLICT" ? CHANGED_ELSEWHERE : result.message;
+    if (!result.ok) {
+      return { code: result.code, message: result.code === "REVISION_CONFLICT" ? CHANGED_ELSEWHERE : result.message };
+    }
     tracker.settle();
     setBanner({ tone: "success", message: successMessage });
     return null;
@@ -75,7 +81,7 @@ export function WaysToPay({
     setBusy(true);
     setBanner(null);
     const error = await saveMethod(draft, successMessage);
-    if (error) setBanner({ tone: "error", message: error });
+    if (error) setBanner({ tone: "error", message: error.message });
     await refresh();
     setBusy(false);
   }
@@ -84,12 +90,16 @@ export function WaysToPay({
     setBusy(true);
     setDialogError(null);
     const error = await saveMethod(draft, draft.id ? "Saved." : `Added ${draft.label}.`);
+    if (!error) setEditing(null);
+    const latest = await refresh();
     if (error) {
-      setDialogError(error);
-    } else {
-      setEditing(null);
+      const current = error.code === "REVISION_CONFLICT" ? latest?.find((method) => method.id === draft.id) : undefined;
+      // The dialog keeps what was typed; saving again then replaces the version just loaded, knowingly.
+      if (current) {
+        setEditing((open) => open && { ...open, draft: { ...open.draft, expected_revision: current.revision } });
+      }
+      setDialogError(current ? CHANGED_WHILE_EDITING : error.message);
     }
-    await refresh();
     setBusy(false);
   }
 
@@ -106,7 +116,7 @@ export function WaysToPay({
       : [other.position, current.position];
     const firstError = await saveMethod({ ...draftFromMethod(current), position: first }, "Order saved.");
     const secondError = firstError ? null : await saveMethod({ ...draftFromMethod(other), position: second }, "Order saved.");
-    if (firstError) setBanner({ tone: "error", message: firstError });
+    if (firstError) setBanner({ tone: "error", message: firstError.message });
     else if (secondError) setBanner({ tone: "error", message: HALF_MOVED });
     await refresh();
     setBusy(false);

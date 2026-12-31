@@ -9,7 +9,6 @@ import { createPortal, flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { afterAll, beforeAll, expect, it } from "vitest";
 
-import { useSessionReplayRoute } from "@/hooks/useSessionReplayRoute";
 import { blockNetwork, open } from "@/tests/helpers/posthog-sdk";
 
 const KEY = "phc_test_key";
@@ -17,6 +16,7 @@ const sent: { event: string; properties: Record<string, unknown> }[] = [];
 const requests: { url: string; body: unknown }[] = [];
 let sdk: typeof import("posthog-js").default;
 let root: Root;
+let useSessionReplayRoute: typeof import("@/hooks/useSessionReplayRoute").useSessionReplayRoute;
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const replay = () => JSON.stringify(sent.filter((data) => data.event === "$snapshot").map((data) => open(data.properties.$snapshot_data)));
@@ -60,7 +60,9 @@ beforeAll(async () => {
   (window as unknown as Record<string, unknown>)._POSTHOG_REMOTE_CONFIG = {
     [KEY]: { config: { supportedCompression: ["gzip-js"], sessionRecording: { endpoint: "/s/", minimumDurationMilliseconds: 0 } }, siteApps: [] },
   };
+  // After blockNetwork: the SDK keeps the fetch it finds when it loads.
   await import("posthog-js/dist/lazy-recorder");
+  ({ useSessionReplayRoute } = await import("@/hooks/useSessionReplayRoute"));
   const analytics = await import("@/lib/admin-analytics");
   sdk = (await import("posthog-js")).default;
 
@@ -94,6 +96,7 @@ it("records the other admin pages, pop-ups included, before and after a visit to
 });
 
 it("records nothing on a Sign-ups page or in its pop-ups, opened first or reached from another page", () => {
+  expect(requests.length).toBeGreaterThan(0);
   const everything = JSON.stringify([sent.map(open), requests.map(open)]);
   for (const marker of ["first-", "second-"]) {
     expect(replay()).not.toContain(marker);
