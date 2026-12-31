@@ -191,8 +191,8 @@ Two tables, so that nothing is ever updated.
 | `club_id`, `id` | Primary key `(club_id, id)` |
 | `form_id` | Foreign key `(club_id, form_id)` to `onzio.forms`, on delete cascade |
 | `actor_id` | From `auth.uid()`, never from the request |
-| `request_text` | What staff picked or typed, at most 500 characters |
-| `change`, `request`, `card` | The change object, the exact RPC request and the card as shown |
+| `change` | What staff asked for, as the change object. No free text is stored |
+| `rpc_request`, `card` | The exact RPC request and the card as shown |
 | `before_revision` | |
 | `apply_operation_id`, `undo_operation_id` | Unique per club |
 | `created_at` | |
@@ -212,7 +212,10 @@ transaction.
 - Row-level security: owners and admins read their own club's rows. No role except the RPC owner can write.
 - Update, delete and truncate are refused by the existing append-only trigger function. Only the archived-club
   purge can delete.
-- `request_text` can hold a family's name. It never goes to analytics, server logs or error reports.
+- **No free text.** These rows cannot be erased while a club is active, so they hold only form settings, the same
+  content `form_snapshots` already keeps. Text typed into the picker's search is never sent or stored. If Plan 3
+  wants to keep what staff typed to the AI, it needs its own store that can be erased.
+- The rows never go to analytics, server logs or error reports.
 
 ### Log RPCs
 
@@ -249,6 +252,10 @@ stay clear of the existing `closed_at`, which records when a form was really clo
   can pass before the stored status changes. `close_due_forms` takes each form's lock, checks again that it is
   open and due, then sets `status = 'closed'` and `closed_at = scheduled_close_at`, adds one revision and saves
   a snapshot with no actor. A second run finds nothing to do.
+- **Who can run it:** the route checks `CRON_SECRET` as a bearer token, like the other `/api/cron/*` routes, and
+  answers 401 without it. It calls the RPC with the service-role client. Only `service_role` can execute
+  `close_due_forms` and `reconcile_assistant_actions`; staff and the public cannot. The cron's module is added
+  to the service-role allowlist, and the assistant never imports it.
 - **Between the close moment and the cron,** the admin shows "Closed by date", worked out from the dates.
 - **Reopening** a form whose close date has passed is refused with `FORM_CLOSE_DATE_PASSED` until the date is
   moved or cleared.
@@ -291,11 +298,15 @@ status label, and the dates in `lib/signups/linked-forms.ts`.
 - `save_form` accepts the two new keys and leaves the dates alone when they are missing, so a save from the old
   build or an old tab cannot clear them.
 - No form has dates until the new build sets one, so `form_accepting` answers as before.
-- After an app rollback, dates already set still close forms, because the check is in the database.
+- After an app rollback, dates already set still close forms, because the check is in the database. The old build
+  cannot show or clear a date, and a form past its close date cannot be reopened there. The fix is to roll
+  forward. If that has to wait, an operator script written with A1 clears one form's dates, adds a revision and
+  saves a snapshot, so the history stays true. It lives in the private ops repository and needs a `go`.
 
 **Tests:** database tests for before, at and after each date; daylight saving changes; two clubs in different
 zones; a submission racing the close; `close_due_forms` run twice and run against a concurrent edit; a save
-without the new keys; restoring an old snapshot; reopening past the close date; paying after the close date.
+without the new keys; restoring an old snapshot; reopening past the close date; paying after the close date; `close_due_forms` refused to every role but
+`service_role`; the cron route refused without its secret.
 Unit tests for the day-to-instant conversion and the admin label.
 
 ### A2. Engine and log
