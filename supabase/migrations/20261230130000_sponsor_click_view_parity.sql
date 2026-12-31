@@ -13,14 +13,12 @@
 -- RLS policy cover the new column; no column-level grant is added.
 --
 -- Why: a click was every hit on /r/<sponsor> (app/_clubs/[slug]/r/[sponsor]/route.ts) that passed the
--- user-agent bot and prefetch filter, and that filter is not enough. In an affected month most recorded
--- clicks had no page view, no logo view and no heartbeat in the same visit or from the same visitor, no
--- referrer, and came from many countries, often one visitor hitting several sponsors in a row. That is
--- automated link-following with a browser-like user agent, not people clicking twice. A smaller share
--- came from real visitors: repeated clicks in one visit (a logo view counts at most once per page view,
--- components/telemetry/logo-seen.ts) and clicks before the one-second dwell or with a lost beacon.
--- Together they gave more clicks than logo views (a click rate over 100%). The new click rule below
--- drops all of the automated ones, because none of them has a logo view in its visit.
+-- user-agent bot and prefetch filter, and that filter is not enough: automated link-following with a
+-- browser-like user agent passes it, leaving clicks with no page view, no logo view and no heartbeat in the
+-- same visit. Real visitors can also click more than once in one visit (a logo view counts at most once per
+-- page view, components/telemetry/logo-seen.ts), or click before the one-second dwell or with a lost beacon.
+-- Any of these can give more clicks than logo views (a click rate over 100%). The new click rule below drops
+-- link-following that never records a logo view.
 --
 -- Filtering happens here, in the derived rollup, and nowhere else: /r/ keeps redirecting everyone and
 -- recording every hit, and raw onzio.page_events stay append-only. Raw events are only read here.
@@ -31,13 +29,13 @@
 -- it and the writer (about 600 lines) would have to be redefined; (b) the logo_seen beacon is batched
 -- (up to 2 s, or on page hide), so a real click is often stored before its own logo view and a flag
 -- set at write time would be wrong for exactly those clicks; (c) historical clicks have no flag, so the
--- backfill would need the join anyway. The join is one indexed lookup per click row
--- (page_events_club_visitor_idx).
+-- backfill would have to derive it from the events anyway, which the rollup's one grouping pass does.
 --
 -- The function below is the earlier definition (20261121230000_page_telemetry_rollups.sql, section 4)
 -- with these changes only:
---   1. the clicks expression of the onzio.sponsor_daily_rollups insert (the new rule below), and its
---      rule_version column, written as 2;
+--   1. the onzio.sponsor_daily_rollups insert: it groups the events once per visit and then per day and
+--      sponsor, for the new click rule below, and writes rule_version 2. logo_views, logo_viewers and
+--      which rows are written are unchanged;
 --   2. the sponsor block runs first in the club loop, then "continue when v_backfill" skips the
 --      page_daily_totals and page_daily_breakdowns block (its deletes and inserts are unchanged);
 --   3. the sponsor backfill mode (below), which only the database owner can turn on.
@@ -72,7 +70,16 @@
 -- once per page view). A click whose visit never recorded that sponsor's logo view does not count: that
 -- drops the automated link-following described above (no page view, logo view or heartbeat at all), and
 -- also a direct or shared hit on /r/<id>, a click before the one-second dwell, and a blocked or lost
--- beacon. The raw click rows of all of them stay in onzio.page_events.
+-- beacon. The raw click rows of all of them stay in onzio.page_events. The order of the two rows does not
+-- matter: the logo_seen beacon is batched, so a real click is often stored before its logo view.
+--
+-- Also not counted, unless that sponsor's logo is seen again in the new visit: a click after an idle gap of
+-- 30 minutes or more (no event from the visitor, so the writer opens a new visit), and a click on the other
+-- side of club-local midnight from its logo view (a new visit on a different day, see below).
+--
+-- One pass, no self-join: the events are grouped once per (day, sponsor, visitor, visit) and those groups are
+-- then summed per day and sponsor, so the cost grows with the number of events even when one visitor sends
+-- thousands of clicks in a day. A lookup of the logo view per click row would grow with the square of that.
 --
 -- Guarantee: every counted click visit has at least one logo_seen row of that sponsor on that day, and
 -- distinct visits map to distinct rows, so clicks <= distinct logo-seen visits <= logo_seen rows =
@@ -85,8 +92,8 @@
 -- A visit never spans two club-local days: the writer (onzio_private.record_page_event, last redefined in
 -- 20261203140000_grace_by_clock_decider.sql) finds the open visit by visitor_hash, and visitor_hash is
 -- sha256(salt of the club-local day || visitor material), with a new salt each club-local day. After
--- midnight the same person has a new visitor_hash, finds no open visit and starts a new visit_id. The
--- local_date match below is therefore implied, and is kept explicit so the per-day guarantee holds on
+-- midnight the same person has a new visitor_hash, finds no open visit and starts a new visit_id. The day
+-- is therefore implied by the visit, and is kept in the grouping key so the per-day guarantee holds on
 -- its own.
 --
 -- Applying this migration changes no stored numbers; it only labels every existing row
@@ -213,37 +220,31 @@ begin
     where r.club_id = v_club.id and r.local_date between v_start and v_today;
 
     -- Clicks use the logo view's unit: one per visit that saw this sponsor's logo (see the header).
-    -- logo_views and logo_viewers are unchanged. rule_version 2 labels the row with that rule, in
+    -- One grouping pass per visit, then per day and sponsor; no self-join. logo_views, logo_viewers and
+    -- which rows are written are as before. rule_version 2 labels the row with this click rule, in
     -- normal and backfill mode alike.
     insert into onzio.sponsor_daily_rollups (
       club_id, local_date, sponsor_id, logo_views, logo_viewers, clicks, rule_version
     )
     select
-      v_club.id, e.local_date, e.sponsor_id,
-      count(*) filter (where e.event_type = 'logo_seen'),
-      count(distinct e.visitor_hash) filter (where e.event_type = 'logo_seen'),
-      count(distinct e.visit_id) filter (
-        where e.event_type = 'click'
-          and exists (
-            select 1
-            from onzio.page_events seen
-            where seen.club_id = e.club_id
-              -- A visit belongs to one visitor; matching it lets page_events_club_visitor_idx find the row.
-              and seen.visitor_hash = e.visitor_hash
-              and seen.visit_id = e.visit_id
-              and seen.sponsor_id = e.sponsor_id
-              and seen.local_date = e.local_date
-              and seen.event_type = 'logo_seen'
-              and not seen.is_staff
-          )
-      ),
+      v_club.id, per_visit.local_date, per_visit.sponsor_id,
+      sum(per_visit.seen),
+      count(distinct per_visit.visitor_hash) filter (where per_visit.seen > 0),
+      count(distinct per_visit.visit_id) filter (where per_visit.clicked and per_visit.seen > 0),
       2
-    from onzio.page_events e
-    where e.club_id = v_club.id
-      and not e.is_staff
-      and e.sponsor_id is not null
-      and e.local_date between v_start and v_today
-    group by e.local_date, e.sponsor_id;
+    from (
+      select
+        e.local_date, e.sponsor_id, e.visitor_hash, e.visit_id,
+        count(*) filter (where e.event_type = 'logo_seen') as seen,
+        bool_or(e.event_type = 'click') as clicked
+      from onzio.page_events e
+      where e.club_id = v_club.id
+        and not e.is_staff
+        and e.sponsor_id is not null
+        and e.local_date between v_start and v_today
+      group by e.local_date, e.sponsor_id, e.visitor_hash, e.visit_id
+    ) per_visit
+    group by per_visit.local_date, per_visit.sponsor_id;
     get diagnostics v_n = row_count;
     v_rows := v_rows + v_n;
 

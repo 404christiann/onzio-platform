@@ -63,23 +63,39 @@ function between(text: string, from: string, to: string, after = 0): string {
   return text.slice(start, end).trim();
 }
 
-const LOGO_VIEWERS = "count(distinct e.visitor_hash) filter (where e.event_type = 'logo_seen'),";
-const OLD_CLICKS = "count(*) filter (where e.event_type = 'click')";
-const NEW_CLICKS = normalize(`
-  count(distinct e.visit_id) filter (
-    where e.event_type = 'click'
-      and exists (
-        select 1
-        from onzio.page_events seen
-        where seen.club_id = e.club_id
-          and seen.visitor_hash = e.visitor_hash
-          and seen.visit_id = e.visit_id
-          and seen.sponsor_id = e.sponsor_id
-          and seen.local_date = e.local_date
-          and seen.event_type = 'logo_seen'
-          and not seen.is_staff
-      )
+/** The old sponsor insert's counts: logo views, logo viewers, and one click per click row. */
+const OLD_COUNTS = normalize(`
+  count(*) filter (where e.event_type = 'logo_seen'),
+  count(distinct e.visitor_hash) filter (where e.event_type = 'logo_seen'),
+  count(*) filter (where e.event_type = 'click')
+`);
+/** Which events the sponsor rows are built from, in the old and the new statement. */
+const SPONSOR_EVENTS =
+  "from onzio.page_events e where e.club_id = v_club.id and not e.is_staff and e.sponsor_id is not null and e.local_date between v_start and v_today";
+/** The whole new sponsor insert: one grouping per visit, then per day and sponsor. */
+const NEW_SPONSOR_INSERT = normalize(`
+  insert into onzio.sponsor_daily_rollups (
+    club_id, local_date, sponsor_id, logo_views, logo_viewers, clicks, rule_version
   )
+  select
+    v_club.id, per_visit.local_date, per_visit.sponsor_id,
+    sum(per_visit.seen),
+    count(distinct per_visit.visitor_hash) filter (where per_visit.seen > 0),
+    count(distinct per_visit.visit_id) filter (where per_visit.clicked and per_visit.seen > 0),
+    2
+  from (
+    select
+      e.local_date, e.sponsor_id, e.visitor_hash, e.visit_id,
+      count(*) filter (where e.event_type = 'logo_seen') as seen,
+      bool_or(e.event_type = 'click') as clicked
+    from onzio.page_events e
+    where e.club_id = v_club.id
+      and not e.is_staff
+      and e.sponsor_id is not null
+      and e.local_date between v_start and v_today
+    group by e.local_date, e.sponsor_id, e.visitor_hash, e.visit_id
+  ) per_visit
+  group by per_visit.local_date, per_visit.sponsor_id;
 `);
 const SPONSOR_DELETE =
   "delete from onzio.sponsor_daily_rollups r where r.club_id = v_club.id and r.local_date between v_start and v_today;";
@@ -90,10 +106,8 @@ const CONTINUE = "continue when v_backfill;";
 describe("sponsor click/view parity migration", () => {
   const before = rollupDefinition(original);
   const after = rollupDefinition(migration);
-  const SPONSOR_FROM = "from onzio.page_events e where e.club_id = v_club.id and not e.is_staff and e.sponsor_id is not null";
 
-  it("is the latest migration and the latest definition of the rollup; the wrapper is the original one", () => {
-    expect(migrationFiles.at(-1)).toBe(PARITY);
+  it("is the latest definition of the rollup; the wrapper is the original one", () => {
     expect(PARITY.slice(0, 14) > "20261230120000").toBe(true);
     const definers = migrationFiles.filter((file) => DEFINES_ROLLUP.test(normalize(read(resolve(MIGRATIONS, file)))));
     expect(definers).toEqual([ORIGINAL, PARITY]);
@@ -102,20 +116,17 @@ describe("sponsor click/view parity migration", () => {
   });
 
   it("counts a click once per visit, only when the same visit saw that sponsor's logo, non-staff on both sides", () => {
-    const oldSponsor = between(before, SPONSOR_INSERT, "end loop;");
-    const newSponsor = between(after, SPONSOR_INSERT, CONTINUE);
-    expect(between(oldSponsor, LOGO_VIEWERS, SPONSOR_FROM).slice(LOGO_VIEWERS.length).trim()).toBe(OLD_CLICKS);
-    // The new clicks expression, then rule_version 2 for every row written.
-    expect(between(newSponsor, LOGO_VIEWERS, SPONSOR_FROM).slice(LOGO_VIEWERS.length).trim()).toBe(`${NEW_CLICKS}, 2`);
-    // The only changes to the sponsor insert are the clicks expression and the rule_version label.
-    expect(newSponsor).toContain(`${SPONSOR_INSERT} ( club_id, local_date, sponsor_id, logo_views, logo_viewers, clicks, rule_version ) select`);
-    expect(
-      newSponsor
-        .replace(`${NEW_CLICKS}, 2`, OLD_CLICKS)
-        .replace("logo_viewers, clicks, rule_version )", "logo_viewers, clicks )"),
-    ).toBe(oldSponsor);
+    const oldSponsor = between(before, SPONSOR_INSERT, "get diagnostics");
+    const newSponsor = between(after, SPONSOR_INSERT, "get diagnostics");
+    expect(newSponsor).toBe(NEW_SPONSOR_INSERT);
+    // Same events as before, so a day or sponsor with only clicks still gets a row and staff rows never count.
+    expect(oldSponsor).toContain(`${OLD_COUNTS} ${SPONSOR_EVENTS} group by e.local_date, e.sponsor_id;`);
+    expect(newSponsor).toContain(`${SPONSOR_EVENTS} group by e.local_date, e.sponsor_id, e.visitor_hash, e.visit_id )`);
+    // The events are read once: no self-join, so one visitor's flood of clicks cannot make it quadratic.
+    expect(newSponsor.match(/onzio\.page_events/g)).toHaveLength(1);
+    expect(newSponsor).not.toMatch(/\b(exists|join|lateral)\b/);
     // No path or placement in the key: a click with a missing or foreign Referer stores path '/'.
-    expect(NEW_CLICKS).not.toMatch(/path/);
+    expect(newSponsor).not.toMatch(/path|placement/);
     // One sponsor insert, so the cron and the backfill share it.
     expect(after.split(SPONSOR_INSERT)).toHaveLength(2);
     expect(after.split(SPONSOR_DELETE)).toHaveLength(2);
@@ -209,6 +220,10 @@ describe("sponsor click/view parity migration", () => {
     expect(text).toMatch(/automated link-following/);
     expect(text).toMatch(/no page view, no logo view and no heartbeat/);
     expect(text).toMatch(/No write-time flag/);
+    // What a real click can lose: it opened a new visit, or fell on the other club-local day.
+    expect(text).toMatch(/after an idle gap of 30 minutes or more/);
+    expect(text).toMatch(/other side of club-local midnight/);
+    expect(text).toMatch(/One pass, no self-join/);
     expect(text).toMatch(/\/r\/ keeps redirecting everyone and recording every hit/);
   });
 });
@@ -228,13 +243,13 @@ describe("the backfill and the cron share one function", () => {
     // The mode only widens the window and the club selection; the sponsor rows are written once.
     expect(after.split(SPONSOR_DELETE)).toHaveLength(2);
     expect(after.split(SPONSOR_INSERT)).toHaveLength(2);
-    expect(after.split(NEW_CLICKS)).toHaveLength(2);
+    expect(after.split(NEW_SPONSOR_INSERT)).toHaveLength(2);
     // The insert sits outside any "if v_backfill" branch: it comes after the window is set and before
     // the only place the modes part, "continue when v_backfill".
     const loop = between(after, "v_clubs := v_clubs + 1;", CONTINUE);
     expect(loop).toContain(SPONSOR_INSERT);
     expect(loop).not.toMatch(/\bif\b[^;]*v_backfill/);
-    expect(between(after, SPONSOR_INSERT, CONTINUE)).toContain(`${NEW_CLICKS}, 2 from onzio.page_events e`);
+    expect(between(after, SPONSOR_INSERT, CONTINUE)).toContain(NEW_SPONSOR_INSERT);
     // No other migration defines a backfill mode or writes sponsor rollups with their own rule.
     const others = migrationFiles.filter((file) => file !== PARITY).map((file) => normalize(read(resolve(MIGRATIONS, file))));
     expect(others.filter((sql) => sql.includes("onzio.sponsor_rollup_backfill"))).toEqual([]);

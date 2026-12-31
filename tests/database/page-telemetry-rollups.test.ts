@@ -501,6 +501,62 @@ describe("onzio.rollup_page_telemetry sponsor clicks", () => {
     expect(rows.reduce((sum, row) => sum + row.clicks, 0)).toBe(4);
   });
 
+  it("counts a click stored before its logo view: the order of the two rows does not matter", async () => {
+    const c = CLUB_IDS.charlie;
+    const cb = await clubToday(c);
+    const visit = randomUUID();
+    // The logo_seen beacon is batched, so a real click is often stored first.
+    await seed(c, cb, { type: "click", visitor: "E", visit, mins: 5, sponsor: SC });
+    await seed(c, cb, { type: "logo_seen", visitor: "E", visit, mins: 4, sponsor: SC });
+    await rollup();
+    expect(await sponsors(c, cb)).toEqual([{ sponsor_id: SC, logo_views: 1, logo_viewers: 1, clicks: 1 }]);
+  });
+
+  it("does not count a click whose logo view is on another club-local day", async () => {
+    const c = CLUB_IDS.charlie;
+    const cb = await clubToday(c);
+    const yesterday = (await db.query("select ($1::date - 1)::text as d", [cb])).rows[0].d as string;
+    // The writer opens a new visit after club-local midnight; even under one visit id the days stay apart.
+    const seenThenClicked = randomUUID();
+    await seed(c, cb, { ago: 1, type: "logo_seen", visitor: "M", visit: seenThenClicked, mins: 2, sponsor: SC });
+    await seed(c, cb, { ago: 0, type: "click", visitor: "M", visit: seenThenClicked, mins: 1, sponsor: SC });
+    const clickedThenSeen = randomUUID();
+    await seed(c, cb, { ago: 1, type: "click", visitor: "N", visit: clickedThenSeen, mins: 2, sponsor: SC2 });
+    await seed(c, cb, { ago: 0, type: "logo_seen", visitor: "N", visit: clickedThenSeen, mins: 1, sponsor: SC2 });
+    await rollup();
+    // A day with only a click still gets its row, with nothing counted.
+    expect(await sponsors(c, yesterday)).toEqual([
+      { sponsor_id: SC, logo_views: 1, logo_viewers: 1, clicks: 0 },
+      { sponsor_id: SC2, logo_views: 0, logo_viewers: 0, clicks: 0 },
+    ]);
+    expect(await sponsors(c, cb)).toEqual([
+      { sponsor_id: SC, logo_views: 0, logo_viewers: 0, clicks: 0 },
+      { sponsor_id: SC2, logo_views: 1, logo_viewers: 1, clicks: 0 },
+    ]);
+  });
+
+  it("stays fast when one visitor floods one day with clicks", async () => {
+    const c = CLUB_IDS.charlie;
+    const cb = await clubToday(c);
+    const visit = randomUUID();
+    await seed(c, cb, { type: "logo_seen", visitor: "F", visit, mins: 60, sponsor: SC });
+    await asOwner();
+    // 12,000 clicks is 200 minutes at the writer's cap of 60 events a minute per visitor.
+    await db.query(
+      `insert into onzio.page_events (club_id, occurred_at, local_date, event_type, visitor_hash, visit_id, is_entry,
+          path, source_type, device, is_staff, sponsor_id)
+       select $1, now() - n * interval '100 milliseconds', $2::date, 'click', $3, $4, false,
+          '/', 'direct', 'mobile', false, $5
+       from generate_series(1, 12000) as n`,
+      [c, cb, hash("F"), visit, SC],
+    );
+    // One pass takes well under a second. A logo-view lookup per click row takes many times this limit,
+    // and in production a run that times out stops the rollup for every club.
+    await db.query("set local statement_timeout = '5s'");
+    await rollup();
+    expect(await sponsors(c, cb)).toEqual([{ sponsor_id: SC, logo_views: 1, logo_viewers: 1, clicks: 1 }]);
+  });
+
   it("never writes to the raw events", async () => {
     const c = CLUB_IDS.charlie;
     const cb = await clubToday(c);
