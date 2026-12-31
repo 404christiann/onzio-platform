@@ -96,20 +96,11 @@ describe("retired reimagined-admin addresses", () => {
     }
   });
 
-  it("sign-ups is not found where Registrations is hidden, else goes to Registrations", async () => {
-    club("owner", "rose-city");
-    expect(await open("sign-ups")).toBe("404");
-    club("member", "alpha");
-    expect(await open("sign-ups")).toBe("/admin/registrations");
-  });
-
-  it("sign-ups goes to Sign-ups for a club switched to signups_v2", async () => {
-    const switched = { data: { admin_flags: { signups_v2: true }, time_zone: "UTC", time_zone_set_at: null }, error: null };
-    type Query = { select: () => Query; eq: () => Query; maybeSingle: () => Promise<typeof switched> };
-    const query: Query = { select: () => query, eq: () => query, maybeSingle: async () => switched };
-    mocks.createClient.mockResolvedValue({ schema: () => ({ from: () => query }) });
-    club("owner", "alpha");
-    expect(await open("sign-ups")).toBe("/admin/signups");
+  it("sign-ups goes to Sign-ups for every club, which itself sends a club without it to the dashboard", async () => {
+    for (const [role, slug] of [["owner", "rose-city"], ["owner", "alpha"], ["member", "alpha"]]) {
+      club(role, slug);
+      expect(await open("sign-ups")).toBe("/admin/signups");
+    }
   });
 
   it("programs-and-tryouts goes to Tryouts, else Programs, else the dashboard", async () => {

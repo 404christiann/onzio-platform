@@ -98,11 +98,11 @@ describe("robots policy through middleware", () => {
     it.each([
       ["player profile", `/roster/${UUID}`],
       ["sponsor redirect", `/r/${UUID}`],
-      ["registration", "/register/spring-2027"],
+      ["sign-up form", "/signup/spring-2027"],
       ["admin", "/admin"],
       ["admin login", "/admin/login"],
       ["auth callback", "/admin/auth/callback"],
-      ["api", "/api/register"],
+      ["api", "/api/signups/submit"],
       ["internal club path", "/_clubs/rose-city/roster"],
       ["unknown path", "/no-such-page"],
     ])("%s stays noindex", async (_label, path) => {

@@ -37,9 +37,7 @@ const completePolicy: SourcePolicy = {
   roots: academySourceRoots,
   platform: new Set([
     ...historicalPlatform,
-    "components/registration/RegistrationCtaButton.tsx", "components/registration/RegisterModal.tsx",
-    "components/registration/SignatureInput.tsx", "components/registration/RegistrationConfirmation.tsx",
-    "lib/registration-public.ts", "lib/roster-images.ts", "lib/flags.ts",
+    "lib/roster-images.ts", "lib/flags.ts",
   ]),
   visualLibraries: new Set([...historicalVisualLibraries, "lib/tryouts-page-content.ts"]),
 };

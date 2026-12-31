@@ -19,7 +19,7 @@ const client = createClient(url, process.env.SUPABASE_TEST_SERVICE_ROLE_KEY!, {
   auth: { persistSession: false, autoRefreshToken: false },
   realtime: { transport: WebSocket as unknown as typeof globalThis.WebSocket },
 }).schema("onzio");
-const tables = ["seasons", "players", "matches", "player_match_stats", "goalkeeper_match_stats", "player_season_stats", "goalkeeper_season_stats", "player_season_adjustments", "goalkeeper_season_adjustments", "league_standings", "registration_forms", "registration_form_fields", "registration_price_options", "registrations"];
+const tables = ["seasons", "players", "matches", "player_match_stats", "goalkeeper_match_stats", "player_season_stats", "goalkeeper_season_stats", "player_season_adjustments", "goalkeeper_season_adjustments", "league_standings"];
 
 async function checkResult(result: { error: { message: string } | null }) {
   if (result.error) throw new Error(result.error.message);
@@ -35,10 +35,9 @@ async function snapshot() {
 }
 async function fixtures() {
   const suffix = randomUUID().slice(0, 8);
-  const seasonId = randomUUID(), playerId = randomUUID(), formId = randomUUID(), priceId = randomUUID(), standingId = randomUUID();
+  const seasonId = randomUUID(), playerId = randomUUID(), standingId = randomUUID();
   const matchIds = [randomUUID(), randomUUID(), randomUUID()];
   const rowName = `Guided QA Forward ${suffix}`;
-  const formTitle = `Guided QA form ${suffix}`;
   const seasonLabel = `Guided QA 2025 ${suffix}`;
   // Read billing readiness without mutating or invoking a Stripe action. Local
   // contract suites may leave Alpha as either a test club or an active customer.
@@ -67,10 +66,6 @@ async function fixtures() {
   await chmod(originalPath, 0o600);
   async function restore() {
     for (const [table, column, values] of [
-      ["registrations", "form_id", [formId]],
-      ["registration_form_fields", "form_id", [formId]],
-      ["registration_price_options", "form_id", [formId]],
-      ["registration_forms", "id", [formId]],
       ["player_match_stats", "player_id", [playerId]],
       ["player_season_stats", "player_id", [playerId]],
       ["matches", "id", matchIds],
@@ -98,19 +93,8 @@ async function fixtures() {
       { club_id: clubId, player_id: playerId, season_id: seasonId, goals: -2, assists: -1, mins: 5 },
     ]));
     await checkResult(await client.from("league_standings").insert({ id: standingId, club_id: clubId, team_name: `Guided QA team ${suffix}`, team_abbreviation: "QA", played: 3, wins: 2, draws: 1, losses: 0, goal_difference: 4, points: 7, sort_order: 77 }));
-    await checkResult(await client.from("registration_forms").insert({ id: formId, club_id: clubId, slug: `guided-qa-${suffix}`, title: formTitle, status: "closed", participant_mode: "adult_only", waiver_text: "Synthetic browser consent fixture." }));
-    await checkResult(await client.from("registration_price_options").insert({ id: priceId, club_id: clubId, form_id: formId, label: "QA fee", amount_cents: 1250, position: 0, active: true }));
-    await checkResult(await client.from("registration_form_fields").insert([
-      { club_id: clubId, form_id: formId, field_key: "registrant_name", label: "Registrant name", field_type: "name", participant_scope: "adult", position: 0 },
-      { club_id: clubId, form_id: formId, field_key: "consent_signature", label: "Consent signature", field_type: "signature", participant_scope: "all", position: 1 },
-    ]));
-    await checkResult(await client.from("registrations").insert(["paid", "refunded"].map((status, index) => ({
-      club_id: clubId, form_id: formId, price_option_id: priceId, price_label: "QA fee", amount_cents: 1250, status, paid_at: new Date().toISOString(), refunded_at: status === "refunded" ? new Date().toISOString() : null, amount_refunded_cents: status === "refunded" ? 1250 : 0,
-      registrant_email: `guided-${status}@local.test`, participant_type: "adult", answers: { registrant_name: `QA ${status} person`, consent_signature: "data:image/png;base64,iVBORw0KGgo=" },
-      waiver_accepted_at: new Date().toISOString(), status_token_hash: randomUUID().replaceAll("-", "").repeat(2), submitted_at: new Date(Date.now() - index * 60_000).toISOString(),
-    }))));
   } catch (error) { await restore(); throw error; }
-  return { seasonId, playerId, matchId: matchIds[2], rowName, formTitle, formId, suffix, seasonLabel, clubKind, billingState, restore };
+  return { seasonId, playerId, matchId: matchIds[2], rowName, suffix, seasonLabel, clubKind, billingState, restore };
 }
 
 async function selectStatsPlayer(page: Page, name: string) {
@@ -125,19 +109,6 @@ async function setTheme(page: Page, theme: "light" | "dark") {
   await expect(page.locator(".admin-theme")).toHaveAttribute("data-admin-theme", theme);
 }
 
-// CL12-27 moved form editing into a dialog: "Edit form" opens it, "Price options" is one of its section buttons,
-// and Cancel closes it. Check the price fields there, then leave and wait for the dialog to close so no
-// background query runs behind an open modal.
-async function expectRegistrationPriceInDialog(page: Page, amount?: string) {
-  await page.getByRole("button", { name: "Edit form", exact: true }).first().click();
-  const dialog = page.getByRole("dialog");
-  await expect(dialog).toBeVisible();
-  await dialog.getByRole("navigation", { name: "Form editor sections", exact: true }).getByRole("button", { name: "Price options", exact: true }).click();
-  await expect(dialog.getByLabel("Price name", { exact: true })).toHaveValue("QA fee");
-  if (amount !== undefined) await expect(dialog.getByRole("textbox", { name: "QA fee amount in dollars", exact: true })).toHaveValue(amount);
-  await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
-  await expect(dialog).toBeHidden();
-}
 
 // CL20 replaced the two canvases with DOM comparison bars (AdminBar progressbars) beside a trend canvas.
 // Values come from the fixture above: the Forward row has season totals goals 3, assists 2, starts 2,
@@ -162,7 +133,7 @@ async function expectAnalyticsCharts(page: Page) {
 
 test.describe.configure({ mode: "serial" });
 for (const width of [390, 1440]) {
-  test(`${width}px management: persisted stats, chart theme redraw, registration copy/CSV/disclosure and all route layouts`, async ({ page, context }) => {
+  test(`${width}px management: persisted stats, chart theme redraw and all route layouts`, async ({ page }) => {
     test.setTimeout(240_000);
     page.setDefaultTimeout(15_000);
     await page.setViewportSize({ width, height: 844 });
@@ -170,7 +141,6 @@ for (const width of [390, 1440]) {
     // existing Alpha rows, including their timestamps, byte-for-byte unchanged.
     const fixture = await fixtures();
     try {
-      await context.grantPermissions(["clipboard-read", "clipboard-write"]);
       await page.goto("/admin/seasons");
       await expect(page.getByText(`${fixture.seasonLabel} Season`, { exact: true })).toBeVisible();
       await page.goto("/admin/season-stats");
@@ -238,41 +208,8 @@ for (const width of [390, 1440]) {
       await expect.poll(async () => (await barColours())[2]).not.toBe(beforeColours[2]);
       await expect.poll(async () => await trend.evaluate(canvas => (canvas as HTMLCanvasElement).toDataURL())).not.toBe(before);
 
-      await page.goto("/admin/registrations");
-      await page.getByRole("button", { name: new RegExp(fixture.formTitle) }).click();
-      await page.getByRole("button", { name: "Copy link", exact: true }).first().click();
-      await expect(page.getByRole("status").filter({ hasText: "Public registration link copied." })).toHaveText("Public registration link copied.");
-      const copied = await page.evaluate(() => navigator.clipboard.readText());
-      expect(copied).toContain(`/register/guided-qa-${fixture.suffix}`);
-      expect(new URL(copied).hostname).toBe(new URL(page.url()).hostname);
-      await expectRegistrationPriceInDialog(page, "12.50");
-      await page.getByRole("tab", { name: /Registrants/ }).click();
-      await page.getByRole("button", { name: "Paid 1", exact: true }).click();
-      if (width === 390) {
-        const summary = page.locator("details summary");
-        await expect(summary).toHaveCount(1);
-        await expect(summary).toContainText("QA paid person");
-        await summary.click();
-        await expect(page.getByText("Signature captured", { exact: true })).toBeVisible();
-      } else {
-        await expect(page.locator("table tbody tr")).toHaveCount(1);
-        await expect(page.locator("table tbody")).toContainText("QA paid person");
-      }
-      await page.getByRole("button", { name: "Refunded 1", exact: true }).click();
-      await expect(width === 390 ? page.locator("details summary") : page.locator("table tbody")).toContainText("QA refunded person");
-      await page.getByRole("button", { name: "All 2", exact: true }).click();
-      await page.getByRole("searchbox", { name: "Search registrants by name or email" }).fill("QA paid");
-      await expect(width === 390 ? page.locator("details") : page.locator("table tbody tr")).toHaveCount(1);
-      const downloadPromise = page.waitForEvent("download");
-      await page.getByRole("link", { name: "Export CSV", exact: true }).click();
-      const stream = await (await downloadPromise).createReadStream();
-      const chunks: Buffer[] = [];
-      for await (const chunk of stream!) chunks.push(Buffer.from(chunk));
-      const csv = Buffer.concat(chunks).toString("utf8");
-      expect(csv).toContain("QA paid person"); expect(csv).toContain("QA refunded person"); expect(csv).toContain("12.50");
-
       for (const theme of ["light", "dark"] as const) {
-        for (const route of ["seasons", "stats", "season-stats", "standings", "analytics", "registrations", "members", "payments"]) {
+        for (const route of ["seasons", "stats", "season-stats", "standings", "analytics", "members", "payments"]) {
           await page.goto(`/admin/${route}`);
           await expect(page.locator("main h1")).toBeVisible();
           await setTheme(page, theme);
@@ -302,10 +239,6 @@ for (const width of [390, 1440]) {
             await page.getByRole("group", { name: "Filter players by position" }).getByRole("button", { name: "Forward", exact: true }).click();
             await page.getByRole("button", { name: new RegExp(fixture.rowName) }).click();
             await expectAnalyticsCharts(page);
-          }
-          if (route === "registrations") {
-            await page.getByRole("button", { name: new RegExp(fixture.formTitle) }).click();
-            await expectRegistrationPriceInDialog(page);
           }
           if (route === "members") {
             await expect(page.getByText("You · owner", { exact: true })).toBeVisible();

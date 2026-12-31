@@ -64,7 +64,8 @@ function Editor({ onNavigate }: { onNavigate: (label: string) => void }) {
         })}
       >Switch placement</button>
       <a
-        href="/api/admin/registrations/export?formId=fixture"
+        href="/api/admin/signups/responses/export?form=fixture"
+        download
         onClick={(event) => {
           event.preventDefault();
           setNativeExportCount((count) => count + 1);

@@ -1,13 +1,13 @@
-import { readdirSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { relative, resolve } from "node:path";
 import { createElement, isValidElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// SIGNUPS P10-1: a club with admin_flags.signups_v2 off sees the admin and public site it had before
-// programs and tryouts moved to the new forms. Two such clubs: one on cinematic@2 that hides
-// Registrations by slug, and one on the design that publishes Programs and Tryouts pages. Pages and
-// routes run for real; session, club, flags, database clients and Next.js navigation are stubbed.
+// A club with admin_flags.signups_v2 off has no Sign-ups anywhere in its admin, and its public pages keep
+// their link buttons. Two such clubs: one on cinematic@2, and one on the design that publishes Programs and
+// Tryouts pages. Pages and routes run for real; session, club, flags, database clients and Next.js
+// navigation are stubbed.
 
 class Navigation extends Error {
   constructor(readonly to: string) {
@@ -82,8 +82,7 @@ vi.mock("@/lib/admin-dashboard-data", () => ({
   loadAdminDashboardData: async () => {
     const ready = (data: unknown) => ({ status: "ready", data });
     return {
-      activeSeasonLabel: "2027", players: ready(20), staff: ready(4), seasonMatches: ready(12), paidRegistrations: ready(3),
-      forms: ready([]), events: ready([]), registrationMix: ready([]),
+      activeSeasonLabel: "2027", players: ready(20), staff: ready(4), seasonMatches: ready(12), events: ready([]),
     };
   },
 }));
@@ -98,7 +97,6 @@ import TenantProgramsPage from "@/app/%5Fclubs/[slug]/programs/page";
 import TenantTryoutsPage from "@/app/%5Fclubs/[slug]/tryouts/page";
 import RetiredSignUpsPage from "@/app/admin/(protected)/sign-ups/page";
 import AdminDashboard from "@/app/admin/(protected)/page";
-import RegistrationsLayout from "@/app/admin/(protected)/registrations/layout";
 import { AdminPortalProvider } from "@/components/admin/AdminPortalProvider";
 import { ProgramFields } from "@/components/admin/programs/ProgramFields";
 import type { ProgramsEditor } from "@/components/admin/programs/useProgramsEditor";
@@ -234,9 +232,11 @@ describe("a cinematic@2 club with the switch off", () => {
     expect(html).not.toMatch(/sign-ups|\/admin\/signups/i);
   });
 
-  it("still answers 404 on /admin/registrations and /admin/sign-ups", async () => {
-    expect(await destination(() => RegistrationsLayout({ children: null }))).toBe("404");
-    expect(await destination(() => RetiredSignUpsPage())).toBe("404");
+  it("has no Registrations page, and /admin/sign-ups ends on the dashboard", async () => {
+    expect(existsSync(resolve(ROOT, "app/admin/(protected)/registrations"))).toBe(false);
+    expect(await destination(() => RetiredSignUpsPage())).toBe("/admin/signups");
+    const { default: SignupsIndex } = await import("@/app/admin/(protected)/signups/(builder)/page");
+    expect(await destination(() => SignupsIndex())).toBe("/admin");
   });
 
   it("keeps its public pages, which never look for sign-up forms", async () => {
@@ -273,14 +273,14 @@ describe("a club with Programs and Tryouts pages and the switch off", () => {
     mocks.tables = { programs: [program], tryouts: [tryout], contact_profile: [{ public_email: "club@example.test" }] };
   });
 
-  it("keeps the Registrations panels on its dashboard", async () => {
+  it("has neither a Registrations nor a Sign-ups panel on its dashboard", async () => {
     const html = await dashboard();
-    expect(html).toContain("Paid registrations");
-    expect(html).toContain("/admin/registrations");
+    expect(html).toContain("Active players");
+    expect(html).not.toMatch(/registration/i);
     expect(html).not.toContain("/admin/signups");
   });
 
-  it("renders its link buttons from the same tables as before", async () => {
+  it("renders its link buttons without reading any sign-up table", async () => {
     const programHtml = renderToStaticMarkup(await programPage());
     const tryoutsHtml = renderToStaticMarkup(await TenantTryoutsPage({ params: slug }));
     expect(programHtml).toMatch(/<a [^>]*href="https:\/\/register\.example\.test\/program"[^>]*>Register<\/a>/);

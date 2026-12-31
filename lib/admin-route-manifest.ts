@@ -44,7 +44,6 @@ export type AdminRouteId =
   | "schedule"
   | "match-stats"
   | "standings"
-  | "registrations"
   | "analytics"
   | "branding"
   | "team-access"
@@ -180,7 +179,6 @@ export type AdminVisibleNavigationEntry =
     }>;
 
 export type AdminQuickActionId =
-  | "registrations"
   | "manage-roster"
   | "manage-schedule"
   | "payments";
@@ -392,13 +390,6 @@ export const ADMIN_ROUTE_MANIFEST = [
     groupId: "competition",
   },
   {
-    id: "registrations",
-    label: "Registrations",
-    href: "/admin/registrations",
-    iconKey: "registrations",
-    groupId: null,
-  },
-  {
     id: "analytics",
     label: "Analytics",
     href: "/admin/analytics",
@@ -519,7 +510,6 @@ export const ADMIN_NAVIGATION_MANIFEST = [
       "standings",
     ],
   },
-  { type: "link", routeId: "registrations" },
   { type: "link", routeId: "signups" },
   { type: "link", routeId: "analytics" },
   { type: "link", routeId: "insights" },
@@ -534,13 +524,6 @@ export const ADMIN_NAVIGATION_MANIFEST = [
 ] as const satisfies readonly AdminNavigationDefinition[];
 
 export const ADMIN_QUICK_ACTION_MANIFEST = [
-  {
-    id: "registrations",
-    label: "Registrations",
-    description: "Manage registration forms and registrants.",
-    routeId: "registrations",
-    capability: "content-mutation",
-  },
   {
     id: "manage-roster",
     label: "Manage Roster",
@@ -589,7 +572,6 @@ const ADMIN_ROUTE_SEARCH_KEYWORDS = {
   schedule: ["competition", "schedule", "fixtures", "matches"],
   "match-stats": ["competition", "stats", "match stats", "season stats", "season totals", "game statistics", "player statistics"],
   standings: ["competition", "standings", "table"],
-  registrations: ["registrations", "forms", "registrants"],
   analytics: ["analytics", "insights", "performance", "charts"],
   branding: ["club settings", "branding", "logo", "social links"],
   "team-access": [
@@ -617,15 +599,13 @@ const ADMIN_ROUTE_SEARCH_KEYWORDS = {
 
 /**
  * Rows a specific club never sees, keyed on the club's slug (not on its site
- * design, so a future cinematic@2 club is unaffected). Rose City outsources
- * tryouts, so its admin has no Registrations, and its public site never shows
- * standings, so it has no Standings either: no sidebar row, hub row, search
- * result or quick action, and /admin/registrations and
- * /admin/standings answer 404. The code, data, API routes and public pages stay
- * for the clubs that use them (Diverse City).
+ * design, so a future cinematic@2 club is unaffected). Rose City's public site
+ * never shows standings, so its admin has no Standings: no sidebar row, hub
+ * row or search result, and /admin/standings answers 404. The code, data and
+ * API routes stay for the clubs that use them.
  */
 export const ADMIN_ROUTES_HIDDEN_BY_CLUB: Readonly<Record<string, readonly AdminRouteId[]>> = {
-  "rose-city": ["registrations", "standings"],
+  "rose-city": ["standings"],
 };
 
 /** Whether this club's admin hides a row (see ADMIN_ROUTES_HIDDEN_BY_CLUB). */
@@ -673,11 +653,6 @@ export function canSeeSignupsV2(
   return isProtectedAdminRole(context.role) && context.adminFlags?.[SIGNUPS_V2_FLAG] === true;
 }
 
-/** SIGNUPS P8 (M2 switch): true when this club's admin has moved from legacy Registrations to Sign-ups v2. */
-export function isLegacyRegistrationsReplaced(context: Pick<AdminRouteAccessContext, "adminFlags">): boolean {
-  return context.adminFlags?.[SIGNUPS_V2_FLAG] === true;
-}
-
 export function isAdminRouteVisible(
   route: AdminRouteDefinition,
   context: AdminRouteAccessContext,
@@ -685,7 +660,6 @@ export function isAdminRouteVisible(
   if (!isProtectedAdminRole(context.role)) return false;
   if (route.id === "insights" && !canSeeSponsorInsights(context)) return false;
   if (route.id === "signups" && !canSeeSignupsV2(context)) return false;
-  if (route.id === "registrations" && isLegacyRegistrationsReplaced(context)) return false;
   if (isAdminRouteHiddenForClub(context.clubSlug, route.id)) return false;
   const siteAdmin = codeSiteAdminFor(context);
   if (route.id === "programs" && !siteAdmin?.programs.routeVisible) return false;

@@ -781,7 +781,7 @@ export function signupEventDigestSource(
 }
 
 /**
- * Whether the Connect webhook must route this event to sign-ups before the legacy registration path.
+ * Whether the Connect webhook must route this event to sign-ups.
  * payment_intent.* events are always sign-ups' (the handlers ignore non-sign-ups intents); a checkout
  * session is sign-ups' when its signed payload carries the flow marker. Refunds are classified
  * canonically by isSignupRefundCharge once the connected account is known.
@@ -800,14 +800,12 @@ export function retrieveRefundCharge(stripe: SignupStripeClient, chargeId: strin
 
 /**
  * A refund belongs to sign-ups by its charge or intent metadata or, failing both, by a recorded
- * sign-ups payment for the intent. `isRegistrationPayment` lets a registration refund skip the
- * sign-ups lookup entirely.
+ * sign-ups payment for the intent.
  */
 export async function isSignupRefundCharge(
   charge: Stripe.Charge,
   clubId: string,
   options: {
-    isRegistrationPayment?: (paymentIntentId: string) => Promise<boolean>;
     store?: SignupPaymentStore;
   } = {},
 ): Promise<boolean> {
@@ -815,7 +813,6 @@ export async function isSignupRefundCharge(
   if (isSignupMetadata(intentFrom(charge.payment_intent)?.metadata)) return true;
   const intentId = intentIdFrom(charge.payment_intent);
   if (!intentId) return false;
-  if (options.isRegistrationPayment && (await options.isRegistrationPayment(intentId))) return false;
   const store = options.store ?? createSignupPaymentStore();
   return (await store.findPaymentByProviderId(clubId, intentId)) !== null;
 }
@@ -1050,7 +1047,7 @@ async function intentEvent(
     expand.length > 0 ? { expand } : {},
     { stripeAccount: input.stripeAccountId },
   );
-  // Registration and other intents on the same account are not sign-ups' and leave no ledger row.
+  // Other intents on the same account are not sign-ups' and leave no ledger row.
   if (!isSignupMetadata(intent.metadata)) return { status: 200, body: { received: true, ignored: true } };
 
   return processEvent(input, store, async () => {

@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // Route-level contract for app/api/stripe/connect-webhook: sign-ups v2 events reach the sign-ups
-// handlers (and never the legacy stripe_events ledger), while registration checkout, refund and
-// account events keep their exact legacy path.
+// handlers (and never the stripe_events ledger), account events keep that ledger, and a checkout
+// or refund that Sign-ups did not start is acknowledged and ignored.
 
 const mocks = vi.hoisted(() => ({
   verifyWebhookEvent: vi.fn(),
@@ -12,13 +12,8 @@ const mocks = vi.hoisted(() => ({
   accountRetrieve: vi.fn(),
   eventExists: vi.fn(),
   getConnect: vi.fn(),
-  getRegistration: vi.fn(),
-  applyCheckout: vi.fn(),
-  applyRefund: vi.fn(),
   applyConnect: vi.fn(),
   recordRejection: vi.fn(),
-  sendNotifications: vi.fn(),
-  recordNotificationFailure: vi.fn(),
   mapStatus: vi.fn(),
   signupCheckout: vi.fn(),
   signupSucceeded: vi.fn(),
@@ -44,15 +39,6 @@ vi.mock("@/lib/stripe-connect-accounts", () => ({
   applyConnectAccountEvent: mocks.applyConnect,
   recordStripeEventRejection: mocks.recordRejection,
 }));
-vi.mock("@/lib/registration-service", () => ({
-  getRegistrationPaymentProjection: mocks.getRegistration,
-  applyRegistrationCheckoutEvent: mocks.applyCheckout,
-  applyRegistrationRefundEvent: mocks.applyRefund,
-}));
-vi.mock("@/lib/email/send-registration-notifications", () => ({
-  sendRegistrationNotifications: mocks.sendNotifications,
-  recordRegistrationNotificationFailure: mocks.recordNotificationFailure,
-}));
 // The real routing predicates and refund classifier; only the transition handlers are stubbed.
 vi.mock("@/lib/signups/stripe-payment-service", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/signups/stripe-payment-service")>()),
@@ -65,8 +51,6 @@ vi.mock("@/lib/signups/stripe-payment-service", async (importOriginal) => ({
 import { POST } from "@/app/api/stripe/connect-webhook/route";
 
 const clubId = "11111111-1111-4111-8111-111111111111";
-const formId = "22222222-2222-4222-8222-222222222222";
-const registrationId = "33333333-3333-4333-8333-333333333333";
 const accountId = "acct_1ConnectTest";
 const signupMetadata = {
   onzio_flow: "signup_v2",
@@ -116,23 +100,17 @@ function prepare(eventValue: ReturnType<typeof event>) {
   });
   mocks.eventExists.mockResolvedValue(false);
   mocks.getConnect.mockResolvedValue({ club_id: clubId, stripe_account_id: accountId, environment: "test" });
-  mocks.getRegistration.mockResolvedValue(null);
   mocks.createServiceRoleClient.mockImplementation(serviceRoleClient);
   mocks.signupPaymentLookup.mockResolvedValue({ data: null, error: null });
   for (const handler of [mocks.signupCheckout, mocks.signupSucceeded, mocks.signupCanceled, mocks.signupRefund]) {
     handler.mockResolvedValue(signupResult());
   }
-  mocks.applyCheckout.mockResolvedValue({ action: "applied" });
-  mocks.applyRefund.mockResolvedValue({ action: "refunded" });
   mocks.applyConnect.mockResolvedValue({ action: "updated" });
   mocks.recordRejection.mockResolvedValue(undefined);
-  mocks.sendNotifications.mockResolvedValue(undefined);
 }
 
-function expectNoLegacyLedger() {
+function expectNoStripeEventsLedger() {
   expect(mocks.eventExists).not.toHaveBeenCalled();
-  expect(mocks.applyCheckout).not.toHaveBeenCalled();
-  expect(mocks.applyRefund).not.toHaveBeenCalled();
   expect(mocks.recordRejection).not.toHaveBeenCalled();
 }
 
@@ -147,7 +125,7 @@ afterEach(() => {
 });
 
 describe("sign-ups v2 checkout sessions", () => {
-  it("routes a flagged checkout.session.completed to the sign-ups handler, skipping the legacy ledger", async () => {
+  it("routes a flagged checkout.session.completed to the sign-ups handler, skipping the stripe_events ledger", async () => {
     const webhookEvent = event("checkout.session.completed", { id: "cs_event", metadata: signupMetadata });
     prepare(webhookEvent);
     mocks.signupCheckout.mockResolvedValue(signupResult({ received: true, outcome: "applied", action: "captured" }));
@@ -164,9 +142,9 @@ describe("sign-ups v2 checkout sessions", () => {
       payloadDigest: expect.stringMatching(/^[0-9a-f]{64}$/),
     }));
     expect(mocks.getConnect).toHaveBeenCalledWith(accountId);
-    // The handler, not the legacy branch, reads the canonical session (with the intent expanded).
+    // The handler, not the route, reads the canonical session (with the intent expanded).
     expect(mocks.sessionRetrieve).not.toHaveBeenCalled();
-    expectNoLegacyLedger();
+    expectNoStripeEventsLedger();
   });
 
   it("keeps the sign-ups handler's 500 so Stripe redelivers", async () => {
@@ -189,44 +167,17 @@ describe("sign-ups v2 checkout sessions", () => {
     expect(a).toBe(b);
   });
 
-  it("runs an unflagged checkout through the untouched registration path", async () => {
-    prepare(event("checkout.session.completed", { id: "cs_event" }));
-    mocks.getRegistration.mockResolvedValue({
-      id: registrationId, club_id: clubId, form_id: formId, status: "pending", amount_cents: 17_500,
-      stripe_checkout_session_id: "cs_canonical", stripe_payment_intent_id: "pi_canonical",
-    });
-    mocks.sessionRetrieve.mockResolvedValue({
-      id: "cs_canonical",
-      metadata: { registration_id: registrationId, onzio_club_id: clubId, registration_form_id: formId, onzio_ledger_environment: "test" },
-      client_reference_id: registrationId,
-      mode: "payment",
-      status: "complete",
-      payment_status: "paid",
-      currency: "usd",
-      amount_total: 17_500,
-      payment_intent: "pi_canonical",
-    });
+  it("acknowledges and ignores a checkout Sign-ups did not start, with no lookup or ledger row", async () => {
+    prepare(event("checkout.session.completed", { id: "cs_event", metadata: { some_other_flow: "yes" } }));
 
     const response = await POST(request());
 
     expect(response.status).toBe(200);
-    expect(mocks.eventExists).toHaveBeenCalledWith("evt_checkout_session_completed");
-    expect(mocks.sessionRetrieve).toHaveBeenCalledWith("cs_event", {}, { stripeAccount: accountId });
-    expect(mocks.applyCheckout).toHaveBeenCalledWith(expect.objectContaining({ registrationId, paymentIntentId: "pi_canonical" }));
+    expect(await response.json()).toEqual({ received: true, ignored: true });
+    expect(mocks.getConnect).not.toHaveBeenCalled();
+    expect(mocks.sessionRetrieve).not.toHaveBeenCalled();
     expect(mocks.signupCheckout).not.toHaveBeenCalled();
-  });
-
-  it("still rejects an unpaid registration session exactly as before", async () => {
-    prepare(event("checkout.session.completed", { id: "cs_event" }));
-    mocks.sessionRetrieve.mockResolvedValue({
-      id: "cs_canonical",
-      metadata: { registration_id: registrationId, onzio_club_id: clubId, registration_form_id: formId, onzio_ledger_environment: "test" },
-      payment_status: "unpaid",
-    });
-
-    expect(await (await POST(request())).json()).toEqual({ received: true, rejected: "REGISTRATION_CHECKOUT_MISMATCH" });
-    expect(mocks.recordRejection).toHaveBeenCalled();
-    expect(mocks.signupCheckout).not.toHaveBeenCalled();
+    expectNoStripeEventsLedger();
   });
 });
 
@@ -242,7 +193,7 @@ describe("payment_intent events", () => {
     expect(handler()).toHaveBeenCalledWith(expect.objectContaining({ clubId, stripeAccountId: accountId, ledgerEnvironment: "test" }));
     expect(other()).not.toHaveBeenCalled();
     expect(mocks.signupCheckout).not.toHaveBeenCalled();
-    expectNoLegacyLedger();
+    expectNoStripeEventsLedger();
   });
 
   it("passes through the handler's ignore for a non-sign-ups intent", async () => {
@@ -296,11 +247,6 @@ describe("payment_intent events", () => {
 });
 
 describe("charge.refunded", () => {
-  const legacyRegistration = {
-    id: registrationId, club_id: clubId, form_id: formId, status: "paid", amount_cents: 17_500,
-    stripe_checkout_session_id: "cs_canonical", stripe_payment_intent_id: "pi_canonical",
-  };
-
   it("routes a refund whose intent carries the sign-ups flag to the sign-ups handler", async () => {
     prepare(event("charge.refunded", { id: "ch_event" }));
     const charge = {
@@ -314,9 +260,7 @@ describe("charge.refunded", () => {
     expect(response.status).toBe(200);
     expect(mocks.chargeRetrieve).toHaveBeenCalledWith("ch_event", { expand: ["payment_intent"] }, { stripeAccount: accountId });
     expect(mocks.signupRefund).toHaveBeenCalledWith(expect.objectContaining({ charge, clubId, stripeAccountId: accountId }));
-    expect(mocks.getRegistration).not.toHaveBeenCalled();
-    expect(mocks.applyRefund).not.toHaveBeenCalled();
-    expect(mocks.recordRejection).not.toHaveBeenCalled();
+    expectNoStripeEventsLedger();
   });
 
   it("routes a refund by a recorded sign-ups payment when metadata is absent", async () => {
@@ -325,31 +269,29 @@ describe("charge.refunded", () => {
     mocks.signupPaymentLookup.mockResolvedValue({ data: { id: "payment" }, error: null });
 
     await POST(request());
-    expect(mocks.getRegistration).toHaveBeenCalledWith({ clubId, paymentIntentId: "pi_signup" });
     expect(mocks.signupRefund).toHaveBeenCalled();
-    expect(mocks.applyRefund).not.toHaveBeenCalled();
+    expectNoStripeEventsLedger();
   });
 
-  it("keeps a registration refund on the legacy path without a sign-ups lookup", async () => {
+  it("acknowledges and ignores a refund Sign-ups has no payment for, with no ledger row", async () => {
     prepare(event("charge.refunded", { id: "ch_event" }));
-    mocks.getRegistration.mockResolvedValue(legacyRegistration);
-    mocks.chargeRetrieve.mockResolvedValue({ id: "ch_canonical", payment_intent: "pi_canonical", currency: "usd", amount_refunded: 4_000 });
+    mocks.chargeRetrieve.mockResolvedValue({ id: "ch_canonical", payment_intent: "pi_unknown", currency: "usd", amount_refunded: 4_000, metadata: {} });
 
     const response = await POST(request());
 
     expect(response.status).toBe(200);
-    expect(mocks.eventExists).toHaveBeenCalled();
-    expect(mocks.chargeRetrieve).toHaveBeenCalledWith("ch_event", {}, { stripeAccount: accountId });
-    expect(mocks.applyRefund).toHaveBeenCalledWith(expect.objectContaining({ registrationId, paymentIntentId: "pi_canonical", amountRefunded: 4_000 }));
-    expect(mocks.createServiceRoleClient).not.toHaveBeenCalled();
+    expect(await response.json()).toEqual({ received: true, ignored: true });
+    expect(mocks.signupPaymentLookup).toHaveBeenCalled();
     expect(mocks.signupRefund).not.toHaveBeenCalled();
+    expectNoStripeEventsLedger();
   });
 
-  it("leaves an unknown refund to the legacy rejection, as before", async () => {
+  it("answers 500 when the recorded-payment lookup fails, so Stripe redelivers", async () => {
     prepare(event("charge.refunded", { id: "ch_event" }));
-    mocks.chargeRetrieve.mockResolvedValue({ id: "ch_canonical", payment_intent: "pi_unknown", currency: "usd", amount_refunded: 4_000, metadata: {} });
+    mocks.chargeRetrieve.mockResolvedValue({ id: "ch_canonical", payment_intent: "pi_signup", currency: "usd", amount_refunded: 4_000, metadata: {} });
+    mocks.signupPaymentLookup.mockResolvedValue({ data: null, error: { message: "database unavailable" } });
 
-    expect(await (await POST(request())).json()).toEqual({ received: true, rejected: "REGISTRATION_REFUND_MISMATCH" });
+    expect((await POST(request())).status).toBe(500);
     expect(mocks.signupRefund).not.toHaveBeenCalled();
   });
 
@@ -358,20 +300,12 @@ describe("charge.refunded", () => {
     mocks.chargeRetrieve.mockRejectedValue(new Error("stripe unavailable"));
     const response = await POST(request());
     expect(response.status).toBe(500);
-    expect(mocks.applyRefund).not.toHaveBeenCalled();
-    expect(mocks.recordRejection).not.toHaveBeenCalled();
-  });
-
-  it("returns the legacy duplicate before classifying a refund already in stripe_events", async () => {
-    prepare(event("charge.refunded", { id: "ch_event" }));
-    mocks.eventExists.mockResolvedValue(true);
-    expect(await (await POST(request())).json()).toEqual({ received: true, rejected: "DUPLICATE_EVENT" });
-    expect(mocks.chargeRetrieve).not.toHaveBeenCalled();
+    expectNoStripeEventsLedger();
   });
 });
 
 describe("account.updated", () => {
-  it("keeps the legacy Connect account projection", async () => {
+  it("projects the connected account status", async () => {
     prepare(event("account.updated", { id: accountId }));
     mocks.accountRetrieve.mockResolvedValue({ id: accountId, metadata: { onzio_club_id: clubId, onzio_deploy_environment: "staging" } });
     mocks.mapStatus.mockReturnValue({ stripeAccountId: accountId, chargesEnabled: true, detailsSubmitted: true, payoutsEnabled: true });
@@ -385,7 +319,7 @@ describe("account.updated", () => {
 });
 
 describe("required events", () => {
-  it("subscribes the route to the sign-ups payment_intent events alongside the legacy three", async () => {
+  it("subscribes the route to the sign-ups payment_intent events alongside checkout, refund and account events", async () => {
     const { readFileSync } = await import("node:fs");
     const source = readFileSync("app/api/stripe/connect-webhook/route.ts", "utf8");
     const start = source.indexOf("const REQUIRED_EVENTS");

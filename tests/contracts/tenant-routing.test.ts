@@ -72,7 +72,7 @@ describe("hostname normalization contract", () => {
 });
 
 describe("tenant route resolution contract", () => {
-  it("keeps protected billing and registration endpoints on tenant fallback resolution", async () => {
+  it("keeps protected billing and waiver endpoints on tenant fallback resolution", async () => {
     const requiresTenantFallback = await loadContract<RequiresTenantFallback>(
       "@/middleware",
       "requiresTenantFallback",
@@ -81,11 +81,11 @@ describe("tenant route resolution contract", () => {
     for (const pathname of [
       "/api/stripe/connect",
       "/api/stripe/billing-admin",
-      "/api/admin/registrations/export",
+      "/api/admin/waivers",
     ]) {
       expect(requiresTenantFallback(pathname)).toBe(true);
     }
-    expect(requiresTenantFallback("/api/admin/registrations")).toBe(false);
+    expect(requiresTenantFallback("/api/admin/data")).toBe(false);
   });
 
   it("lets the signature-verified Stripe webhook bypass tenant host routing", async () => {

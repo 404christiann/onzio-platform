@@ -19,11 +19,6 @@ export type DBContactPageContent = Tables<
 export type DBTryout = Tables<{ schema: "onzio" }, "tryouts">;
 /** A Sign-ups form. onzio.programs and onzio.tryouts link to one in `registration_form_id`. */
 export type DBSignupForm = Tables<{ schema: "onzio" }, "forms">;
-/** A form of the old registration system. Programs and tryouts no longer link to these. */
-export type DBRegistrationForm = Tables<
-  { schema: "onzio" },
-  "registration_forms"
->;
 export type DBHomepageStorySection = Tables<
   { schema: "onzio" },
   "homepage_story_section"

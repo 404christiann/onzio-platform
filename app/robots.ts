@@ -14,7 +14,7 @@ export default async function robotsTxt(): Promise<MetadataRoute.Robots> {
     rules: {
       userAgent: "*",
       allow: "/",
-      disallow: ["/admin", "/api/", "/_clubs/", "/%5Fclubs/", "/register/", "/r/", "/club-logo"],
+      disallow: ["/admin", "/api/", "/_clubs/", "/%5Fclubs/", "/r/", "/club-logo"],
     },
     sitemap: `https://${host}/sitemap.xml`,
   };

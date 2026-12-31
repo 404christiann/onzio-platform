@@ -1,4 +1,4 @@
-export type AcademyLoadingRoute = "home" | "program-detail" | "programs" | "navy" | "shop" | "about" | "roster" | "schedule" | "logo" | "registration" | "simple";
+export type AcademyLoadingRoute = "home" | "program-detail" | "programs" | "navy" | "shop" | "about" | "roster" | "schedule" | "logo" | "simple";
 
 type HeroHeader = "scroll" | "always" | "scroll-desktop";
 
@@ -22,8 +22,6 @@ export const academyRoutes = {
   contact: { pattern: "/contact", loading: "navy" },
   programs: { pattern: "/programs", loading: "programs" },
   programDetail: { pattern: "/programs/[programSlug]", loading: "program-detail", heroHeader: "scroll" },
-  register: { pattern: "/register/[formSlug]", loading: "registration" },
-  registerConfirmation: { pattern: "/register/[formSlug]/confirmation", loading: "registration" },
   roster: { pattern: "/roster", loading: "roster" },
   rosterPlayer: { pattern: "/roster/[playerId]", loading: "simple" },
   schedule: { pattern: "/schedule", loading: "schedule" },

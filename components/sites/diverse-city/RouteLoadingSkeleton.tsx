@@ -19,7 +19,6 @@ function AcademyPageFrame({ pathname, clubName, overlay = false }: { pathname: s
     roster: "Loading squad…",
     schedule: "Loading fixtures…",
     logo: "Loading club logo…",
-    registration: "Loading registration…",
     simple: "Loading page…",
   };
   if (overlay) return <AcademyRouteChangeOverlay label={labels[route]} />;

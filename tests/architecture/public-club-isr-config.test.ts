@@ -34,8 +34,6 @@ describe("nested dynamic pages are on-demand ISR", () => {
 
 describe("per-visitor routes stay dynamic", () => {
   it.each([
-    "register/[formSlug]/page.tsx",
-    "register/[formSlug]/confirmation/page.tsx",
     "schedule/[fixtureId]/page.tsx",
     "roster/[playerId]/page.tsx",
     "r/[sponsor]/route.ts",
