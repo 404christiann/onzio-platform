@@ -20,6 +20,9 @@ import { StripeConnectCard } from "./StripeConnectCard";
 type SaveResponse = { paymentMethod: ClubPaymentMethod };
 type ListResponse = { paymentMethods: ClubPaymentMethod[]; stripeConnect: StripeConnectStatus };
 
+const CHANGED_ELSEWHERE =
+  "Someone else changed this way to pay, so nothing was saved. The list now shows the latest version. Open it again and make your change there.";
+
 /**
  * The club's ways to pay for sign-up forms: card payments through Stripe and any number of manual
  * methods. Every change goes through onzio.save_club_payment_method (owners and admins only);
@@ -61,7 +64,8 @@ export function WaysToPay({
       method: "POST",
       body: { operationId, method: draft },
     });
-    if (!result.ok) return result.message;
+    // Every save re-reads the list afterwards, so the latest version is already on the screen behind this.
+    if (!result.ok) return result.code === "REVISION_CONFLICT" ? CHANGED_ELSEWHERE : result.message;
     tracker.settle();
     setBanner({ tone: "success", message: successMessage });
     return null;
@@ -142,7 +146,7 @@ export function WaysToPay({
               setDialogError(null);
               setEditing({
                 key: Date.now(),
-                draft: { id: null, kind: "manual", provider: null, label: "", instructions: null, link_url: null, enabled: true, position: nextPosition },
+                draft: { id: null, expected_revision: null, kind: "manual", provider: null, label: "", instructions: null, link_url: null, enabled: true, position: nextPosition },
               });
             }}
           >

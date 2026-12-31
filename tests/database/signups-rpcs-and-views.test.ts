@@ -13,6 +13,7 @@ import { localPostgresConfig } from "../helpers/local-postgres";
 // connections and removes it afterwards.
 
 const MIGRATION = resolve(__dirname, "../../supabase/migrations/20261219120000_signups_rpcs_and_views.sql");
+const FOUNDATION = resolve(__dirname, "../../supabase/migrations/20270101120000_signups_assistant_foundation.sql");
 const ALPHA = CLUB_IDS.alpha;
 const BRAVO = CLUB_IDS.bravo;
 const OWNER = USER_IDS.ownerAal2;
@@ -129,14 +130,21 @@ async function expectRpcFailure(code: string, name: string, args: Record<string,
   await expectFailure(code, sql, values, message);
 }
 
+// What a staff screen has just loaded: every change to an existing row must name the revision it replaces.
+async function revisionOf(table: "forms" | "waivers" | "club_payment_methods", id: string): Promise<number> {
+  return (await row(`select revision::int from onzio.${table} where id = $1`, [id])).revision;
+}
+
 async function saveForm(request: Json, actor: string = OWNER, club: string = ALPHA, operationId: string | null = null): Promise<Json> {
+  const current = request.form_id ? { expected_revision: await revisionOf("forms", request.form_id) } : {};
   await asUser(actor);
-  return rpc("save_form", { p_club_id: club, p_request: request, p_operation_id: operationId });
+  return rpc("save_form", { p_club_id: club, p_request: { ...current, ...request }, p_operation_id: operationId });
 }
 
 async function publishForm(formId: string, actor: string = OWNER, club: string = ALPHA): Promise<Json> {
+  const revision = await revisionOf("forms", formId);
   await asUser(actor);
-  return rpc("publish_form", { p_club_id: club, p_form_id: formId });
+  return rpc("publish_form", { p_club_id: club, p_form_id: formId, p_expected_revision: revision });
 }
 
 async function openForm(request: Json, actor: string = OWNER, club: string = ALPHA): Promise<string> {
@@ -161,8 +169,15 @@ async function priceId(formId: string, label: string): Promise<string> {
 }
 
 async function publishWaiver(title: string, body = `${title} ${randomUUID()}`, waiverId: string | null = null): Promise<Json> {
+  const revision = waiverId ? await revisionOf("waivers", waiverId) : null;
   await asUser(OWNER);
-  return rpc("publish_waiver_version", { p_club_id: ALPHA, p_waiver_id: waiverId, p_title: title, p_body: body });
+  return rpc("publish_waiver_version", {
+    p_club_id: ALPHA,
+    p_waiver_id: waiverId,
+    p_title: title,
+    p_body: body,
+    p_expected_revision: revision,
+  });
 }
 
 type SubmitOptions = {
@@ -457,15 +472,16 @@ describe("form save, publish and Undo", () => {
     await expectRpcFailure(
       "22023",
       "save_form",
-      { p_club_id: ALPHA, p_request: { form_id: formId, prices: [{ id: randomUUID(), label: "Ghost", amount_cents: 100 }] } },
+      { p_club_id: ALPHA, p_request: { form_id: formId, expected_revision: 3, prices: [{ id: randomUUID(), label: "Ghost", amount_cents: 100 }] } },
       "INVALID_PRICE_OPTION",
     );
   });
 
   it("refuses to publish a form that is incomplete, unsafe for its capacity, or carries an unpublished waiver", async () => {
     const publishFails = async (formId: string, code: string, message: string) => {
+      const revision = await revisionOf("forms", formId);
       await asUser(OWNER);
-      await expectRpcFailure(code, "publish_form", { p_club_id: ALPHA, p_form_id: formId }, message);
+      await expectRpcFailure(code, "publish_form", { p_club_id: ALPHA, p_form_id: formId, p_expected_revision: revision }, message);
     };
 
     const noFields = await saveForm({ slug: slug(), title: "No fields" });
@@ -542,7 +558,7 @@ describe("form save, publish and Undo", () => {
 
     const archivedForm = await saveForm({ slug: slug(), title: "Archived", fields: FIELDS });
     await asUser(OWNER);
-    await rpc("archive_form", { p_club_id: ALPHA, p_form_id: archivedForm.form_id });
+    await rpc("archive_form", { p_club_id: ALPHA, p_form_id: archivedForm.form_id, p_expected_revision: 1 });
     await publishFails(archivedForm.form_id, "55000", "FORM_ARCHIVED");
   });
 
@@ -564,7 +580,7 @@ describe("form save, publish and Undo", () => {
     await publishForm(saved.form_id);
     expect(await state()).toEqual({ status: "open", closed: false, archived: false, revision: 4 });
     await asUser(OWNER);
-    await rpc("archive_form", { p_club_id: ALPHA, p_form_id: saved.form_id });
+    await rpc("archive_form", { p_club_id: ALPHA, p_form_id: saved.form_id, p_expected_revision: 4 });
     expect(await state()).toEqual({ status: "closed", closed: true, archived: true, revision: 5 });
 
     await asOwner();
@@ -615,7 +631,7 @@ describe("form save, publish and Undo", () => {
     await expectRpcFailure(
       "P0002",
       "restore_form_snapshot",
-      { p_club_id: ALPHA, p_form_id: formId, p_target_revision: 99 },
+      { p_club_id: ALPHA, p_form_id: formId, p_target_revision: 99, p_expected_revision: 3 },
       "SNAPSHOT_NOT_FOUND",
     );
     await expectRpcFailure(
@@ -661,7 +677,7 @@ describe("form save, publish and Undo", () => {
 
     // Redo: back to revision 3 (open, revalidated), the Sibling price active again.
     await asUser(OWNER);
-    expect(await rpc("restore_form_snapshot", { p_club_id: ALPHA, p_form_id: formId, p_target_revision: 3 })).toMatchObject({
+    expect(await rpc("restore_form_snapshot", { p_club_id: ALPHA, p_form_id: formId, p_target_revision: 3, p_expected_revision: 4 })).toMatchObject({
       revision: 5,
       status: "open",
     });
@@ -685,6 +701,7 @@ describe("waivers and signup_list waiver statuses", () => {
       p_waiver_id: first.waiver_id,
       p_title: null,
       p_body: secondBody,
+      p_expected_revision: 1,
     });
     expect(second).toMatchObject({ waiver_id: first.waiver_id, version_number: 2, content_sha256: sha256(secondBody) });
     expect(
@@ -1194,7 +1211,7 @@ describe("spot limits and the authorize-first payment lifecycle", () => {
         JSON.stringify({ slug: slug("race"), title: "One spot", capacity: 1, fields: FIELDS }),
       ]);
       formId = saved.rows[0].r.form_id as string;
-      await setup.query("select onzio.publish_form($1, $2)", [ALPHA, formId]);
+      await setup.query("select onzio.publish_form($1, $2, 1)", [ALPHA, formId]);
       await setup.query("commit");
 
       await first.connect();
@@ -1404,7 +1421,7 @@ describe("money buttons: owner/admin only, fresh session, tenant isolated, idemp
         p_request: { kind: "manual", label: `Bank transfer ${role}`, instructions: "Reference the player name", position: 5 },
       });
       expect(method).toMatchObject({ club_id: ALPHA, kind: "manual", label: `Bank transfer ${role}`, enabled: true, position: 5 });
-      const updated = await rpc("save_club_payment_method", { p_club_id: ALPHA, p_request: { id: method.id, enabled: false } });
+      const updated = await rpc("save_club_payment_method", { p_club_id: ALPHA, p_request: { id: method.id, expected_revision: 1, enabled: false } });
       expect(updated).toMatchObject({ id: method.id, enabled: false, label: `Bank transfer ${role}` });
     });
   }
@@ -1535,7 +1552,11 @@ describe("money buttons: owner/admin only, fresh session, tenant isolated, idemp
 
 describe("hardening, rollback and purge compatibility", () => {
   const sql = readFileSync(MIGRATION, "utf8");
-  const created = [...sql.matchAll(/create or replace function (onzio(?:_private)?)\.([a-z_]+)\(/g)].map((m) => ({ schema: m[1], name: m[2] }));
+  const functionsIn = (text: string) =>
+    [...text.matchAll(/create (?:or replace )?function (onzio(?:_private)?)\.([a-z_]+)\(/g)].map((m) => ({ schema: m[1], name: m[2] }));
+  const created = functionsIn(sql);
+  // Everything the later assistant-foundation migration added or redefined is held to the same rules.
+  const all = [...new Map([...created, ...functionsIn(readFileSync(FOUNDATION, "utf8"))].map((f) => [`${f.schema}.${f.name}`, f])).values()];
   const header = sql.slice(0, sql.indexOf("-- 1. Snapshot store"));
 
   async function functionRows() {
@@ -1548,14 +1569,14 @@ describe("hardening, rollback and purge compatibility", () => {
               coalesce(array_to_string(p.proacl, ','), '') as acl
        from pg_proc p join pg_namespace n on n.oid = p.pronamespace
        where (n.nspname, p.proname) in (select * from unnest($1::text[], $2::text[]))`,
-      [created.map((f) => f.schema), created.map((f) => f.name)],
+      [all.map((f) => f.schema), all.map((f) => f.name)],
     );
     return rows;
   }
 
   it("hardens every function: empty search path, no PUBLIC or anon execute, one role per definer", async () => {
     const rows = await functionRows();
-    expect(rows).toHaveLength(created.length);
+    expect(rows).toHaveLength(all.length);
     for (const fn of rows) {
       expect(fn.proconfig, fn.signature).toContain('search_path=""');
       expect(fn.anon, `${fn.signature} anon`).toBe(false);
@@ -1576,7 +1597,7 @@ describe("hardening, rollback and purge compatibility", () => {
       expect([fn.authenticated, fn.service_role], `${fn.signature} helper`).toEqual([false, false]);
     }
     const moneyAndForms = ["save_form", "publish_form", "close_form", "archive_form", "restore_form_snapshot", "save_club_payment_method",
-      "publish_waiver_version", "create_waiver_request", "mark_signup_payment_paid", "undo_mark_signup_payment_paid",
+      "publish_waiver_version", "archive_waiver", "create_waiver_request", "mark_signup_payment_paid", "undo_mark_signup_payment_paid",
       "waive_signup_payment", "mark_signup_payment_refunded", "cancel_signup"];
     for (const fn of rows.filter((other) => other.prosecdef)) {
       expect(fn.authenticated, fn.name).toBe(moneyAndForms.includes(fn.name));
@@ -1672,5 +1693,142 @@ describe("hardening, rollback and purge compatibility", () => {
     expect(await count()).toBe(0);
     // The purge's own definition is untouched by this migration.
     expect(sql).not.toMatch(/function onzio_private\.purge_archived_club/);
+  });
+});
+
+describe("every change names the revision it replaces", () => {
+  it("refuses a form change with no expected revision, and changes nothing", async () => {
+    const formId = await openForm({});
+    const before = await digest("onzio.forms");
+    await asUser(OWNER);
+    const calls: Array<[string, Record<string, unknown>]> = [
+      ["save_form", { p_request: { form_id: formId, title: "Blind write" } }],
+      ["save_form", { p_request: { form_id: formId, expected_revision: null, title: "Blind write" } }],
+      ["publish_form", { p_form_id: formId }],
+      ["close_form", { p_form_id: formId }],
+      ["archive_form", { p_form_id: formId }],
+      ["restore_form_snapshot", { p_form_id: formId, p_target_revision: 1 }],
+    ];
+    for (const [name, args] of calls) {
+      await expectRpcFailure("22023", name, { p_club_id: ALPHA, ...args }, "EXPECTED_REVISION_REQUIRED");
+    }
+    for (const name of ["publish_form", "close_form", "archive_form"]) {
+      await expectRpcFailure("PT409", name, { p_club_id: ALPHA, p_form_id: formId, p_expected_revision: 1 }, "REVISION_CONFLICT");
+    }
+    expect(await digest("onzio.forms")).toBe(before);
+  });
+
+  it("holds a way to pay to its revision, and leaves creating one unchanged", async () => {
+    await asUser(OWNER);
+    const save = (request: Json) => ({ p_club_id: ALPHA, p_request: request });
+    const method = await rpc("save_club_payment_method", save({ kind: "manual", label: "Bank transfer" }));
+    expect(method.revision).toBe(1);
+    await expectRpcFailure("22023", "save_club_payment_method", save({ id: method.id, label: "Blind" }), "EXPECTED_REVISION_REQUIRED");
+    expect(await rpc("save_club_payment_method", save({ id: method.id, expected_revision: 1, label: "Wire" }))).toMatchObject({ label: "Wire", revision: 2 });
+    await expectRpcFailure("PT409", "save_club_payment_method", save({ id: method.id, expected_revision: 1, label: "Stale" }), "REVISION_CONFLICT");
+    expect(await row("select label, revision::int from onzio.club_payment_methods where id = $1", [method.id])).toEqual({ label: "Wire", revision: 2 });
+  });
+
+  it("holds a waiver to its revision when publishing a new version", async () => {
+    const waiver = await publishWaiver("Liability waiver");
+    expect(waiver.revision).toBe(1);
+    const publish = (extra: Json) => ({ p_club_id: ALPHA, p_waiver_id: waiver.waiver_id, p_title: null, p_body: "Second edition", ...extra });
+    await asUser(OWNER);
+    await expectRpcFailure("22023", "publish_waiver_version", publish({}), "EXPECTED_REVISION_REQUIRED");
+    expect(await rpc("publish_waiver_version", publish({ p_expected_revision: 1 }))).toMatchObject({ version_number: 2, revision: 2 });
+    await expectRpcFailure("PT409", "publish_waiver_version", publish({ p_expected_revision: 1 }), "REVISION_CONFLICT");
+    expect((await row("select count(*)::int as n from onzio.waiver_versions where waiver_id = $1", [waiver.waiver_id])).n).toBe(2);
+  });
+
+  it("archives a waiver once, at the revision the caller saw, for that club's staff only", async () => {
+    const waiver = await publishWaiver("Old waiver");
+    const operationId = randomUUID();
+    const args = { p_club_id: ALPHA, p_waiver_id: waiver.waiver_id };
+    for (const actor of [BRAVO_ADMIN, USER_IDS.removed, USER_IDS.unaffiliated]) {
+      await asUser(actor);
+      await expectRpcFailure("42501", "archive_waiver", { ...args, p_expected_revision: 1 });
+    }
+    await asAnon();
+    await expectRpcFailure("42501", "archive_waiver", { ...args, p_expected_revision: 1 });
+    await asUser(BRAVO_ADMIN);
+    await expectRpcFailure("P0002", "archive_waiver", { ...args, p_club_id: BRAVO, p_expected_revision: 1 }, "WAIVER_NOT_FOUND");
+    await asUser(OWNER);
+    await expectRpcFailure("22023", "archive_waiver", args, "EXPECTED_REVISION_REQUIRED");
+    await expectRpcFailure("PT409", "archive_waiver", { ...args, p_expected_revision: 2 }, "REVISION_CONFLICT");
+    const archived = await rpc("archive_waiver", { ...args, p_expected_revision: 1, p_operation_id: operationId });
+    expect(archived).toMatchObject({ waiver_id: waiver.waiver_id, revision: 2 });
+    expect(await rpc("archive_waiver", { ...args, p_expected_revision: 1, p_operation_id: operationId })).toEqual(archived);
+    await expectRpcFailure("55000", "archive_waiver", { ...args, p_expected_revision: 2 }, "WAIVER_ARCHIVED");
+    expect(await row("select revision::int, archived_at is not null as archived from onzio.waivers where id = $1", [waiver.waiver_id])).toEqual({ revision: 2, archived: true });
+  });
+});
+
+describe("an operation id belongs to one request", () => {
+  // Same id: the same content replays the stored answer, any other content is refused.
+  async function expectOneRequest(name: string, args: Record<string, unknown>, changed: Record<string, unknown>) {
+    const p_operation_id = randomUUID();
+    await asUser(OWNER);
+    const first = await rpc(name, { ...args, p_operation_id });
+    expect(await rpc(name, { ...args, p_operation_id }), `${name} replay`).toEqual(first);
+    await expectRpcFailure("23505", name, { ...args, ...changed, p_operation_id }, "IDEMPOTENCY_CONFLICT");
+    const stored = await row("select action, request_hash from onzio_private.signup_action_receipts where operation_id = $1", [p_operation_id]);
+    expect(stored.action).toBe(name);
+    expect(stored.request_hash).toMatch(/^[0-9a-f]{64}$/);
+    return { first, p_operation_id };
+  }
+
+  it("for form, way-to-pay and waiver changes", async () => {
+    const club = { p_club_id: ALPHA };
+    const request = { slug: slug(), title: "Camp", fields: FIELDS };
+    const { first: form } = await expectOneRequest("save_form", { ...club, p_request: request }, { p_request: { ...request, title: "Other" } });
+    const byForm = { ...club, p_form_id: form.form_id };
+    await expectOneRequest("publish_form", { ...byForm, p_expected_revision: 1 }, { p_expected_revision: 2 });
+    await expectOneRequest("close_form", { ...byForm, p_expected_revision: 2 }, { p_expected_revision: 3 });
+    await expectOneRequest("restore_form_snapshot", { ...byForm, p_target_revision: 1, p_expected_revision: 3 }, { p_target_revision: 2 });
+    await expectOneRequest("archive_form", { ...byForm, p_expected_revision: 4 }, { p_form_id: randomUUID() });
+    await expectOneRequest(
+      "save_club_payment_method",
+      { ...club, p_request: { kind: "manual", label: "Wire" } },
+      { p_request: { kind: "manual", label: "Check" } },
+    );
+    const { first: waiver } = await expectOneRequest(
+      "publish_waiver_version",
+      { ...club, p_waiver_id: null, p_title: "Release", p_body: "One" },
+      { p_body: "Two" },
+    );
+    const byWaiver = { ...club, p_waiver_id: waiver.waiver_id };
+    const link = { ...byWaiver, p_recipient_email: "parent@example.com", p_token_hash: hex64(), p_expires_at: new Date(Date.now() + 3600_000).toISOString() };
+    const { first: sent, p_operation_id } = await expectOneRequest("create_waiver_request", link, { p_recipient_email: "other@example.com" });
+    // A retry mints a new secret and expiry on the server; it is still the same request.
+    await asUser(OWNER);
+    expect((await rpc("create_waiver_request", { ...link, p_token_hash: hex64(), p_expires_at: new Date(Date.now() + 7200_000).toISOString(), p_operation_id })).request_id).toBe(sent.request_id);
+    await expectOneRequest("archive_waiver", { ...byWaiver, p_expected_revision: 1 }, { p_expected_revision: 2 });
+  });
+
+  it("for the money buttons", async () => {
+    const formId = await openForm({
+      collect_payment: true,
+      prices: [{ label: "Full season", amount_cents: 12500 }],
+      payment_method_ids: [methods.cash],
+    });
+    const price = await priceId(formId, "Full season");
+    const signup = async () => ({ p_club_id: ALPHA, p_signup_id: (await submit(formId, { priceId: price })).signup_id });
+    const paid = await signup();
+    await expectOneRequest("mark_signup_payment_paid", { ...paid, p_reason: "Cash" }, { p_reason: "Check" });
+    await expectOneRequest("undo_mark_signup_payment_paid", { ...paid, p_reason: "Mistake" }, { p_reason: "Other" });
+    await asUser(OWNER);
+    await rpc("mark_signup_payment_paid", paid);
+    await expectOneRequest("mark_signup_payment_refunded", { ...paid, p_amount_refunded_cents: 5000 }, { p_amount_refunded_cents: 6000 });
+    await expectOneRequest("waive_signup_payment", { ...(await signup()), p_reason: "Scholarship" }, { p_reason: "Other" });
+    const other = await signup();
+    await expectOneRequest("cancel_signup", await signup(), { p_signup_id: other.p_signup_id });
+  });
+
+  it("refuses a receipt stored before hashes existed instead of guessing", async () => {
+    const operationId = randomUUID();
+    await asOwner();
+    await q("insert into onzio_private.signup_action_receipts (club_id, operation_id, action, response) values ($1, $2, 'save_form', '{}'::jsonb)", [ALPHA, operationId]);
+    await asUser(OWNER);
+    await expectRpcFailure("23505", "save_form", { p_club_id: ALPHA, p_request: { slug: slug(), title: "Camp", fields: FIELDS }, p_operation_id: operationId }, "IDEMPOTENCY_CONFLICT");
   });
 });

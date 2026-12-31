@@ -6,6 +6,7 @@ import {
   type StaffClient,
 } from "@/lib/waiver-admin-queries";
 import {
+  type ArchiveWaiverInput,
   type CreateWaiverRequestInput,
   type CreatedWaiverRequest,
   failWaiver,
@@ -40,6 +41,7 @@ export async function publishClubWaiverVersion(
     p_title: input.title,
     p_body: input.body,
     p_operation_id: input.operationId,
+    p_expected_revision: input.expectedRevision ?? null,
   });
   if (error) throw waiverErrorFromDatabase(error);
   const result = data as {
@@ -67,22 +69,15 @@ export async function publishClubWaiverVersion(
 export async function archiveClubWaiver(
   supabase: StaffClient,
   clubId: string,
-  waiverId: string,
-  now = new Date(),
+  input: ArchiveWaiverInput,
 ): Promise<void> {
-  const waiver = await requireWaiver(supabase, clubId, waiverId);
-  if (waiver.archived_at !== null) failWaiver("WAIVER_ARCHIVED");
-  const archived = row<{ id: string }>(
-    await onzioSchema(supabase)
-      .from("waivers")
-      .update({ archived_at: now.toISOString() })
-      .eq("club_id", clubId)
-      .eq("id", waiverId)
-      .is("archived_at", null)
-      .select("id")
-      .maybeSingle(),
-  );
-  if (!archived) failWaiver("WAIVER_ARCHIVED");
+  const { error } = await onzioSchema(supabase).rpc("archive_waiver", {
+    p_club_id: clubId,
+    p_waiver_id: input.waiverId,
+    p_expected_revision: input.expectedRevision,
+    p_operation_id: input.operationId,
+  });
+  if (error) throw waiverErrorFromDatabase(error);
 }
 
 /**

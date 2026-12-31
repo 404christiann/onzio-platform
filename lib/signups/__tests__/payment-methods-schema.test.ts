@@ -106,11 +106,13 @@ describe("save_club_payment_method request", () => {
     const request = buildSavePaymentMethodRequest(valid({ ...manual(), club_id: "other", created_at: "now" }));
     expect(Object.keys(request).every((key) => (SAVE_PAYMENT_METHOD_REQUEST_KEYS as readonly string[]).includes(key))).toBe(true);
     expect(request).not.toHaveProperty("id");
+    expect(request).not.toHaveProperty("expected_revision");
     expect(request).not.toHaveProperty("club_id");
   });
 
   it("sends the id when updating", () => {
-    expect(buildSavePaymentMethodRequest(valid(manual({ id: METHOD_ID }))).id).toBe(METHOD_ID);
+    expect(buildSavePaymentMethodRequest(valid(manual({ id: METHOD_ID, expected_revision: 4 })))).toMatchObject({ id: METHOD_ID, expected_revision: 4 });
+    expect(paths(manual({ id: METHOD_ID }))).toEqual(["expected_revision"]);
     expect(paths(manual({ id: "nope" }))).toContain("id");
   });
 

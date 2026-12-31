@@ -5,6 +5,7 @@ import { useId, useRef, useState, useTransition, type FormEvent } from "react";
 import { AdminPage, AdminPageHeader, AdminPanel } from "@/components/admin/AdminPage";
 import { AdminConfirmDialog } from "@/components/admin/ui/AdminConfirmDialog";
 import { AdminDialog, AdminDialogFooter } from "@/components/admin/ui/AdminDialog";
+import { createOperationTracker } from "@/components/admin/signups/forms/signups-request";
 import { Button } from "@/components/ui/button";
 import {
   WAIVER_BODY_MAX,
@@ -40,6 +41,8 @@ type Filter = "active" | "archived";
 
 type EditorState = {
   waiverId: string | null;
+  /** The waiver's revision when its text was loaded; null for a new waiver. */
+  revision: number | null;
   nextVersion: number;
   title: string;
   body: string;
@@ -87,7 +90,8 @@ export function WaiversManagerClient({
   const [editor, setEditor] = useState<EditorState | null>(null);
   const [editorError, setEditorError] = useState<string | null>(null);
   const [publishing, startPublish] = useTransition();
-  const publishOperation = useRef<string>("");
+  // A retry of the same request keeps its id and is applied once; edited text is a new request.
+  const [operations] = useState(createOperationTracker);
 
   const [history, setHistory] = useState<HistoryState | null>(null);
   const [requests, setRequests] = useState<RequestsState | null>(null);
@@ -104,14 +108,13 @@ export function WaiversManagerClient({
   const visible = filter === "active" ? active : archived;
 
   function openEditor(next: EditorState) {
-    publishOperation.current = crypto.randomUUID();
     setEditorError(null);
     setMessage(null);
     setEditor(next);
   }
 
   function openCreate() {
-    openEditor({ waiverId: null, nextVersion: 1, title: "", body: starterBody });
+    openEditor({ waiverId: null, revision: null, nextVersion: 1, title: "", body: starterBody });
   }
 
   function openNewVersion(waiver: WaiverListItem) {
@@ -122,8 +125,10 @@ export function WaiversManagerClient({
       try {
         const { versions } = await waiverApi<{ versions: WaiverVersionItem[] }>(versionsUrl(waiver.id));
         const current = versions.find((version) => version.isCurrent) ?? versions[0];
+        // The list's revision, not a fresh one: if the waiver changed since, publishing is refused.
         openEditor({
           waiverId: waiver.id,
+          revision: waiver.revision,
           nextVersion: (current?.versionNumber ?? waiver.currentVersion?.versionNumber ?? 0) + 1,
           title: waiver.title,
           body: current?.body ?? "",
@@ -191,13 +196,13 @@ export function WaiversManagerClient({
     const title = editor.title.trim();
     if (!title) return setEditorError("Enter a waiver title.");
     if (!editor.body.trim()) return setEditorError("Enter the waiver text.");
-    const body = {
+    const content = {
       action: "publish" as const,
-      ...(editor.waiverId ? { waiverId: editor.waiverId } : {}),
+      ...(editor.waiverId ? { waiverId: editor.waiverId, expectedRevision: editor.revision } : {}),
       title,
       body: editor.body,
-      operationId: publishOperation.current,
     };
+    const body = { ...content, operationId: operations.idFor("publish", content) };
     setEditorError(null);
     startPublish(async () => {
       try {
@@ -205,7 +210,7 @@ export function WaiversManagerClient({
           "/api/admin/waivers",
           { method: "POST", body },
         );
-        publishOperation.current = crypto.randomUUID();
+        operations.settle();
         setWaivers(result.waivers);
         setFilter("active");
         setEditor(null);
@@ -219,12 +224,15 @@ export function WaiversManagerClient({
   function archive() {
     const target = archiveTarget;
     if (!target || archiving) return;
+    const content = { action: "archive" as const, waiverId: target.id, expectedRevision: target.revision };
+    const body = { ...content, operationId: operations.idFor("archive", content) };
     startArchive(async () => {
       try {
         const result = await waiverApi<{ waivers: WaiverListItem[] }>("/api/admin/waivers", {
           method: "POST",
-          body: { action: "archive", waiverId: target.id },
+          body,
         });
+        operations.settle();
         setWaivers(result.waivers);
         setArchiveTarget(null);
         setMessage(`Archived "${target.title}".`);

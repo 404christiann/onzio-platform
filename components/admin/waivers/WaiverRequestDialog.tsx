@@ -1,7 +1,8 @@
 "use client";
 
-import { useId, useRef, useState, useTransition, type FormEvent } from "react";
+import { useId, useState, useTransition, type FormEvent } from "react";
 
+import { createOperationTracker } from "@/components/admin/signups/forms/signups-request";
 import { Button } from "@/components/ui/button";
 import { AdminDialog, AdminDialogFooter, AdminDialogSection } from "@/components/admin/ui/AdminDialog";
 import {
@@ -157,7 +158,7 @@ export function WaiverRequestDialog({
   const [formError, setFormError] = useState<string | null>(null);
   const [refreshError, setRefreshError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
-  const operationId = useRef<string | null>(null);
+  const [operations] = useState(createOperationTracker);
 
   const base = `/api/admin/waivers/${encodeURIComponent(waiver.id)}`;
 
@@ -167,20 +168,20 @@ export function WaiverRequestDialog({
       setFormError(`Expiry must be a whole number of days between 1 and ${WAIVER_REQUEST_MAX_EXPIRY_DAYS}.`);
       return;
     }
-    if (freshOperation || !operationId.current) operationId.current = crypto.randomUUID();
-    const body = {
+    if (freshOperation) operations.settle();
+    const content = {
       recipientEmail: email.trim(),
       expiresInDays: days,
       sendEmail,
       signupId: null,
-      operationId: operationId.current,
     };
+    const body = { ...content, operationId: operations.idFor("request", content) };
     setFormError(null);
     setRefreshError(null);
     startTransition(async () => {
       try {
         const result = await waiverApi<{ request: CreatedWaiverRequest }>(`${base}/requests`, { method: "POST", body });
-        operationId.current = null;
+        operations.settle();
         setCreated(result.request);
         setCopyState("idle");
         setRecipientEmail("");

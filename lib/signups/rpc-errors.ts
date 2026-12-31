@@ -18,6 +18,7 @@ export type SignupsMappedError = { status: number; code: string };
  * plus the waiver-request and reminder codes the sign-ups API answers with, and its HTTP status.
  */
 export const SIGNUPS_RPC_ERROR_STATUS = {
+  EXPECTED_REVISION_REQUIRED: 400,
   REVISION_CONFLICT: 409,
   IDEMPOTENCY_CONFLICT: 409,
   FORM_NOT_FOUND: 404,
@@ -60,6 +61,7 @@ export const SIGNUPS_ERROR_MESSAGES: Readonly<Record<string, string>> = {
   CONTENT_MUTATION_FORBIDDEN: "Editing is paused for this club right now.",
   SIGNUPS_V2_DISABLED: "Sign-ups are not turned on for this club.",
   INVALID_REQUEST: "Check the details and try again.",
+  EXPECTED_REVISION_REQUIRED: "Reload the latest version before saving again.",
   REVISION_CONFLICT: "Someone else changed this form. Reload the latest version before saving again.",
   IDEMPOTENCY_CONFLICT: "This action could not be confirmed. Reload the page and try again.",
   FORM_NOT_FOUND: "This form no longer exists.",

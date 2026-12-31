@@ -4,7 +4,6 @@
  * with a remote project config that tries to switch every masking option off and every collector on.
  * Everything the SDK would send is decompressed and searched.
  */
-import { gunzipSync } from "node:zlib";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { BeforeSendFn } from "posthog-js";
@@ -12,6 +11,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import SignupsLayout from "@/app/admin/(protected)/signups/layout";
 import { FAKE_TOKEN } from "@/tests/helpers/fake-secrets";
+import { blockNetwork, open } from "@/tests/helpers/posthog-sdk";
 
 const HOST = "https://posthog.example.test";
 const KEY = "phc_test_key";
@@ -74,49 +74,9 @@ let sdk: typeof import("posthog-js").default;
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-/** Replay payloads are gzip bytes in a latin1 string; open every one, however deep. */
-function open(value: unknown): unknown {
-  if (typeof value === "string") {
-    return value.startsWith("\u001f\u008b") ? open(JSON.parse(gunzipSync(Buffer.from(value, "latin1")).toString("utf8"))) : value;
-  }
-  if (Array.isArray(value)) return value.map(open);
-  if (value && typeof value === "object") {
-    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, open(item)]));
-  }
-  return value;
-}
-
 const events = (name: string) =>
   (sent as { event: string; properties: Record<string, unknown> }[]).filter((data) => data.event === name);
 const replay = () => JSON.stringify(events("$snapshot").map((data) => open(data.properties.$snapshot_data)));
-
-function blockNetwork() {
-  // Plain functions, not vi.fn: the global mock reset must not give them their behaviour back.
-  window.fetch = globalThis.fetch = (async (url: unknown, init?: { body?: unknown }) => {
-    requests.push({ url: String(url), body: init?.body });
-    return new Response("{}", { status: 200 });
-  }) as typeof fetch;
-  class SilentRequest {
-    readyState = 4;
-    status = 200;
-    responseText = "{}";
-    onreadystatechange: null | (() => void) = null;
-    withCredentials = false;
-    timeout = 0;
-    private url = "";
-    open(_method: string, url: string) { this.url = url; }
-    setRequestHeader() {}
-    send(body?: unknown) {
-      requests.push({ url: this.url, body });
-      this.onreadystatechange?.();
-    }
-  }
-  window.XMLHttpRequest = globalThis.XMLHttpRequest = SilentRequest as unknown as typeof XMLHttpRequest;
-  Object.defineProperty(window.navigator, "sendBeacon", {
-    configurable: true,
-    value: (url: string, body: unknown) => requests.push({ url, body }) > 0,
-  });
-}
 
 /** A sign-ups screen as the real section layout renders it. */
 const signupsScreen = (className: string) =>
@@ -221,7 +181,7 @@ const PAGE = () => `
 `;
 
 beforeAll(async () => {
-  blockNetwork();
+  blockNetwork(requests);
   window.history.pushState({}, "", `/admin/homepage?q=${PRIVATE.search}&page=2#access_token=${TOKEN}`);
   document.title = PRIVATE.title;
   document.body.innerHTML = PAGE();
@@ -285,8 +245,8 @@ beforeAll(async () => {
   document.title = PRIVATE.retitled;
   await wait(100);
   card.querySelector("iframe")!.contentDocument!.body.innerHTML = `<p title="${PRIVATE.framed}">${PRIVATE.framed}</p>`;
-  // A client-side navigation into the sign-ups section while the recorder is running.
-  window.history.pushState({}, "", `/admin/signups/responses?q=${PRIVATE.search}`);
+  // A client-side navigation while the recorder is running. Sign-ups pages: posthog-signups-replay.test.ts.
+  window.history.pushState({}, "", `/admin/schedule?q=${PRIVATE.search}`);
   document.querySelector("main")!.insertAdjacentHTML("beforeend", signupsScreen(PRIVATE.arrivedClass));
   await wait(100);
   document.getElementById(PRIVATE.arrivedClass)!.click();
@@ -354,7 +314,7 @@ describe("classic admin PostHog, real SDK", () => {
 
   it("redacts the address the replay reports inside the recorder, before compression and before_send", () => {
     const raw = JSON.stringify(snapshotsBeforeSend.map(open));
-    for (const address of ["/admin/homepage?q=[token]&page=2#access_token=[token]", "/admin/signups/responses?q=[token]"]) {
+    for (const address of ["/admin/homepage?q=[token]&page=2#access_token=[token]", "/admin/schedule?q=[token]"]) {
       expect(raw).toContain(address);
       expect(replay()).toContain(address);
     }
