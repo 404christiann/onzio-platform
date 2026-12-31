@@ -9,7 +9,6 @@ import {
 
 const ALPHA_FORM_ID = "77777777-7777-4777-8777-777777777701";
 const BRAVO_FORM_ID = "77777777-7777-4777-8777-777777777702";
-const OLD_FORM_ID = "77777777-7777-4777-8777-777777777703";
 const PROGRAM_ID = "77777777-7777-4777-8777-777777777711";
 const TRYOUT_ID = "77777777-7777-4777-8777-777777777721";
 const FOREIGN_KEY_VIOLATION = "23503";
@@ -23,7 +22,6 @@ async function removeFixtures() {
     .from("forms")
     .delete()
     .in("id", [ALPHA_FORM_ID, BRAVO_FORM_ID]);
-  await clients.service.from("registration_forms").delete().eq("id", OLD_FORM_ID);
 }
 
 beforeEach(async () => {
@@ -124,24 +122,6 @@ describe("sign-up form links for programs and tryouts", () => {
       FOREIGN_KEY_VIOLATION,
       "cross-tenant tryout sign-up form",
     );
-  });
-
-  it("no longer accepts an old registration form", async () => {
-    const old = await clients.service.from("registration_forms").insert({
-      id: OLD_FORM_ID,
-      club_id: CLUB_IDS.alpha,
-      slug: "program-tryout-link-old",
-      title: "Old registration",
-      status: "draft",
-    });
-    expect(old.error?.message).toBeUndefined();
-    for (const [table, id] of [["programs", PROGRAM_ID], ["tryouts", TRYOUT_ID]] as const) {
-      const link = await clients.service
-        .from(table)
-        .update({ registration_form_id: OLD_FORM_ID })
-        .eq("id", id);
-      expectPostgrestError(link.error, FOREIGN_KEY_VIOLATION, `old form on ${table}`);
-    }
   });
 
   it("requires an admin to detach a linked form before deleting it", async () => {

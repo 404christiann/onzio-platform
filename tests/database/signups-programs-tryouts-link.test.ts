@@ -62,9 +62,9 @@ function connectEvent(overrides: Json = {}): Json {
   };
 }
 
-async function apply(event: Json, name = "apply_connect_account_event"): Promise<Json> {
+async function apply(event: Json): Promise<Json> {
   const keys = Object.keys(event);
-  const sql = `select onzio.${name}(${keys.map((key, index) => `${key} => $${index + 1}`).join(", ")}) as r`;
+  const sql = `select onzio.apply_connect_account_event(${keys.map((key, index) => `${key} => $${index + 1}`).join(", ")}) as r`;
   return (await one<{ r: Json }>(sql, Object.values(event))).r;
 }
 
@@ -136,10 +136,10 @@ describe("apply_connect_account_event", () => {
     expect(await ledger(event.p_event_id)).toEqual({ club_id: ALPHA, outcome: "applied", rejection_code: null, applied: true });
   });
 
-  it("applies one event once, whichever of the two function names saw it first", async () => {
+  it("applies one event once", async () => {
     const event = connectEvent();
     await actAs("service_role");
-    await apply(event, "apply_registration_connect_event");
+    await apply(event);
     expect(await apply({ ...event, p_charges_enabled: false })).toEqual({ action: "rejected", code: "DUPLICATE_EVENT" });
     expect(await account()).toMatchObject({ charges_enabled: true });
   });
@@ -167,20 +167,6 @@ describe("apply_connect_account_event", () => {
     }
   });
 
-  it("has the same body, settings and grants as the function it replaces", async () => {
-    for (const schema of ["onzio", "onzio_private"]) {
-      const { rows } = await db.query(
-        `select replace(replace(prosrc, 'apply_registration_connect_event', 'NAME'), 'apply_connect_account_event', 'NAME') as body,
-                prosecdef, proconfig, proacl::text as grants, pg_get_function_arguments(oid) as arguments
-         from pg_proc where pronamespace = $1::regnamespace
-           and proname in ('apply_registration_connect_event', 'apply_connect_account_event')`,
-        [schema],
-      );
-      expect(rows, schema).toHaveLength(2);
-      expect(rows[0], schema).toEqual(rows[1]);
-    }
-  });
-
   it("is refused for visitors and signed-in staff", async () => {
     for (const role of ["anon", "authenticated"] as const) {
       await actAs(role);
@@ -190,16 +176,12 @@ describe("apply_connect_account_event", () => {
 });
 
 describe("functions nothing calls any more", () => {
-  it("are gone, and the ones the old registration code still needs are not", async () => {
+  it("are gone", async () => {
     const { rows } = await db.query(
       `select proname from pg_proc where pronamespace in ('onzio'::regnamespace, 'onzio_private'::regnamespace)
          and proname in ('save_tryout', 'save_program_sign_up', 'copy_program', 'copy_tryout', 'delete_tryout',
-           'assert_form_free', 'sign_up_settings_begin', 'sign_up_settings_finish', 'is_sign_up_link',
-           'registration_form_accepting', 'apply_registration_connect_event') order by 1`,
+           'assert_form_free', 'sign_up_settings_begin', 'sign_up_settings_finish', 'is_sign_up_link')`,
     );
-    expect(rows.map((row) => row.proname)).toEqual([
-      "apply_registration_connect_event", "apply_registration_connect_event",
-      "registration_form_accepting", "registration_form_accepting",
-    ]);
+    expect(rows).toEqual([]);
   });
 });

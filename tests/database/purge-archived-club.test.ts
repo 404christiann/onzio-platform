@@ -110,8 +110,6 @@ declare
   season uuid := gen_random_uuid();
   player uuid := gen_random_uuid();
   match uuid := gen_random_uuid();
-  form uuid := gen_random_uuid();
-  price uuid := gen_random_uuid();
   program uuid := gen_random_uuid();
   doc uuid := gen_random_uuid();
   digest text := repeat('d', 64);
@@ -176,11 +174,6 @@ begin
   insert into onzio.shop_carousel_photos (club_id, kit_variant, url, media_asset_id) values (c, 'home', 'https://example.com/c.png', asset);
   insert into onzio.shop_purchase_details (club_id) values (c);
 
-  insert into onzio.registration_forms (id, club_id, slug, title) values (form, c, 'join', 'Join');
-  insert into onzio.registration_form_fields (club_id, form_id, field_key, label, field_type) values (c, form, 'name', 'Name', 'name');
-  insert into onzio.registration_price_options (id, club_id, form_id, label, amount_cents) values (price, c, form, 'Full', 1000);
-  insert into onzio.registrations (club_id, form_id, answers, registrant_email, price_option_id, price_label, amount_cents, waiver_accepted_at, status_token_hash, participant_type)
-  values (c, form, '{}'::jsonb, 'parent@example.com', price, 'Full', 1000, now(), repeat('e', 64), 'adult');
   insert into onzio.programs (id, club_id, slug, display_title, hero_media_asset_id) values (program, c, 'youth', 'Youth', asset);
   insert into onzio.program_media (club_id, program_id, media_asset_id) values (c, program, asset);
   insert into onzio.tryouts (club_id, program_id, hero_media_asset_id) values (c, program, asset);
