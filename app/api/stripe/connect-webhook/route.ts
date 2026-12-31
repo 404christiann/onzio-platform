@@ -2,7 +2,6 @@ import { createHash } from "node:crypto";
 import { NextResponse } from "next/server";
 import type Stripe from "stripe";
 import { ContractError } from "@/lib/contract-error";
-import { InfrastructureError } from "@/lib/infrastructure-error";
 import {
   handleSignupChargeRefunded,
   handleSignupCheckoutCompleted,

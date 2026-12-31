@@ -232,6 +232,12 @@ describe("a cinematic@2 club with the switch off", () => {
     expect(html).not.toMatch(/sign-ups|\/admin\/signups/i);
   });
 
+  it("gets the dashboard Sign-ups panel, like its sidebar row, once the switch is on", async () => {
+    mocks.flags = { signups_v2: true };
+    expect(await dashboard()).toContain('href="/admin/signups"');
+    expect(navigation(context("owner", mocks.flags))).toContain("signups");
+  });
+
   it("has no Registrations page, and /admin/sign-ups ends on the dashboard", async () => {
     expect(existsSync(resolve(ROOT, "app/admin/(protected)/registrations"))).toBe(false);
     expect(await destination(() => RetiredSignUpsPage())).toBe("/admin/signups");

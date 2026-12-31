@@ -35,7 +35,7 @@ migrated in place.
 - **Staging database:** separate Supabase Free project
 - **Hosting:** one Vercel project and deployment serving every tenant domain
 - **Billing:** existing Stripe account, one subscription per club
-- **Club registrations:** tier-free native forms and waivers for every club; direct
+- **Club sign-ups:** tier-free native forms and waivers for every club; direct
   Stripe Connect charges on club-owned accounts with no Onzio application fee
 - **Rose City:** full tenant migration, including data, storage, admins, domain, and billing
 - **Authentication:** passwordless email codes for owners/admins; operator TOTP
@@ -431,8 +431,7 @@ The service-role client is allowed only in:
 
 - operator provisioning/recovery
 - Stripe webhook processing
-- native registration submission, status, Connect projection, and expiry
-  boundaries
+- Sign-ups submission, status, payment, and Connect projection boundaries
 - migration tooling
 - media finalization
 
@@ -528,6 +527,11 @@ During migration:
 No refund or new Checkout is required.
 
 ## Native Club Registrations and Direct Payments
+
+> **Historical.** Sign-ups (`onzio.forms`, `lib/signups/`) replaced this system,
+> and SIGNUPS P10-2 removed its code, its public `/register` pages and its expiry
+> cron. The old tables and database functions stay until a later migration. The
+> direct-charge and Connect account rules below still apply to Sign-ups.
 
 Native registration intake supersedes the earlier external-link-only boundary
 and is available to every club without a tier gate. Forms are tenant-owned and may run

@@ -50,6 +50,9 @@ legacy assignments. Extraction is preparation, not complete site migration.
 
 ### Registration page ownership decision, 2026-11-02
 
+> **Historical.** SIGNUPS P10-2 removed these pages with the rest of the old
+> registration system. Sign-ups pages live at `/signup/<form>`.
+
 Christian chose Academy-owned registration pages for issue #52. The Academy site
 module owns the form page's open, cancelled-checkout, and closed layouts, and the
 confirmation page layout. The canonical tenant adapters choose those layouts from

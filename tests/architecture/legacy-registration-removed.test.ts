@@ -25,19 +25,22 @@ const ICON_LINES: Record<string, string[]> = {
 
 const CONTENT: Array<[string, RegExp]> = [
   ["table", /\bregistration_(?:forms|form_fields|price_options)\b/],
-  ["table", /["'`]registrations["'`]|\bonzio\.registrations\b|\/rest\/v1\/registrations\b|\bregistrations(?:![\w]+)*\((?=[^()]*["'`)])/],
+  ["table", /["'`]registrations["'`]|\bonzio\.registrations\b|\/rest\/v1\/registrations\b|\bregistrations(?:!\w+)*\s*\(|\b(?:from|join|into|update)\s+registrations\b/i],
   ["function", /\b(?:apply_registration_\w+|attach_registration_checkout|create_pending_registration|expire_registration|mark_free_registration_paid|registration_form_accepting)\b/],
-  ["route", /\/register(?=[/"'`?#$])|\/(?:admin|api\/admin)\/registrations\b|registration-expiry|REGISTRATION_EXPIRY/],
-  ["module", /["'`][^"'`\n]*\/(?:send-)?registration-[\w-]+["'`]|components\/(?:admin\/)?registrations?\//],
+  ["route", /\\?\/register(?=[\\/"'`?#$])|\/(?:admin|api\/admin)\/registrations\b|registration-expiry|REGISTRATION_EXPIRY/],
+  ["module", /["'`][^"'`\n]*\/(?:send-)?registration(?:s|-[\w-]+)?(?:\/[^"'`\n]*)?["'`]|components\/(?:admin\/)?registrations?\//],
 ];
 
-const PATHS = /^lib\/(?:email\/)?(?:send-)?registration-|^components\/(?:admin\/)?registrations?\/|^app\/(?:.*\/)?(?:register|registrations|registration-expiry)\//;
+const PATHS = /^lib\/(?:email\/)?(?:send-)?registrations?[-/.]|^components\/(?:admin\/)?registrations?\/|^app\/(?:.*\/)?(?:register|registrations|registration-expiry)\//;
+
+/** A link to another site may well contain /register; only a path on a club's own site is ours. */
+const OUTSIDE_LINK = /https?:\/\/[^\s"'`$]+/g;
 
 function violations(path: string, text: string): string[] {
   const found = PATHS.test(path) ? [`${path}: module or route`] : [];
   text.split("\n").forEach((line, index) => {
     if (ICON_LINES[path]?.includes(line.trim())) return;
-    for (const [kind, pattern] of CONTENT) if (pattern.test(line)) found.push(`${path}:${index + 1}: ${kind}`);
+    for (const [kind, pattern] of CONTENT) if (pattern.test(kind === "route" ? line.replace(OUTSIDE_LINK, "") : line)) found.push(`${path}:${index + 1}: ${kind}`);
   });
   return found;
 }
@@ -71,6 +74,15 @@ describe("the old registration system stays removed", () => {
     ["lib/new.ts", "from('registration_form_fields')"],
     ["lib/new.ts", 'type Price = Tables<"registration_price_options">;'],
     ["lib/new.ts", '.select("id, registrations(id, status)")'],
+    ["lib/new.ts", '.select("id, registrations(id, clubs(name))")'],
+    ["lib/new.ts", "  registrations!inner ("],
+    ["scripts/new.sql", "SELECT count(*) FROM registrations r"],
+    ["lib/new.ts", String.raw`const PATH = /^\/register\/[a-z0-9]+/;`],
+    ["lib/new.ts", "redirect(`https://${host}/register/fall`)"],
+    ["lib/new.ts", 'import { x } from "@/lib/registration";'],
+    ["lib/new.ts", 'import { x } from "@/lib/registrations/service";'],
+    ["lib/registration.ts", ""],
+    ["lib/registrations/service.ts", ""],
     ["lib/new.ts", 'fetch(`${url}/rest/v1/registrations?select=id`)'],
     ["scripts/new.sql", "select count(*) from onzio.registrations;"],
     ["lib/new.ts", 'service.rpc("apply_registration_connect_event", {})'],
@@ -104,6 +116,7 @@ describe("the old registration system stays removed", () => {
     "const registrations = useRef(new Map());",
     'import { registerClubExport } from "@/lib/operator/register-club-export";',
     'fetch("/api/signups/submit")',
+    'external_cta_href: "https://provider.example/register/abc"',
   ])("leaves what stays alone: %s", (text) => {
     expect(violations("lib/new.ts", text)).toEqual([]);
   });
