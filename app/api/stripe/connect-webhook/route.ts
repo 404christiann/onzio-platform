@@ -48,6 +48,17 @@ function ignored() {
   return NextResponse.json({ received: true, ignored: true });
 }
 
+/** Money moved on a club's Stripe account outside Sign-ups: leave a trace, IDs only. */
+function ignoredPayment(event: Stripe.Event) {
+  console.log(JSON.stringify({
+    event: "stripe_connect.ignored_payment",
+    id: event.id,
+    type: event.type,
+    account: event.account ?? null,
+  }));
+  return ignored();
+}
+
 function signupResponse(result: SignupWebhookResult) {
   return NextResponse.json(result.body, { status: result.status });
 }
@@ -125,7 +136,7 @@ async function handleRefundEvent(
   if (club instanceof NextResponse) return club;
   try {
     const charge = await retrieveRefundCharge(stripe, event.data.object.id, club.stripeAccountId);
-    if (!(await isSignupRefundCharge(charge, club.clubId))) return ignored();
+    if (!(await isSignupRefundCharge(charge, club.clubId))) return ignoredPayment(event);
     return signupResponse(await handleSignupChargeRefunded({
       ...signupInput(event, stripe, club.stripeAccountId, club.clubId, ledgerEnvironment),
       charge,
@@ -234,5 +245,5 @@ export async function POST(request: Request) {
     return handleAccountUpdated(event, payload, stripe, config);
   }
   // A checkout on the club's own Stripe account that Sign-ups did not start.
-  return ignored();
+  return ignoredPayment(event);
 }

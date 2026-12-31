@@ -170,10 +170,15 @@ describe("sign-ups v2 checkout sessions", () => {
   it("acknowledges and ignores a checkout Sign-ups did not start, with no lookup or ledger row", async () => {
     prepare(event("checkout.session.completed", { id: "cs_event", metadata: { some_other_flow: "yes" } }));
 
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
     const response = await POST(request());
 
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ received: true, ignored: true });
+    expect(log.mock.calls.map(([line]) => JSON.parse(line))).toEqual([
+      { event: "stripe_connect.ignored_payment", id: expect.stringMatching(/^evt_/), type: "checkout.session.completed", account: accountId },
+    ]);
+    log.mockRestore();
     expect(mocks.getConnect).not.toHaveBeenCalled();
     expect(mocks.sessionRetrieve).not.toHaveBeenCalled();
     expect(mocks.signupCheckout).not.toHaveBeenCalled();
@@ -277,10 +282,15 @@ describe("charge.refunded", () => {
     prepare(event("charge.refunded", { id: "ch_event" }));
     mocks.chargeRetrieve.mockResolvedValue({ id: "ch_canonical", payment_intent: "pi_unknown", currency: "usd", amount_refunded: 4_000, metadata: {} });
 
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
     const response = await POST(request());
 
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ received: true, ignored: true });
+    expect(log.mock.calls.map(([line]) => JSON.parse(line))).toEqual([
+      { event: "stripe_connect.ignored_payment", id: expect.stringMatching(/^evt_/), type: "charge.refunded", account: accountId },
+    ]);
+    log.mockRestore();
     expect(mocks.signupPaymentLookup).toHaveBeenCalled();
     expect(mocks.signupRefund).not.toHaveBeenCalled();
     expectNoStripeEventsLedger();
