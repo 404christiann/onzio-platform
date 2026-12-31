@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
 
 import { redactWebAnalyticsEvent } from "@/lib/web-analytics";
+import { FAKE_TOKEN } from "@/tests/helpers/fake-secrets";
 
 // Fake token in the real shape.
-const TOKEN = "Abc123_def456-ghi789Jkl012mno345pqr678stu90";
+const TOKEN = FAKE_TOKEN;
 const send = (url: string) => redactWebAnalyticsEvent({ type: "pageview" as const, url })?.url;
 
 describe("redactWebAnalyticsEvent", () => {

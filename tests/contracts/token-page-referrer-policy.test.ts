@@ -1,11 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
+import { FAKE_TOKEN } from "@/tests/helpers/fake-secrets";
 
 // The signup status and waiver pages have a private token in the path. The browser must not send
 // their address anywhere as a referrer, whatever the middleware answers with.
 
-// Fake token in the real shape.
-const TOKEN = "Abc123_def456-ghi789Jkl012mno345pqr678stu90";
+const TOKEN = FAKE_TOKEN;
 
 const state = vi.hoisted(() => ({ club: null as Record<string, unknown> | null, access: "live" }));
 
@@ -77,7 +77,7 @@ describe.each([
 });
 
 describe("Referrer-Policy everywhere else", () => {
-  it.each(["/", "/signup/summer-camp", "/news", "/admin/signups/waivers", "/api/waivers/sign", "/api/t"])(
+  it.each(["/", "/signup/summer-camp", "/signup/waiver", "/news", "/news/waiver", "/programs/waiver", "/admin/signups/waivers", "/api/waivers/sign", "/api/t"])(
     "leaves %s on the browser default",
     async (path) => {
       expect((await run(customDomain(), path)).headers.get("referrer-policy")).toBeNull();

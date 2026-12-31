@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { FAKE_TOKEN } from "@/tests/helpers/fake-secrets";
 
 const posthog = vi.hoisted(() => ({
   init: vi.fn(),
@@ -149,7 +150,7 @@ describe("initAdminAnalytics", () => {
     const analytics = await load();
     analytics.initAdminAnalytics(PRODUCTION);
     const beforeSend = posthog.init.mock.calls[0][1].before_send as (event: unknown) => unknown;
-    const token = "Abc123_def456-ghi789Jkl012mno345pqr678stu90";
+    const token = FAKE_TOKEN;
 
     expect(beforeSend({ event: "$autocapture", properties: { $referrer: `https://club.example.test/waiver/${token}` } }))
       .toEqual({ event: "$autocapture", properties: { $referrer: "https://club.example.test/waiver/[token]" } });
@@ -160,6 +161,52 @@ describe("initAdminAnalytics", () => {
       get() { throw new Error("boom"); },
     });
     expect(beforeSend(unreadable)).toBeNull();
+  });
+});
+
+describe("before_send: replay input events", () => {
+  async function beforeSend() {
+    const analytics = await load();
+    analytics.initAdminAnalytics(PRODUCTION);
+    return posthog.init.mock.calls[0][1].before_send as (event: unknown) => unknown;
+  }
+  const snapshot = (data: unknown) => ({ event: "$snapshot", properties: { $session_id: "s", $snapshot_data: data } });
+  const recorded = (event: unknown) => (event as { properties: { $snapshot_data: unknown[] } }).properties.$snapshot_data;
+  const input = { type: 3, timestamp: 1, data: { source: 5, id: 7, text: "C:\\fakepath\\kid.jpg", isChecked: true } };
+
+  it("masks the value, keeps the checked state, and leaves the recorder's own event alone", async () => {
+    const event = snapshot([input, { ...input, data: { source: 5, id: 8, text: "", isChecked: false } }]);
+    const before = structuredClone(event);
+
+    expect(recorded((await beforeSend())(event))).toEqual([
+      { type: 3, timestamp: 1, data: { source: 5, id: 7, text: "*", isChecked: true } },
+      { type: 3, timestamp: 1, data: { source: 5, id: 8, text: "", isChecked: false } },
+    ]);
+    expect(event).toEqual(before);
+  });
+
+  it("keeps no field of an input event that it does not know", async () => {
+    const event = snapshot([{ ...input, data: { ...input.data, selectedOptionIds: [3], label: "Sam Example" } }]);
+    expect(recorded((await beforeSend())(event))).toEqual([{ ...input, data: { source: 5, id: 7, text: "*", isChecked: true } }]);
+  });
+
+  it("drops plugin events and event types the recorder does not have", async () => {
+    const meta = { type: 4, timestamp: 1, data: { width: 1, height: 1 } };
+    const event = snapshot([meta, { type: 6, data: { plugin: "rrweb/console@1", payload: "Sam" } }, { type: 99, data: "Sam" }]);
+    expect(recorded((await beforeSend())(event))).toEqual([meta]);
+  });
+
+  it.each([
+    ["the recording is one compressed string", "\u001f\u008bSam"],
+    ["the recording is one event, not a list", input],
+    ["there is no recording", undefined],
+    ["an event is a compressed string", ["\u001f\u008bSam"]],
+    ["a change is a compressed string", [{ type: 3, cv: "2024-10", data: "\u001f\u008bSam" }]],
+    ["a change does not say what it is", [{ type: 3, data: { text: "Sam" } }]],
+    ["an input event is not for one field", [{ type: 3, data: { source: 5, id: "Sam", text: "Sam" } }]],
+    ["events are nested in a batch", [[input]]],
+  ])("sends nothing when %s", async (_label, data) => {
+    expect((await beforeSend())(snapshot(data))).toBeNull();
   });
 });
 
@@ -226,7 +273,7 @@ describe("leaving the classic admin", () => {
     const analytics = await load();
     analytics.initAdminAnalytics(PRODUCTION);
     const beforeSend = posthog.init.mock.calls[0][1].before_send as (event: unknown) => unknown;
-    const event = { event: "$snapshot" };
+    const event = { event: "$snapshot", properties: { $snapshot_data: [] } };
 
     expect(beforeSend(event)).toBe(event);
     for (const pathname of ["/admin/login", "/admin/login?error=session_expired", "/admin/auth/callback", "/", "/schedule"]) {

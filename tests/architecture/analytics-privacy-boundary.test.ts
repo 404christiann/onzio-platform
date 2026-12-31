@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 
 import SignupsLayout from "@/app/admin/(protected)/signups/layout";
 import { isTokenPagePath, redactUrlSecrets } from "@/lib/analytics-redaction";
+import { FAKE_TOKEN } from "@/tests/helpers/fake-secrets";
 
 // Family data and private tokens must not reach an analytics vendor. This file fails when an analytics
 // client appears outside its wrapper, a wrapper stops redacting, replay masking is weakened, or a
@@ -81,7 +82,7 @@ describe("analytics clients stay behind their wrappers", () => {
 describe("every wrapper redacts", () => {
   it.each([
     [POSTHOG, /import \{ redactEvent, redactUrlSecrets \} from "@\/lib\/analytics-redaction";/, /before_send: redactOnClassicAdmin,/],
-    [POSTHOG, /return redactEvent\(event\);/, /\} catch \{\n\s+return null;/],
+    [POSTHOG, /return masked && redactEvent\(masked\);/, /\} catch \{\n\s+return null;/],
     [SPEED_INSIGHTS, /<SpeedInsights beforeSend=\{stripSpeedInsightsUrl\} /, /isTokenPagePath\(pathname\) \? redactUrlSecrets\(pathname\) : null;/],
     [WEB_ANALYTICS, /<Analytics beforeSend=\{redactWebAnalyticsEvent\} \/>/, /from "@\/lib\/web-analytics";/],
     ["lib/club-speed-insights.ts", /from "@\/lib\/analytics-redaction";/, /redactUrlSecrets\(event\.url/],
@@ -126,6 +127,14 @@ describe("PostHog masking cannot be weakened quietly", () => {
     expect(settings).toEqual([value]);
   });
 
+  // The recorder leaves some field values clear in its input events, whatever maskAllInputs says.
+  it("masks the value of every replay input event before anything is sent", () => {
+    expect(source).toMatch(/const masked = maskReplayInputEvents\(event\);\n\s+return masked && redactEvent\(masked\);/);
+    expect(source).toMatch(/text: data\.text \? "\*" : "",/);
+    // The one place a recorder input event is rebuilt: nothing from it is spread into the copy.
+    expect(source).not.toMatch(/\.\.\.data\b/);
+  });
+
   it("changes no setting after init", () => {
     expect(source).not.toMatch(/\.set_config\(|\bunmask\w+\s*:/);
   });
@@ -163,7 +172,7 @@ describe("token routes", () => {
   });
 
   it.each(tokenRoutes)("%s is redacted, sends no referrer and loads the next page as a new document", (route) => {
-    const path = route.replace(/\[[^\]]+\]/, "Abc123_def456-ghi789Jkl012mno345pqr678stu90");
+    const path = route.replace(/\[[^\]]+\]/, FAKE_TOKEN);
     expect(redactUrlSecrets(path)).toBe(route);
     expect(isTokenPagePath(path)).toBe(true);
     const layout = `app/%5Fclubs/[slug]${route.replace(/\/\[[^\]]+\]$/, "")}/layout.tsx`;

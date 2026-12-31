@@ -7,17 +7,17 @@ export const REDACTED = "[token]";
 
 // A slash or backslash, plain or percent-encoded any number of times (%2F, %252F, ...).
 const SEPARATOR = String.raw`(?:\/|\\|%(?:25)*(?:2f|5c))`;
-// One path segment: stops at a separator, at an encoded ? # & quote or space, and at anything that ends a URL.
-const SEGMENT = String.raw`(?:(?!${SEPARATOR}|%(?:25)*(?:3f|23|26|22|27|20))[^\/\\?#&\s"'<>])+`;
 
 // The only routes with a token in the path: app/%5Fclubs/[slug]/{waiver,signup/status}/[token].
-// No prefix is required, so custom domains, /_clubs/<slug>/ and /%5Fclubs/ all match.
+// No prefix is required, so custom domains, /_clubs/<slug>/ and /%5Fclubs/ all match. Everything after
+// the route goes, up to a literal ? # space quote or angle bracket: an encoded one is still path.
 const TOKEN_ROUTE = new RegExp(
-  `(waiver|signup(?:${SEPARATOR})+status)((?:(?:${SEPARATOR})+${SEGMENT})+)`,
+  `(waiver|signup(?:${SEPARATOR})+status)(${SEPARATOR}[^?#\\s"'<>]*)`,
   "gi",
 );
 const SPLIT_ON_SEPARATOR = new RegExp(`(${SEPARATOR})`, "i");
-const TOKEN_PAGE = new RegExp(`/(?:waiver|signup/status)(?:/|$)`, "i");
+// Anchored: /news/waiver is an ordinary page.
+const TOKEN_PAGE = /^(?:\/(?:_clubs|%5fclubs)\/[^/]+)?\/(?:waiver|signup\/status)(?:\/|$)/i;
 
 /** Whether a request path is under one of the two token routes, on a club domain or a rewritten path. */
 export function isTokenPagePath(pathname: string): boolean {
@@ -43,16 +43,72 @@ const REVIEWED_PARAMS = new Set([
   "paymentstatus", "waiverstatus", "spotconfirmed", "cancelled", "checkout",
   "v", "ver",
 ]);
-const PARAM = /([?&#](?:amp;)?)([^=&#?;\s"'<>\/\\]+)=([^&#\s"'<>\\]*)/g;
-const JWT = /eyJ[\w-]+\.[\w-]+\.[\w-]+/g;
+// As long as our tokens. No reviewed value needs to be.
+const TOKEN_LENGTH_RUN = /[A-Za-z0-9_-]{43}/;
+// The app's in-page anchors are short lower-case words, which a token, a code or an id is not.
+const PLAIN_ANCHOR = /^(?=.{1,32}$)[a-z]+(?:-[a-z]+)*$/;
+const PARAM_NAME = /^[\w.+%[\]-]{1,64}$/;
+// A semicolon separates too, so that a reviewed name cannot carry a second pair along in its value.
+const PART_DELIMITER = /(&amp;|[?#&;])/i;
+const RUN_OF_TEXT = /[^\s"'<>]+/g;
+// In other text only a pair with a value counts: an elements chain is full of ";tag:nth-child=".
+const LOOSE_PAIR = /([?&#;](?:amp;)?)([^=&#?;\s"'<>\/\\]+=[^&#;\s"'<>\\]+)/g;
+const JWT_CHARACTERS = /[\w.-]+/g;
 const CONTACT_LINK = /\b(mailto|tel|sms):[^\s"'<>?&#\\]+/gi;
 
+// Works on whole runs and their dot-separated parts: a pattern that restarts at every "eyJ" is quadratic.
+function redactJwts(value: string): string {
+  return value.replace(JWT_CHARACTERS, (run) => {
+    if (!run.includes("eyJ")) return run;
+    const parts = run.split(".");
+    const kept: string[] = [];
+    for (let index = 0; index < parts.length; index += 1) {
+      const start = parts[index].indexOf("eyJ");
+      if (start >= 0 && parts[index + 1] && parts[index + 2]) {
+        kept.push(parts[index].slice(0, start) + REDACTED);
+        index += 2;
+      } else {
+        kept.push(parts[index]);
+      }
+    }
+    return kept.join(".");
+  });
+}
+
+const looksSecret = (text: string): boolean => TOKEN_LENGTH_RUN.test(text) || redactJwts(text) !== text;
+
+/** One part of a query or fragment: kept only if it is explained, as a reviewed pair or a plain anchor. */
+function redactPart(part: string, delimiter: string): string {
+  if (!part || part === REDACTED) return part;
+  const equals = part.indexOf("=");
+  if (equals < 0) return delimiter === "#" && PLAIN_ANCHOR.test(part) ? part : REDACTED;
+  const name = part.slice(0, equals);
+  const value = part.slice(equals + 1);
+  if (!PARAM_NAME.test(name) || looksSecret(name)) return REDACTED;
+  if (!value || value === REDACTED) return part;
+  return REVIEWED_PARAMS.has(name.toLowerCase()) && !looksSecret(value) ? part : `${name}=${REDACTED}`;
+}
+
+function redactQueries(value: string): string {
+  return value.replace(RUN_OF_TEXT, (run) => {
+    const start = run.search(/[?#]/);
+    if (start >= 0) {
+      const head = run.slice(0, start);
+      const tail = run.slice(start);
+      // An address, a path, a query standing alone, or anything carrying something token-like: every
+      // part must be explained. Other text, such as a question in a sentence, only loses its pairs.
+      if (!head || /[\/\\]/.test(head) || looksSecret(tail)) {
+        // split() with a capture group alternates part (even index) and delimiter (odd index).
+        const pieces = tail.split(PART_DELIMITER);
+        return head + pieces.map((piece, i) => (i % 2 ? piece : redactPart(piece, pieces[i - 1] ?? ""))).join("");
+      }
+    }
+    return run.replace(LOOSE_PAIR, (_match, delimiter: string, pair: string) => delimiter + redactPart(pair, delimiter));
+  });
+}
+
 function redactPlain(value: string): string {
-  return redactTokenSegments(value)
-    .replace(PARAM, (match, delimiter: string, name: string, paramValue: string) =>
-      !paramValue || REVIEWED_PARAMS.has(name.toLowerCase()) ? match : `${delimiter}${name}=${REDACTED}`,
-    )
-    .replace(JWT, REDACTED)
+  return redactJwts(redactQueries(redactTokenSegments(value)))
     .replace(CONTACT_LINK, (_match, scheme: string) => `${scheme}:${REDACTED}`);
 }
 

@@ -1,9 +1,27 @@
 import { describe, expect, it } from "vitest";
 
-import { redactEvent, redactUrlSecrets } from "@/lib/analytics-redaction";
+import { isTokenPagePath, redactEvent, redactUrlSecrets } from "@/lib/analytics-redaction";
+import { FAKE_JWT, FAKE_TOKEN } from "@/tests/helpers/fake-secrets";
 
-// Fake token in the real shape (43 base64url characters). Expected values are literals.
-const T = "Abc123_def456-ghi789Jkl012mno345pqr678stu90";
+// Expected values are literals.
+const T = FAKE_TOKEN;
+
+describe("isTokenPagePath", () => {
+  it.each([
+    "/waiver", "/waiver/abc", "/signup/status", "/signup/status/abc", "/WAIVER/abc",
+    "/_clubs/alpha/waiver/abc", "/%5Fclubs/alpha/signup/status/abc", "/%5fclubs/alpha/waiver",
+  ])("is true for %s", (path) => {
+    expect(isTokenPagePath(path)).toBe(true);
+  });
+
+  // Ordinary pages that only have the same words further along.
+  it.each([
+    "/signup/waiver", "/news/waiver", "/programs/waiver", "/signup/status-update", "/waivers", "/signup/summer-camp",
+    "/admin/signups/waivers", "/_clubs/waiver", "/_clubs/alpha/news/waiver", "/x/_clubs/alpha/waiver/abc", "/api/waivers/sign",
+  ])("is false for %s", (path) => {
+    expect(isTokenPagePath(path)).toBe(false);
+  });
+});
 
 describe("redactUrlSecrets: token pages", () => {
   it.each([
@@ -37,6 +55,93 @@ describe("redactUrlSecrets: token pages", () => {
   });
 });
 
+// An encoded space, quote, ? # or & is still part of the path the server receives.
+describe("redactUrlSecrets: everything after a token route", () => {
+  const encoded = ["%20", "%22", "%27", "%3F", "%3f", "%23", "%26"];
+  it.each(["waiver", "signup/status"].flatMap((route) => encoded.flatMap((code) => [
+    [`/${route}/${code}${T}`, `/${route}/[token]`],
+    [`/${route}/x${code}${T}`, `/${route}/[token]`],
+  ])))("redacts %s", (input, expected) => {
+    expect(redactUrlSecrets(input)).toBe(expected);
+  });
+
+  it.each([
+    [`/waiver/${T};jsessionid=1, then`, "/waiver/[token] then"],
+    [`/waiver/${T}|${T}&x`, "/waiver/[token]"],
+    [`"/waiver/${T}" /news`, '"/waiver/[token]" /news'],
+    [`</waiver/${T}>`, "</waiver/[token]>"],
+  ])("goes as far as a literal ? # space quote or angle bracket: %s", (input, expected) => {
+    expect(redactUrlSecrets(input)).toBe(expected);
+  });
+});
+
+describe("redactUrlSecrets: parts of a query or fragment that nothing explains", () => {
+  it.each([
+    ["a second pair behind a semicolon", `/x?page=1;token=${T}`, "/x?page=1;token=[token]"],
+    ["a value behind a semicolon", `/x?page=1;${T}`, "/x?page=1;[token]"],
+    ["a name with a slash", `/x?a/b=${T}`, "/x?[token]"],
+    ["a query with no name", `/x?${T}`, "/x?[token]"],
+    ["a fragment with no name", `/x#${T}`, "/x#[token]"],
+    ["a part with no name among named ones", `/x?tab=matches&${T}`, "/x?tab=matches&[token]"],
+    ["a token used as a name", `/x?${T}=1`, "/x?[token]"],
+    ["a query standing alone", `?${T}`, "?[token]"],
+    ["a fragment standing alone", `#${T}`, "#[token]"],
+    ["an address with no path", `https://club.example.test?${T}`, "https://club.example.test?[token]"],
+    ["a relative address with no slash", `page?${T}`, "page?[token]"],
+    ["a short code", "/x#482913", "/x#[token]"],
+    ["a short word in a query", "/x?hunter", "/x?[token]"],
+    ["a routed fragment", `/x#/reset/${T}`, "/x#[token]"],
+    ["a JWT with no name", `/x#${FAKE_JWT}`, "/x#[token]"],
+  ])("%s", (_label, input, expected) => {
+    expect(redactUrlSecrets(input)).toBe(expected);
+  });
+
+  it.each(["/x#top", "/club#cinematic-main", "/admin?tab=matches#top", "Are you sure?", "Saved? Yes", "a ?? b"])(
+    "keeps the plain anchor or ordinary text in %j",
+    (input) => {
+      expect(redactUrlSecrets(input)).toBe(input);
+    },
+  );
+});
+
+// Autocapture's only account of what was clicked. It is not a URL, though it has semicolons and equals signs.
+describe("redactUrlSecrets: an elements chain", () => {
+  it("is left as it is", () => {
+    const chain = 'button:nth-child="2"nth-of-type="1";div:nth-child="1"nth-of-type="1";body:nth-child="2"';
+    expect(redactUrlSecrets(chain)).toBe(chain);
+  });
+});
+
+describe("redactUrlSecrets: a reviewed parameter carrying something token-like", () => {
+  it.each([
+    ["a token", `/x?tab=${T}`, "/x?tab=[token]"],
+    ["a token among other words", `/x?utm_content=ref-${T}-b`, "/x?utm_content=[token]"],
+    ["a JWT", `/x?utm_source=${FAKE_JWT}`, "/x?utm_source=[token]"],
+    ["a query standing alone", `?view=${T}`, "?view=[token]"],
+    ["a fragment", `/x#mode=${T}`, "/x#mode=[token]"],
+    ["pairs with no leading ? or #", `page=2&tab=${T}`, "page=2&tab=[token]"],
+    ["text that is not an address", `retry?mode=${T}`, "retry?mode=[token]"],
+  ])("%s", (_label, input, expected) => {
+    expect(redactUrlSecrets(input)).toBe(expected);
+  });
+});
+
+describe("redactUrlSecrets: time", () => {
+  it.each(["eyJ", "eyJ.", "-eyJ", "?a=b", "#", "a".repeat(42) + ".", "/x?"])(
+    "checks a long run of %j in one pass",
+    (chunk) => {
+      const input = chunk.repeat(Math.ceil(120_000 / chunk.length));
+      const started = performance.now();
+      redactUrlSecrets(input);
+      expect(performance.now() - started).toBeLessThan(750);
+    },
+  );
+
+  it("still removes a JWT glued to the text before it", () => {
+    expect(redactUrlSecrets(`sb-auth-${FAKE_JWT};`)).toBe("sb-auth-[token];");
+  });
+});
+
 describe("redactUrlSecrets: query strings and fragments", () => {
   it.each([
     ["auth callback", "/admin/auth/callback?code=abc123&next=%2Fadmin", "/admin/auth/callback?code=[token]&next=[token]"],
@@ -55,6 +160,7 @@ describe("redactUrlSecrets: query strings and fragments", () => {
     "/admin/signups/responses?page=3&pageSize=50&paymentStatus=paid",
     "https://club.example.test/?utm_source=flyer&utm_medium=qr&utm_campaign=spring",
     "/admin?tab=matches",
+    "/admin/signups/responses?formId=33333333-3333-4333-8333-333333333333",
   ])("keeps reviewed parameters in %j", (input) => {
     expect(redactUrlSecrets(input)).toBe(input);
   });
@@ -79,7 +185,7 @@ describe("redactUrlSecrets: nested and encoded URLs", () => {
 
 describe("redactUrlSecrets: other secrets", () => {
   it("removes a bare JWT", () => {
-    expect(redactUrlSecrets("session eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ4In0.c2lnbmF0dXJl expired")).toBe("session [token] expired");
+    expect(redactUrlSecrets(`session ${FAKE_JWT} expired`)).toBe("session [token] expired");
   });
 
   it("removes the address from mailto and tel links", () => {

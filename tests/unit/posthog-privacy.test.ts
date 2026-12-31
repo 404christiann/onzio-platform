@@ -11,10 +11,11 @@ import type { BeforeSendFn } from "posthog-js";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import SignupsLayout from "@/app/admin/(protected)/signups/layout";
+import { FAKE_TOKEN } from "@/tests/helpers/fake-secrets";
 
 const HOST = "https://posthog.example.test";
 const KEY = "phc_test_key";
-const TOKEN = "Abc123_def456-ghi789Jkl012mno345pqr678stu90";
+const TOKEN = FAKE_TOKEN;
 
 // Every one of these is private. None may appear in anything the SDK sends.
 const PRIVATE = {
@@ -130,6 +131,79 @@ const signupsScreen = (className: string) =>
     }),
   );
 
+// Form fields in three places: on the page when recording starts, added later, and in a dialog that
+// sits outside the sign-ups wrapper.
+const PLACES = ["load", "added", "dialog"] as const;
+type Place = (typeof PLACES)[number];
+
+/** One private value per input type, each in a form that type accepts. */
+function fieldValues(place: Place) {
+  const n = PLACES.indexOf(place) + 1;
+  return {
+    text: `${place}-text-Sam`,
+    password: `${place}-password-Sam`,
+    email: `${place}-sam@example.test`,
+    search: `${place}-search-Sam`,
+    tel: `${place}-tel-Sam`,
+    url: `https://${place}-sam.example.test/`,
+    number: `8675309001${n}`,
+    date: `198${n}-06-15`,
+    "datetime-local": `197${n}-06-15T13:37`,
+    month: `196${n}-06`,
+    week: `195${n}-W25`,
+    time: `0${n}:37`,
+    color: `#a1b2c${n}`,
+    range: `7373123731${n}`,
+    hidden: `${place}-hidden-Sam`,
+    file: `C:\\fakepath\\${place}-file-Sam.jpg`,
+    checkbox: `${place}-checkbox-Sam`,
+    radio: `${place}-radio-Sam`,
+    submit: `${place}-submit-Sam`,
+    button: `${place}-button-Sam`,
+    image: `${place}-image-Sam`,
+    reset: `${place}-reset-Sam`,
+    // A type this browser does not know reads as text.
+    signature: `${place}-unknown-Sam`,
+  };
+}
+// The recorder's maskAllInputs names a list of types, and these are not on it.
+const UNMASKED_BY_RECORDER = ["file", "checkbox", "radio", "submit", "button", "image", "reset"] as const;
+
+/** Every other private string in the same form. */
+const otherFieldValues = (place: Place) =>
+  ["radio-other", "textarea", "option", "buttonvalue", "buttontext"].map((name) => `${place}-${name}-Sam`);
+
+function fieldsMarkup(place: Place) {
+  const inputs = Object.keys(fieldValues(place))
+    .map((type) => `<input type="${type}" data-field="${type}" name="${place}-${type}" min="0" max="999999999999">`)
+    .join("");
+  return `<form class="${place}-fields">${inputs}
+    <input type="radio" name="${place}-radio" value="${place}-radio-other-Sam">
+    <textarea data-field="textarea"></textarea>
+    <select data-field="select"><option value="${place}-option-Sam">${place}-option-Sam</option></select>
+    <select multiple><option value="${place}-option-Sam" selected>${place}-option-Sam</option></select>
+    <button type="submit" value="${place}-buttonvalue-Sam">${place}-buttontext-Sam</button>
+  </form>`;
+}
+
+/** Puts the values in, as a user or the app would, and announces the change. */
+function fillFields(place: Place) {
+  const form = document.querySelector(`.${place}-fields`)!;
+  const changed = (field: Element) => field.dispatchEvent(new Event("change", { bubbles: true }));
+  for (const [type, value] of Object.entries(fieldValues(place))) {
+    const input = form.querySelector<HTMLInputElement>(`[data-field="${type}"]`)!;
+    // A script cannot choose a file; this is the value a browser reports once a person has.
+    if (type === "file") Object.defineProperty(input, "value", { configurable: true, get: () => value });
+    else input.value = value;
+    if (type === "checkbox" || type === "radio") input.checked = true;
+    changed(input);
+  }
+  const textarea = form.querySelector("textarea")!;
+  textarea.value = `${place}-textarea-Sam`;
+  changed(textarea);
+  changed(form.querySelector("select")!);
+}
+
 const PAGE = () => `
   <main>
     <div class="visible-card-marker" data-state="open" style="color: red">
@@ -141,6 +215,7 @@ const PAGE = () => `
       <button id="save" data-guardian="${PRIVATE.dataAttribute}" name="${PRIVATE.attribute}">${PRIVATE.text}</button>
     </div>
     ${signupsScreen(PRIVATE.blockedClass)}
+    ${fieldsMarkup("load")}
   </main>
   <div role="dialog" aria-label="${PRIVATE.portal}">${PRIVATE.portal}</div>
 `;
@@ -150,6 +225,7 @@ beforeAll(async () => {
   window.history.pushState({}, "", `/admin/homepage?q=${PRIVATE.search}&page=2#access_token=${TOKEN}`);
   document.title = PRIVATE.title;
   document.body.innerHTML = PAGE();
+  fillFields("load"); // already filled in when the first full snapshot is taken
   (window as unknown as Record<string, unknown>)._POSTHOG_REMOTE_CONFIG = {
     [KEY]: { config: HOSTILE_REMOTE_CONFIG, siteApps: [] },
   };
@@ -215,11 +291,51 @@ beforeAll(async () => {
   await wait(100);
   document.getElementById(PRIVATE.arrivedClass)!.click();
   document.querySelector("main")!.appendChild(document.createElement("span")).textContent = PRIVATE.added;
+  document.querySelector("main")!.insertAdjacentHTML("beforeend", fieldsMarkup("added"));
+  document.body.insertAdjacentHTML("beforeend", `<div role="dialog">${fieldsMarkup("dialog")}</div>`);
+  await wait(100);
+  PLACES.forEach(fillFields);
   await wait(2600);
 }, 20_000);
 
 afterAll(() => {
   sdk?.stopSessionRecording();
+});
+
+type Recorded = { type: number; data: { source?: number; text?: string; isChecked?: boolean } };
+const unpack = (payloads: unknown[]) => payloads.flatMap((payload) => open(payload) as Recorded[]);
+const sentRecording = () => unpack(events("$snapshot").map((data) => data.properties.$snapshot_data));
+const inputEvents = (recorded: Recorded[]) => recorded.filter((event) => event.type === 3 && event.data.source === 5);
+
+describe("classic admin PostHog, real SDK: form fields", () => {
+  it("has a recorder that leaves some values clear in its input events, so masking them is up to us", () => {
+    const raw = inputEvents(unpack(snapshotsBeforeSend)).map((event) => event.data.text);
+    for (const place of PLACES) {
+      for (const type of UNMASKED_BY_RECORDER) expect(raw, `${place} ${type}`).toContain(fieldValues(place)[type]);
+    }
+  });
+
+  it("sends every input event with its value masked and its checked state kept", () => {
+    const sentInputs = inputEvents(sentRecording());
+    expect(sentInputs).toHaveLength(inputEvents(unpack(snapshotsBeforeSend)).length);
+    expect(sentInputs.map((event) => event.data.text).filter((text) => text !== "*" && text !== "")).toEqual([]);
+    expect(sentInputs.some((event) => event.data.isChecked === true)).toBe(true);
+    expect(sentInputs.some((event) => event.data.isChecked === false)).toBe(true);
+  });
+
+  it("sends no field value by any route, the first full snapshot included", () => {
+    const everything = JSON.stringify([sent.map(open), requests]);
+    const values = PLACES.flatMap((place) => {
+      const { time: _checkedAsAnInputEvent, file: _checkedByName, ...rest } = fieldValues(place);
+      return [...Object.values(rest), `${place}-file-Sam`, ...otherFieldValues(place)];
+    });
+    expect([...values, "fakepath"].filter((value) => everything.includes(value))).toEqual([]);
+
+    const snapshot = JSON.stringify(sentRecording().filter((event) => event.type === 2));
+    for (const type of ["file", "checkbox", "radio", "submit", "button", "image"]) {
+      expect(snapshot).toContain(`"type":"${type}"`);
+    }
+  });
 });
 
 describe("classic admin PostHog, real SDK", () => {
@@ -265,10 +381,16 @@ describe("classic admin PostHog, real SDK", () => {
     expect(events("$autocapture")).toHaveLength(2);
   });
 
+  it("still says which tags were clicked", () => {
+    const chains = events("$autocapture").map((data) => String(data.properties.$elements_chain));
+    for (const chain of chains) expect(chain).toMatch(/^(button|a):nth-child="\d+"/);
+    expect(chains.join()).not.toContain("[token]");
+  });
+
   it("records no console, network or canvas data the remote config asked for", () => {
-    const recorded = events("$snapshot").flatMap((data) => open(data.properties.$snapshot_data) as { type: number }[]);
-    // 6 is a recorder plugin event: console log or network capture.
-    expect(recorded.filter((event) => event.type === 6)).toEqual([]);
+    // 6 is a recorder plugin event: console log or network capture. before_send drops them, so look
+    // at what the recorder handed it.
+    expect(unpack(snapshotsBeforeSend).filter((event) => event.type === 6)).toEqual([]);
   });
 
   it("loads no PostHog script the remote config asked for", () => {

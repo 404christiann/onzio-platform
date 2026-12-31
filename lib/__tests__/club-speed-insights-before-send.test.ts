@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { stripSpeedInsightsUrl } from "@/lib/club-speed-insights";
+import { FAKE_TOKEN } from "@/tests/helpers/fake-secrets";
 
 const event = (url: string) => ({ type: "vital" as const, url });
 const strip = (url: string) => stripSpeedInsightsUrl(event(url))?.url;
@@ -46,7 +47,7 @@ describe("stripSpeedInsightsUrl", () => {
 });
 
 // Fake token in the real shape.
-const TOKEN = "Abc123_def456-ghi789Jkl012mno345pqr678stu90";
+const TOKEN = FAKE_TOKEN;
 
 describe("stripSpeedInsightsUrl: token pages", () => {
   it.each([

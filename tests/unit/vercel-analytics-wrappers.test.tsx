@@ -10,12 +10,13 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // Fake token in the real shape.
-const TOKEN = "Abc123_def456-ghi789Jkl012mno345pqr678stu90";
+const TOKEN = FAKE_TOKEN;
 
 import { ClubSpeedInsights } from "@/components/sites/ClubSpeedInsights";
 import { VercelWebAnalytics } from "@/components/VercelWebAnalytics";
 import { stripSpeedInsightsUrl } from "@/lib/club-speed-insights";
 import { redactWebAnalyticsEvent } from "@/lib/web-analytics";
+import { FAKE_TOKEN } from "@/tests/helpers/fake-secrets";
 
 type Queues = { si?: unknown; siq?: unknown[][]; va?: unknown; vaq?: unknown[][]; vam?: unknown };
 const queues = window as unknown as Queues;

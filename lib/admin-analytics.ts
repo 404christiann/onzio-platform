@@ -79,7 +79,8 @@ let clubContext: ClubContextProps | null = null;
 function redactOnClassicAdmin<T>(event: T): T | null {
   if (!active || typeof window === "undefined" || !isClassicAdminPath(window.location.pathname)) return null;
   try {
-    return redactEvent(event);
+    const masked = maskReplayInputEvents(event);
+    return masked && redactEvent(masked);
   } catch {
     return null;
   }
@@ -116,6 +117,52 @@ function maskReplayAttribute(name: string, value: string): string {
   // A data- flag says nothing about a person.
   if (attribute.startsWith("data-") && (value === "" || value === "true" || value === "false")) return value;
   return "";
+}
+
+// rrweb's own numbers for the event types and for the source of an incremental event.
+const REPLAY_INCREMENTAL = 3;
+const REPLAY_INPUT = 5;
+// DomContentLoaded, Load, FullSnapshot, Meta and Custom. The recorder masks a full snapshot itself, before
+// compressing it. Plugin events carry console or network data, which is never asked for.
+const REPLAY_PASS_THROUGH: unknown[] = [0, 1, 2, 4, 5];
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+/**
+ * The recorder's input events still carry the value of a file, checkbox, radio, submit, button, image or
+ * reset field: its maskAllInputs names a fixed list of types. Every value is replaced here. Returns null
+ * for a recording in a shape this cannot read. Never changes the recorder's own objects.
+ */
+function maskReplayInputEvents<T>(event: T): T | null {
+  const { event: name, properties } = event as { event?: unknown; properties?: Record<string, unknown> };
+  if (name !== "$snapshot") return event;
+  const recording = properties?.$snapshot_data;
+  if (!Array.isArray(recording)) return null;
+  const kept: unknown[] = [];
+  let changed = false;
+  for (const item of recording) {
+    if (!isRecord(item)) return null;
+    if (item.type !== REPLAY_INCREMENTAL) {
+      if (REPLAY_PASS_THROUGH.includes(item.type)) kept.push(item);
+      else changed = true;
+      continue;
+    }
+    const { data } = item;
+    if (!isRecord(data) || typeof data.source !== "number") return null;
+    if (data.source !== REPLAY_INPUT) {
+      kept.push(item);
+      continue;
+    }
+    if (typeof data.id !== "number") return null;
+    changed = true;
+    // Only these fields are kept, so one that a later recorder adds starts private.
+    kept.push({
+      ...item,
+      data: { source: REPLAY_INPUT, id: data.id, text: data.text ? "*" : "", isChecked: data.isChecked === true },
+    });
+  }
+  return changed ? { ...event, properties: { ...properties, $snapshot_data: kept } } : event;
 }
 
 const REPLAY_RECORDER_SCRIPT = /\/static\/(?:[\d.]+\/)?(?:lazy-recorder|posthog-recorder|recorder)\.js$/;
