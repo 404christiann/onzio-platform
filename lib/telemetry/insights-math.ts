@@ -102,7 +102,7 @@ export function sponsorClicksWords(clicks: number, rule: SponsorClickRule): stri
 /** Shown where a click rate would be when the stored numbers cannot give a true one. */
 export const CLICK_RATE_NOT_ENOUGH_DATA = "Not enough data";
 /** Shown where a click rate would be for a month or window with rows counted by the older click rule. */
-export const CLICK_RATE_OLDER_METHOD = "Counted with the older method";
+export const CLICK_RATE_OLDER_METHOD = "Older method used this month";
 
 /**
  * Which click rule a month or window was counted with. onzio.sponsor_daily_rollups.rule_version is 2

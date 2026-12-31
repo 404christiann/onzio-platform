@@ -21,7 +21,7 @@ import { buildMonthlyReport, type SponsorListing, type SponsorRow } from "@/lib/
 // (onzio.sponsor_daily_rollups.rule_version, 20261230130000_sponsor_click_view_parity.sql): 2 for the
 // current rule, which never gives more clicks than logo views, and 1 for rows counted before it. A month
 // with any rule_version 1 row shows no click rate anywhere (printable sponsor page, summary page, the
-// insights table rows and total, the phone list), only "Counted with the older method", so an old rate
+// insights table rows and total, the phone list), only "Older method used this month", so an old rate
 // is never read next to a new one. An all-2 month shows the normal rate.
 
 const ZONE = "America/Los_Angeles";
@@ -181,7 +181,7 @@ describe("a month with older-method (rule_version 1) rows hides every click rate
       const html = renderReport(MIXED, sponsor);
       expect(percents(html), sponsor).toEqual([]);
       expect(html).toMatch(
-        /data-stat="click-rate"><dt>Click rate<\/dt><dd[^>]*><span aria-hidden="true">—<\/span><span class="sr-only">No click rate<\/span><\/dd><dd[^>]*>Counted with the older method<\/dd>/,
+        /data-stat="click-rate"><dt>Click rate<\/dt><dd[^>]*><span aria-hidden="true">—<\/span><span class="sr-only">No click rate<\/span><\/dd><dd[^>]*>Older method used this month<\/dd>/,
       );
       expect(html).toMatch(/data-stat="clicks"><dt>Clicks<\/dt><dd[^>]*>\d+<\/dd><dd[^>]*>older method used this month<\/dd>/);
       expect(html).not.toMatch(/clicks?, counted with/);
@@ -227,9 +227,9 @@ describe("a month with older-method (rule_version 1) rows hides every click rate
   it("the phone list says so on every line, the total too", () => {
     const html = renderTable(MIXED);
     const list = html.slice(html.indexOf('<div class="sm:hidden">'));
-    expect(list).toContain("131 clicks · no click rate (counted with the older method)");
-    expect(list).toContain("4 clicks · no click rate (counted with the older method)");
-    expect(list).toContain("135 clicks · no click rate (counted with the older method)");
+    expect(list).toContain("131 clicks · no click rate (older method used this month)");
+    expect(list).toContain("4 clicks · no click rate (older method used this month)");
+    expect(list).toContain("135 clicks · no click rate (older method used this month)");
     expect(list).not.toMatch(/clicks? from (a )?viewers?|click rate<|\d%/);
   });
 });

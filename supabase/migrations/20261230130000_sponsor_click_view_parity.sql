@@ -77,6 +77,10 @@
 -- 30 minutes or more (no event from the visitor, so the writer opens a new visit), and a click on the other
 -- side of club-local midnight from its logo view (a new visit on a different day, see below).
 --
+-- People who share one network address and one browser user agent (same phone model on a venue's Wi-Fi) are
+-- one visitor to this telemetry (lib/telemetry/visitor.ts), so their clicks on a sponsor in one visit count
+-- once, while each of their logo views still counts.
+--
 -- One pass, no self-join: the events are grouped once per (day, sponsor, visitor, visit) and those groups are
 -- then summed per day and sponsor, so the cost grows with the number of events even when one visitor sends
 -- thousands of clicks in a day. A lookup of the logo view per click row would grow with the square of that.
@@ -111,13 +115,14 @@
 --      same revoke and grant as below. The backfill script then refuses to run (its guard looks for the
 --      backfill mode).
 --   3. If the backfill was applied, restore onzio.sponsor_daily_rollups from the CSV backup taken before
---      it, as described in the backfill script's rollback notes (ops repo). Do this before step 4: the
---      backup has a rule_version column.
+--      it, as described in the backfill script's rollback notes (ops repo). Then, whether or not the
+--      backfill ran, recount every fully retained day under the old rule with the recount block in those
+--      notes: the cron has written new-rule rows since this migration, and some may be in the backup. Do
+--      both before step 4: the backup has a rule_version column, and step 4 removes the only mark that
+--      tells the two rules apart.
 --   4. Only after steps 1 to 3, drop the label (its check constraint goes with it):
 --        alter table onzio.sponsor_daily_rollups drop column rule_version;
---   5. Optionally run onzio.rollup_page_telemetry(7) as the service role so the last 7 days use the old
---      count again.
---   6. notify pgrst, 'reload schema';
+--   5. notify pgrst, 'reload schema';
 
 -- The counting-rule label. Existing rows get 1 (the older click rule); the rollup below writes 2.
 alter table onzio.sponsor_daily_rollups

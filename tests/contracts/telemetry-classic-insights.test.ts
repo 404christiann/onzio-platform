@@ -306,7 +306,7 @@ describe("Insights on the classic admin", () => {
     expect(plain(all)).toContain("1,234,617 logo views, 2 clicks from viewers");
     expect(plain(one)).toContain("Your logo was seen 50 times on the");
     expect(plain(one)).toContain("website, with 2 clicks from visitors who saw it.");
-    for (const html of [insights, all, one]) expect(html).not.toContain("Counted with the older method");
+    for (const html of [insights, all, one]) expect(html).not.toContain("Older method used this month");
   });
 
   it("hides every click rate of a month with an older-method row, on the tab, the summary and a sponsor page", async () => {
@@ -317,12 +317,12 @@ describe("Insights on the classic admin", () => {
     const all = plain(await reportPage({ month, sponsor: "all" }));
     const one = plain(await reportPage({ month, sponsor: few }));
     for (const html of [insights, all, one]) {
-      expect(html).toContain("Counted with the older method");
+      expect(html).toContain("Older method used this month");
       expect(html).not.toContain("4.0%");
       expect(html).not.toContain("clicks from viewers");
       expect(html).not.toContain("A click counts once per visit, and only from a visitor who saw the logo.");
     }
-    expect(insights).toContain("2 clicks · no click rate (counted with the older method)");
+    expect(insights).toContain("2 clicks · no click rate (older method used this month)");
     expect(insights).toContain("Some clicks were counted with the older method, so no click rate is shown.");
     expect(all).toContain("1,234,617 logo views, 2 clicks");
     expect(one).toContain("website, with 2 clicks. Some clicks this month were counted with the older method.");
