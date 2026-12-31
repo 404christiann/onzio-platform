@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { stripSpeedInsightsUrl } from "@/lib/club-speed-insights";
 
 const event = (url: string) => ({ type: "vital" as const, url });
-const strip = (url: string) => stripSpeedInsightsUrl(event(url)).url;
+const strip = (url: string) => stripSpeedInsightsUrl(event(url))?.url;
 
 describe("stripSpeedInsightsUrl", () => {
   it("strips a registration ?token= and keeps the path", () => {
@@ -42,5 +42,30 @@ describe("stripSpeedInsightsUrl", () => {
 
   it("keeps the other event fields", () => {
     expect(stripSpeedInsightsUrl(event("/a?b=c"))).toEqual({ type: "vital", url: "/a" });
+  });
+});
+
+// Fake token in the real shape.
+const TOKEN = "Abc123_def456-ghi789Jkl012mno345pqr678stu90";
+
+describe("stripSpeedInsightsUrl: token pages", () => {
+  it.each([
+    [`https://club.example.test/signup/status/${TOKEN}?checkout=success`, "https://club.example.test/signup/status/[token]"],
+    [`https://club.example.test/waiver/${TOKEN}#sign`, "https://club.example.test/waiver/[token]"],
+    [`/_clubs/alpha/waiver/${TOKEN}`, "/_clubs/alpha/waiver/[token]"],
+    [`https://club.example.test/waiver%2F${TOKEN}`, "https://club.example.test/waiver%2F[token]"],
+  ])("removes the token from the path of %s", (input, expected) => {
+    expect(strip(input)).toBe(expected);
+  });
+
+  it("removes the token from the route, which is the raw path when Next cannot name it", () => {
+    expect(stripSpeedInsightsUrl({ ...event(`/waiver/${TOKEN}`), route: `/waiver/${TOKEN}/extra` }))
+      .toEqual({ type: "vital", url: "/waiver/[token]", route: "/waiver/[token]/[token]" });
+    expect(stripSpeedInsightsUrl({ ...event("/news/a-story"), route: "/news/[articleSlug]" }))
+      .toEqual({ type: "vital", url: "/news/a-story", route: "/news/[articleSlug]" });
+  });
+
+  it("drops an event it cannot read", () => {
+    expect(stripSpeedInsightsUrl({ type: "vital", url: undefined as unknown as string })).toBeNull();
   });
 });

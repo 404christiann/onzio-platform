@@ -94,10 +94,72 @@ describe("initAdminAnalytics", () => {
       person_profiles: "identified_only",
       capture_pageview: false,
       capture_pageleave: true,
-      autocapture: { dom_event_allowlist: ["click"], element_attribute_ignorelist: ["value"] },
-      session_recording: { maskAllInputs: true },
+      autocapture: { dom_event_allowlist: ["click"], element_attribute_ignorelist: ["value"], capture_copied_text: false },
+      mask_all_text: true,
+      mask_all_element_attributes: true,
+      property_denylist: ["title", "$title"],
+      session_recording: {
+        maskAllInputs: true,
+        maskTextSelector: "*",
+        maskAllElementAttributes: false,
+        maskAttributeFn: expect.any(Function),
+        maskCapturedNetworkRequestFn: expect.any(Function),
+        slimDOMOptions: { comment: true, script: true },
+        recordHeaders: false,
+        recordBody: false,
+        captureCanvas: { recordCanvas: false },
+      },
+      enable_recording_console_log: false,
+      capture_heatmaps: false,
+      capture_dead_clicks: false,
+      capture_exceptions: false,
+      capture_performance: false,
+      disable_surveys: true,
+      disable_conversations: true,
+      disable_product_tours: true,
+      disable_web_experiments: true,
+      opt_in_site_apps: false,
+      advanced_disable_feature_flags: true,
+      advanced_disable_feature_flags_on_first_load: true,
+      save_referrer: false,
+      save_campaign_params: false,
+      prepare_external_dependency_script: expect.any(Function),
       before_send: expect.any(Function),
     });
+  });
+
+  it("lets PostHog load the replay recorder and no other script", async () => {
+    const { initAdminAnalytics } = await load();
+    initAdminAnalytics(PRODUCTION);
+    const prepare = posthog.init.mock.calls[0][1].prepare_external_dependency_script as (script: { src: string }) => unknown;
+    const load_ = (name: string) => prepare({ src: `https://us-assets.i.posthog.com/static/${name}` });
+
+    for (const name of ["lazy-recorder.js?v=1.454.3", "1.454.3/lazy-recorder.js", "1.454.3/posthog-recorder.js", "recorder.js"]) {
+      expect(load_(name), name).not.toBeNull();
+    }
+    for (const name of [
+      "logs.js", "surveys.js", "toolbar.js", "exception-autocapture.js", "web-vitals.js", "dead-clicks-autocapture.js",
+      "conversations.js", "product-tours.js", "lazy-recorder.js/logs.js", "evil-lazy-recorder.js", "logs.js?x=/static/recorder.js",
+    ]) {
+      expect(load_(name), name).toBeNull();
+    }
+  });
+
+  it("before_send removes tokens and drops an event it cannot check", async () => {
+    const analytics = await load();
+    analytics.initAdminAnalytics(PRODUCTION);
+    const beforeSend = posthog.init.mock.calls[0][1].before_send as (event: unknown) => unknown;
+    const token = "Abc123_def456-ghi789Jkl012mno345pqr678stu90";
+
+    expect(beforeSend({ event: "$autocapture", properties: { $referrer: `https://club.example.test/waiver/${token}` } }))
+      .toEqual({ event: "$autocapture", properties: { $referrer: "https://club.example.test/waiver/[token]" } });
+
+    const unreadable = { event: "$autocapture", properties: {} as Record<string, unknown> };
+    Object.defineProperty(unreadable.properties, "$current_url", {
+      enumerable: true,
+      get() { throw new Error("boom"); },
+    });
+    expect(beforeSend(unreadable)).toBeNull();
   });
 });
 

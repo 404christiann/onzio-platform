@@ -108,6 +108,11 @@ Commands:
   Program/Tryout links to sign-up forms, admin round-tripping, an open form's
   precedence, "Full", unchanged draft/closed/no-link fallbacks, and composite-FK
   enforcement
+- `npx vitest run tests/unit/analytics-redaction.test.ts
+  tests/unit/posthog-privacy.test.ts
+  tests/architecture/analytics-privacy-boundary.test.ts` — no family data or
+  private link tokens reach PostHog or Vercel analytics, proven against the
+  installed PostHog recorder
 - `npx vitest run tests/contracts/signups-off-clubs-unchanged.test.ts` — clubs
   with `signups_v2` off: same admin, dashboard, routes and public pages
 - `ROSTER_MEDIA_BASE_URL=https://onzio-platform.vercel.app npm run test:browser:roster`

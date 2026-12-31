@@ -228,7 +228,10 @@ describe("/admin/signups/waivers", () => {
   });
 
   it("adds no signups or waivers layout that could gate the page", () => {
-    expect(existsSync(resolve(ADMIN, "signups/layout.tsx"))).toBe(false);
+    // signups/layout.tsx is the analytics privacy wrapper: types only, no data, no redirect.
+    const wrapper = readFileSync(resolve(ADMIN, "signups/layout.tsx"), "utf8");
+    expect(wrapper.match(/^import .*$/gm)).toEqual(['import type { ReactNode } from "react";']);
+    expect(wrapper).not.toMatch(/\basync\b|\bawait\b|redirect|notFound/);
     expect(existsSync(resolve(ADMIN, "signups/waivers/layout.tsx"))).toBe(false);
   });
 });

@@ -151,6 +151,22 @@ describe("POST /api/signups/checkout", () => {
       body: typeof payload === "string" ? payload : JSON.stringify(payload),
     }));
 
+  // The status page sends Referrer-Policy: no-referrer, under which a non-CORS POST carries Origin: null.
+  it("accepts checkout and submit with Origin: null and no Referer", async () => {
+    mocks.startPublicSignupCheckout.mockResolvedValue({ kind: "redirect", checkoutUrl: "https://checkout.example/session/new" });
+    mocks.submitPublicSignup.mockResolvedValue({ httpStatus: 201, body: { signupId: SIGNUP } });
+    const bare = (path: string, payload: unknown) =>
+      new Request(`https://alpha-onzio.vercel.app${path}`, {
+        method: "POST",
+        headers: { host: "alpha-onzio.vercel.app", origin: "null", "content-type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+    const checkout = bare("/api/signups/checkout", { statusToken: TOKEN });
+    expect(checkout.headers.get("origin")).toBe("null");
+    expect((await startCheckout(checkout)).status).toBe(200);
+    expect((await submitSignup(bare("/api/signups/submit", BODY))).status).toBe(201);
+  });
+
   it("starts checkout for the token within the host's club, never cached", async () => {
     const body = { kind: "redirect", checkoutUrl: "https://checkout.example/session/new" };
     mocks.startPublicSignupCheckout.mockResolvedValue(body);

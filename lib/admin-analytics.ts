@@ -1,6 +1,7 @@
 import posthog from "posthog-js";
 
 import { ADMIN_ROUTE_MANIFEST } from "@/lib/admin-route-manifest";
+import { redactEvent, redactUrlSecrets } from "@/lib/analytics-redaction";
 
 /**
  * The only module that imports posthog-js. Classic /admin only: the provider that
@@ -71,9 +72,60 @@ let initialized = false;
 let active = false;
 let clubContext: ClubContextProps | null = null;
 
-/** Last line of defence: nothing (events, $pageleave, replay snapshots) is sent off a classic admin page. */
-function onlyOnClassicAdmin<T>(event: T): T | null {
-  return active && typeof window !== "undefined" && isClassicAdminPath(window.location.pathname) ? event : null;
+/**
+ * Last line of defence: nothing (events, $pageleave, replay snapshots) is sent off a classic admin page,
+ * and no URL leaves with a token or a typed value in it. An event that cannot be checked is dropped.
+ */
+function redactOnClassicAdmin<T>(event: T): T | null {
+  if (!active || typeof window === "undefined" || !isClassicAdminPath(window.location.pathname)) return null;
+  try {
+    return redactEvent(event);
+  } catch {
+    return null;
+  }
+}
+
+// Replay attributes that only shape the page. Every other attribute is blanked, so a new one stays
+// private until it is added here. Never add one that can hold typed or stored text.
+const REPLAY_LAYOUT_ATTRIBUTES = new Set(
+  [
+    "class type rel media charset width height colspan rowspan span rows cols dir lang role tabindex",
+    "hidden disabled checked selected open multiple readonly required inert popover contenteditable",
+    // Inline SVG (icons and charts).
+    "viewbox d fill fill-rule clip-rule clip-path stroke stroke-width stroke-linecap stroke-linejoin",
+    "stroke-dasharray stroke-dashoffset cx cy r rx ry x y x1 x2 y1 y2 points transform xmlns",
+    "preserveaspectratio opacity offset stop-color text-anchor dominant-baseline pathlength vector-effect",
+    "aria-hidden aria-expanded aria-selected aria-checked aria-disabled aria-pressed aria-current",
+    "aria-invalid aria-busy aria-modal aria-haspopup aria-orientation",
+    // Enumerations that stylesheets select on.
+    "data-state data-slot data-variant data-size data-side data-align data-orientation data-tone",
+    "data-status data-phase data-sidebar data-collapsible data-admin-theme",
+    // Added by the recorder itself.
+    "rr_width rr_height rr_position rr_transform rr_display rr_scrollleft rr_scrolltop rr_mediastate rr_open_mode",
+  ].join(" ").split(" "),
+);
+const CSS_URL = /url\(\s*(?:"[^"]*"|'[^']*'|[^)]*)\)/gi;
+
+function maskReplayAttribute(name: string, value: string): string {
+  const attribute = name.toLowerCase();
+  // An inline background is usually a photo or an upload preview: keep the style, drop the address.
+  if (attribute === "style") return value.replace(CSS_URL, "url()");
+  // Stylesheets are the site's own CSS.
+  if (attribute === "_csstext") return value;
+  if (REPLAY_LAYOUT_ATTRIBUTES.has(attribute)) return value;
+  // A data- flag says nothing about a person.
+  if (attribute.startsWith("data-") && (value === "" || value === "true" || value === "false")) return value;
+  return "";
+}
+
+const REPLAY_RECORDER_SCRIPT = /\/static\/(?:[\d.]+\/)?(?:lazy-recorder|posthog-recorder|recorder)\.js$/;
+
+/**
+ * The replay recorder is the only extra script PostHog may load. Project settings can otherwise turn on
+ * log capture, surveys and other collectors, some of which send data without passing before_send.
+ */
+function onlyReplayRecorder(script: HTMLScriptElement): HTMLScriptElement | null {
+  return REPLAY_RECORDER_SCRIPT.test(new URL(script.src).pathname) ? script : null;
 }
 
 export function resolveAdminAnalyticsConfig(env: AdminAnalyticsEnv): AdminAnalyticsConfig | null {
@@ -100,9 +152,42 @@ export function initAdminAnalytics(env: AdminAnalyticsEnv): boolean {
     autocapture: {
       dom_event_allowlist: ["click"],
       element_attribute_ignorelist: ["value"],
+      capture_copied_text: false,
     },
-    session_recording: { maskAllInputs: true },
-    before_send: onlyOnClassicAdmin,
+    // Clicks record which tag was hit, never its text, classes or attributes.
+    mask_all_text: true,
+    mask_all_element_attributes: true,
+    property_denylist: ["title", "$title"],
+    // All text, inputs and attributes are masked by default. Everything here overrides the remote
+    // project settings, which must not be able to unmask anything.
+    session_recording: {
+      maskAllInputs: true,
+      maskTextSelector: "*",
+      maskAllElementAttributes: false,
+      maskAttributeFn: maskReplayAttribute,
+      maskCapturedNetworkRequestFn: (request) => ({ ...request, name: redactUrlSecrets(request.name) }),
+      slimDOMOptions: { comment: true, script: true },
+      recordHeaders: false,
+      recordBody: false,
+      captureCanvas: { recordCanvas: false },
+    },
+    enable_recording_console_log: false,
+    capture_heatmaps: false,
+    capture_dead_clicks: false,
+    capture_exceptions: false,
+    capture_performance: false,
+    disable_surveys: true,
+    disable_conversations: true,
+    disable_product_tours: true,
+    disable_web_experiments: true,
+    opt_in_site_apps: false,
+    // Flag requests skip before_send and carry the first URL and referrer this browser ever saw.
+    advanced_disable_feature_flags: true,
+    advanced_disable_feature_flags_on_first_load: true,
+    save_referrer: false,
+    save_campaign_params: false,
+    prepare_external_dependency_script: onlyReplayRecorder,
+    before_send: redactOnClassicAdmin,
   });
   initialized = true;
   return true;
