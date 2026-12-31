@@ -46,7 +46,7 @@ describe("club admin route authorization", () => {
       });
 
       const result = await requireClubAdminRouteAuthorization(
-        new Request("https://alpha.localhost/admin/registrations", {
+        new Request("https://alpha.localhost/admin/signups", {
           headers: { host: "alpha.localhost" },
         }),
       );

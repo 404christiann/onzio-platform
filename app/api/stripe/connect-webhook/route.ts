@@ -3,16 +3,6 @@ import { NextResponse } from "next/server";
 import type Stripe from "stripe";
 import { ContractError } from "@/lib/contract-error";
 import {
-  recordRegistrationNotificationFailure,
-  sendRegistrationNotifications,
-} from "@/lib/email/send-registration-notifications";
-import { InfrastructureError } from "@/lib/infrastructure-error";
-import {
-  applyRegistrationCheckoutEvent,
-  applyRegistrationRefundEvent,
-  getRegistrationPaymentProjection,
-} from "@/lib/registration-service";
-import {
   handleSignupChargeRefunded,
   handleSignupCheckoutCompleted,
   handleSignupPaymentIntentCanceled,
@@ -45,33 +35,6 @@ const REQUIRED_EVENTS = new Set<Stripe.Event.Type>([
   "payment_intent.succeeded",
   "payment_intent.canceled",
 ]);
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-
-function id(value: unknown, code: string): string {
-  if (typeof value !== "string" || !value) throw new ContractError(code);
-  return value;
-}
-
-function uuid(value: unknown, code: string): string {
-  const result = id(value, code);
-  if (!UUID.test(result)) throw new ContractError(code);
-  return result;
-}
-
-function paymentIntentId(
-  value: string | Stripe.PaymentIntent | null,
-): string {
-  return id(typeof value === "string" ? value : value?.id, "PAYMENT_INTENT_REQUIRED");
-}
-
-async function notifyWithoutAffectingPayment(registrationId: string) {
-  try {
-    await sendRegistrationNotifications(registrationId);
-  } catch (error) {
-    // The Stripe projection is already committed; email cannot invalidate it.
-    await recordRegistrationNotificationFailure(registrationId, error);
-  }
-}
 
 function infrastructureFailure(error: unknown) {
   console.error("Stripe Connect webhook infrastructure failure", error);
@@ -81,9 +44,19 @@ function infrastructureFailure(error: unknown) {
   );
 }
 
-function isInfrastructureFailure(error: unknown): boolean {
-  return error instanceof InfrastructureError ||
-    !(error instanceof ContractError);
+function ignored() {
+  return NextResponse.json({ received: true, ignored: true });
+}
+
+/** Money moved on a club's Stripe account outside Sign-ups: leave a trace, IDs only. */
+function ignoredPayment(event: Stripe.Event) {
+  console.log(JSON.stringify({
+    event: "stripe_connect.ignored_payment",
+    id: event.id,
+    type: event.type,
+    account: event.account ?? null,
+  }));
+  return ignored();
 }
 
 function signupResponse(result: SignupWebhookResult) {
@@ -107,8 +80,30 @@ function signupInput(
   };
 }
 
+type ConnectedClub = { stripeAccountId: string; clubId: string };
+
+/** The club behind the event's connected account, or the response that refuses the event. */
+async function connectedClub(
+  event: Stripe.Event,
+  ledgerEnvironment: "test" | "production",
+): Promise<ConnectedClub | NextResponse> {
+  const stripeAccountId = typeof event.account === "string" ? event.account : null;
+  if (!stripeAccountId) {
+    return NextResponse.json({ error: "CONNECTED_ACCOUNT_REQUIRED" }, { status: 400 });
+  }
+  try {
+    const record = await getClubConnectRecordByAccount(stripeAccountId);
+    if (!record || record.environment !== ledgerEnvironment) {
+      return NextResponse.json({ error: "UNKNOWN_CONNECTED_ACCOUNT" }, { status: 400 });
+    }
+    return { stripeAccountId, clubId: record.club_id };
+  } catch (error) {
+    return infrastructureFailure(error);
+  }
+}
+
 /**
- * Sign-ups v2 events never touch the legacy stripe_events ledger: they are claimed in
+ * Sign-ups v2 events never touch the stripe_events ledger: they are claimed in
  * onzio_private.payment_provider_events by lib/signups/stripe-payment-service.ts.
  */
 async function handleSignupEvent(
@@ -116,21 +111,9 @@ async function handleSignupEvent(
   stripe: ReturnType<typeof getStripeClient>,
   ledgerEnvironment: "test" | "production",
 ) {
-  const stripeAccountId = typeof event.account === "string" ? event.account : null;
-  if (!stripeAccountId) {
-    return NextResponse.json({ error: "CONNECTED_ACCOUNT_REQUIRED" }, { status: 400 });
-  }
-  let clubId: string;
-  try {
-    const connectedRecord = await getClubConnectRecordByAccount(stripeAccountId);
-    if (!connectedRecord || connectedRecord.environment !== ledgerEnvironment) {
-      return NextResponse.json({ error: "UNKNOWN_CONNECTED_ACCOUNT" }, { status: 400 });
-    }
-    clubId = connectedRecord.club_id;
-  } catch (error) {
-    return infrastructureFailure(error);
-  }
-  const input = signupInput(event, stripe, stripeAccountId, clubId, ledgerEnvironment);
+  const club = await connectedClub(event, ledgerEnvironment);
+  if (club instanceof NextResponse) return club;
+  const input = signupInput(event, stripe, club.stripeAccountId, club.clubId, ledgerEnvironment);
   if (event.type === "checkout.session.completed") {
     return signupResponse(await handleSignupCheckoutCompleted(input));
   }
@@ -138,6 +121,86 @@ async function handleSignupEvent(
     return signupResponse(await handleSignupPaymentIntentSucceeded(input));
   }
   return signupResponse(await handleSignupPaymentIntentCanceled(input));
+}
+
+/**
+ * A sign-ups refund is recognised canonically (its metadata or a recorded sign-ups payment). Any
+ * other refund on the club's own Stripe account is not ours and leaves no ledger row.
+ */
+async function handleRefundEvent(
+  event: Stripe.ChargeRefundedEvent,
+  stripe: ReturnType<typeof getStripeClient>,
+  ledgerEnvironment: "test" | "production",
+) {
+  const club = await connectedClub(event, ledgerEnvironment);
+  if (club instanceof NextResponse) return club;
+  try {
+    const charge = await retrieveRefundCharge(stripe, event.data.object.id, club.stripeAccountId);
+    if (!(await isSignupRefundCharge(charge, club.clubId))) return ignoredPayment(event);
+    return signupResponse(await handleSignupChargeRefunded({
+      ...signupInput(event, stripe, club.stripeAccountId, club.clubId, ledgerEnvironment),
+      charge,
+    }));
+  } catch (error) {
+    return infrastructureFailure(error);
+  }
+}
+
+/** Keeps onzio.club_stripe_connect current; Sign-ups refuses cards without charges_enabled. */
+async function handleAccountUpdated(
+  event: Stripe.AccountUpdatedEvent,
+  payload: string,
+  stripe: ReturnType<typeof getStripeClient>,
+  config: ReturnType<typeof getStripeRegistrationRuntimeConfig>,
+) {
+  try {
+    if (await stripeEventExists(event.id)) {
+      return NextResponse.json({ received: true, rejected: "DUPLICATE_EVENT" });
+    }
+  } catch (error) {
+    return infrastructureFailure(error);
+  }
+  const club = await connectedClub(event, config.ledgerEnvironment);
+  if (club instanceof NextResponse) return club;
+  const payloadDigest = createHash("sha256").update(payload).digest("hex");
+  const stripeCreatedAt = new Date(event.created * 1000).toISOString();
+  try {
+    const account = await stripe.accounts.retrieve(club.stripeAccountId);
+    const status = mapConnectAccountStatus(account, config);
+    if (
+      status.stripeAccountId !== club.stripeAccountId ||
+      account.metadata?.onzio_club_id !== club.clubId ||
+      account.metadata?.onzio_deploy_environment !== config.environment
+    ) {
+      throw new ContractError("CONNECT_ACCOUNT_MISMATCH");
+    }
+    const result = await applyConnectAccountEvent({
+      eventId: event.id,
+      stripeCreatedAt,
+      clubId: club.clubId,
+      stripeAccountId: club.stripeAccountId,
+      chargesEnabled: status.chargesEnabled,
+      detailsSubmitted: status.detailsSubmitted,
+      payoutsEnabled: status.payoutsEnabled,
+      payloadDigest,
+    });
+    return NextResponse.json({ received: true, result });
+  } catch (error) {
+    if (!(error instanceof ContractError)) return infrastructureFailure(error);
+    try {
+      await recordStripeEventRejection({
+        eventId: event.id,
+        eventType: event.type,
+        stripeCreatedAt,
+        clubId: club.clubId,
+        payloadDigest,
+        rejectionCode: error.code,
+      });
+    } catch {
+      return NextResponse.json({ error: "CONNECT_REJECTION_LEDGER_FAILED" }, { status: 500 });
+    }
+    return NextResponse.json({ received: true, rejected: error.code });
+  }
 }
 
 export async function POST(request: Request) {
@@ -170,183 +233,17 @@ export async function POST(request: Request) {
       { status: 400 },
     );
   }
-  if (!REQUIRED_EVENTS.has(event.type)) {
-    return NextResponse.json({ received: true, ignored: true });
-  }
+  if (!REQUIRED_EVENTS.has(event.type)) return ignored();
   const stripe = getStripeClient();
   if (isSignupConnectEvent(event)) {
     return handleSignupEvent(event, stripe, config.ledgerEnvironment);
   }
-  const digest = createHash("sha256").update(payload).digest("hex");
-  const stripeCreatedAt = new Date(event.created * 1000).toISOString();
-  let stripeAccountId: string;
-  let connect: NonNullable<Awaited<ReturnType<typeof getClubConnectRecordByAccount>>>;
-  try {
-    if (await stripeEventExists(event.id)) {
-      return NextResponse.json({ received: true, rejected: "DUPLICATE_EVENT" });
-    }
-
-    const eventAccount = typeof event.account === "string" ? event.account : null;
-    if (!eventAccount) {
-      return NextResponse.json({ error: "CONNECTED_ACCOUNT_REQUIRED" }, { status: 400 });
-    }
-    stripeAccountId = eventAccount;
-    const connectedRecord = await getClubConnectRecordByAccount(stripeAccountId);
-    if (!connectedRecord || connectedRecord.environment !== config.ledgerEnvironment) {
-      return NextResponse.json({ error: "UNKNOWN_CONNECTED_ACCOUNT" }, { status: 400 });
-    }
-    connect = connectedRecord;
-  } catch (error) {
-    return infrastructureFailure(error);
-  }
-
   if (event.type === "charge.refunded") {
-    // A sign-ups refund is recognised canonically (its metadata or a recorded sign-ups payment);
-    // anything else continues through the registration refund path below, unchanged.
-    try {
-      const eventCharge = event.data.object as Stripe.Charge;
-      const charge = await retrieveRefundCharge(stripe, eventCharge.id, stripeAccountId);
-      const isSignupRefund = await isSignupRefundCharge(charge, connect.club_id, {
-        isRegistrationPayment: async (paymentIntentId) =>
-          (await getRegistrationPaymentProjection({ clubId: connect.club_id, paymentIntentId })) !== null,
-      });
-      if (isSignupRefund) {
-        return signupResponse(await handleSignupChargeRefunded({
-          ...signupInput(event, stripe, stripeAccountId, connect.club_id, config.ledgerEnvironment),
-          charge,
-        }));
-      }
-    } catch (error) {
-      return infrastructureFailure(error);
-    }
+    return handleRefundEvent(event, stripe, config.ledgerEnvironment);
   }
-
-  try {
-    let result: unknown;
-    if (event.type === "checkout.session.completed") {
-      const eventSession = event.data.object as Stripe.Checkout.Session;
-      const session = await stripe.checkout.sessions.retrieve(
-        eventSession.id,
-        {},
-        { stripeAccount: stripeAccountId },
-      );
-      const registrationId = uuid(
-        session.metadata?.registration_id,
-        "REGISTRATION_METADATA_REQUIRED",
-      );
-      const clubId = uuid(session.metadata?.onzio_club_id, "CLUB_METADATA_REQUIRED");
-      const formId = uuid(
-        session.metadata?.registration_form_id,
-        "FORM_METADATA_REQUIRED",
-      );
-      const registration = await getRegistrationPaymentProjection({
-        clubId: connect.club_id,
-        registrationId,
-      });
-      if (
-        clubId !== connect.club_id ||
-        session.metadata?.onzio_ledger_environment !== config.ledgerEnvironment ||
-        session.client_reference_id !== registrationId ||
-        session.mode !== "payment" ||
-        session.status !== "complete" ||
-        session.payment_status !== "paid" ||
-        session.currency !== "usd" ||
-        typeof session.amount_total !== "number" ||
-        !registration ||
-        registration.form_id !== formId ||
-        registration.amount_cents !== session.amount_total ||
-        registration.stripe_checkout_session_id !== session.id
-      ) {
-        throw new ContractError("REGISTRATION_CHECKOUT_MISMATCH");
-      }
-      result = await applyRegistrationCheckoutEvent({
-        eventId: event.id,
-        stripeCreatedAt,
-        clubId,
-        registrationId,
-        checkoutSessionId: session.id,
-        paymentIntentId: paymentIntentId(session.payment_intent),
-        amountTotal: session.amount_total,
-        payloadDigest: digest,
-      });
-      if (
-        result && typeof result === "object" &&
-        (result as { action?: unknown }).action === "applied"
-      ) {
-        await notifyWithoutAffectingPayment(registrationId);
-      }
-    } else if (event.type === "charge.refunded") {
-      const eventCharge = event.data.object as Stripe.Charge;
-      const charge = await stripe.charges.retrieve(
-        eventCharge.id,
-        {},
-        { stripeAccount: stripeAccountId },
-      );
-      const intentId = paymentIntentId(charge.payment_intent);
-      const registration = await getRegistrationPaymentProjection({
-        clubId: connect.club_id,
-        paymentIntentId: intentId,
-      });
-      if (
-        !registration ||
-        charge.currency !== "usd" ||
-        charge.amount_refunded <= 0 ||
-        charge.amount_refunded > registration.amount_cents
-      ) {
-        throw new ContractError("REGISTRATION_REFUND_MISMATCH");
-      }
-      result = await applyRegistrationRefundEvent({
-        eventId: event.id,
-        stripeCreatedAt,
-        clubId: connect.club_id,
-        registrationId: registration.id,
-        paymentIntentId: intentId,
-        amountRefunded: charge.amount_refunded,
-        payloadDigest: digest,
-      });
-    } else {
-      const account = await stripe.accounts.retrieve(stripeAccountId);
-      const status = mapConnectAccountStatus(account, config);
-      if (
-        status.stripeAccountId !== stripeAccountId ||
-        account.metadata?.onzio_club_id !== connect.club_id ||
-        account.metadata?.onzio_deploy_environment !== config.environment
-      ) {
-        throw new ContractError("CONNECT_ACCOUNT_MISMATCH");
-      }
-      result = await applyConnectAccountEvent({
-        eventId: event.id,
-        stripeCreatedAt,
-        clubId: connect.club_id,
-        stripeAccountId,
-        chargesEnabled: status.chargesEnabled,
-        detailsSubmitted: status.detailsSubmitted,
-        payoutsEnabled: status.payoutsEnabled,
-        payloadDigest: digest,
-      });
-    }
-
-    return NextResponse.json({ received: true, result });
-  } catch (error) {
-    if (isInfrastructureFailure(error)) return infrastructureFailure(error);
-    const code = error instanceof ContractError
-      ? error.code
-      : "CONNECT_EVENT_CANONICAL_READ_FAILED";
-    try {
-      await recordStripeEventRejection({
-        eventId: event.id,
-        eventType: event.type,
-        stripeCreatedAt,
-        clubId: connect.club_id,
-        payloadDigest: digest,
-        rejectionCode: code,
-      });
-    } catch {
-      return NextResponse.json(
-        { error: "CONNECT_REJECTION_LEDGER_FAILED" },
-        { status: 500 },
-      );
-    }
-    return NextResponse.json({ received: true, rejected: code });
+  if (event.type === "account.updated") {
+    return handleAccountUpdated(event, payload, stripe, config);
   }
+  // A checkout on the club's own Stripe account that Sign-ups did not start.
+  return ignoredPayment(event);
 }

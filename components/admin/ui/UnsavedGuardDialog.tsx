@@ -82,7 +82,7 @@ export function UnsavedGuardProvider({
       if (!anchor || anchor.hasAttribute("download") || (anchor.target && anchor.target !== "_self")) return;
 
       const destination = new URL(anchor.href, window.location.href);
-      if (destination.origin !== window.location.origin || destination.pathname === "/api/admin/registrations/export") return;
+      if (destination.origin !== window.location.origin) return;
       if (destination.pathname === window.location.pathname &&
         destination.search === window.location.search &&
         destination.hash === window.location.hash) return;

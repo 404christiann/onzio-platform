@@ -20,7 +20,5 @@ export const academySourceRoots = [
   "components/sites/diverse-city/AcademyShopPage.tsx",
   "components/sites/diverse-city/AcademySponsorsPage.tsx",
   "components/sites/diverse-city/AcademyTryoutsPage.tsx",
-  "components/sites/diverse-city/AcademyRegistrationPage.tsx",
-  "components/sites/diverse-city/AcademyRegistrationConfirmationPage.tsx",
   "components/ClubLogoPageClient.tsx",
 ] as const;

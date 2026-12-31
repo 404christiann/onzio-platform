@@ -27,7 +27,7 @@ const ADMIN_CLIENT = "lib/admin-client.ts";
 const ACADEMY_SHOP_PAGE = "components/sites/diverse-city/AcademyShopPage.tsx";
 const ROSTER_ADMIN = "app/admin/(protected)/roster/page.tsx";
 const PROGRAMS_ADMIN = "app/admin/(protected)/programs/page.tsx";
-const TRYOUTS_ADMIN = "app/admin/(protected)/tryouts/page.tsx";
+const TRYOUTS_ADMIN = "components/admin/tryouts/ClassicTryoutsPageEditor.tsx";
 const HOMEPAGE_ADMIN = "app/admin/(protected)/homepage/page.tsx";
 const BRANDING_ADMIN = "components/admin/club-settings/ClassicBranding.tsx";
 

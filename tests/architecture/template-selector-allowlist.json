@@ -7,9 +7,6 @@
     "read:presentationTemplateKey": 1,
     "read:templateKey": 1
   },
-  "app/%5Fclubs/[slug]/register/[formSlug]/page.tsx": {
-    "id:academy": 2
-  },
   "app/(public)/roster/page.tsx": {
     "literal:clubhouse@1": 1,
     "read:presentationTemplateKey": 1

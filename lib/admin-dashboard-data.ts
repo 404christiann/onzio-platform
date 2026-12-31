@@ -1,17 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { clubToday, DEFAULT_CLUB_TIME_ZONE } from "@/lib/club-time";
-import {
-  buildRegistrationMix,
-  paidRowsOnCurrentForms,
-  type RegistrationMixItem,
-} from "@/lib/admin-dashboard-mix";
-
-export type DashboardForm = {
-  id: string;
-  title: string;
-  status: string;
-  createdAt: string;
-};
 
 export type DashboardEvent = {
   id: string;
@@ -31,38 +19,8 @@ export type AdminDashboardData = {
   players: DashboardSection<number>;
   staff: DashboardSection<number>;
   seasonMatches: DashboardSection<number>;
-  paidRegistrations: DashboardSection<number>;
-  forms: DashboardSection<DashboardForm[]>;
   events: DashboardSection<DashboardEvent[]>;
-  registrationMix: DashboardSection<RegistrationMixItem[]>;
 };
-
-type PaidRegistration = { formId: string };
-
-async function readAllPaidRegistrations(
-  onzio: ReturnType<SupabaseClient["schema"]>,
-  clubId: string,
-): Promise<PaidRegistration[]> {
-  const pageSize = 500;
-  const rows: PaidRegistration[] = [];
-  for (let start = 0; ; start += pageSize) {
-    // The .order("id") is load-bearing: without an explicit stable ordering,
-    // Postgres/PostgREST make no guarantee that successive .range() windows
-    // see the rows in the same order, so pages can skip or double-count rows
-    // once a club has more than one page of paid registrations.
-    const { data, error } = await onzio
-      .from("registrations")
-      .select("form_id")
-      .eq("club_id", clubId)
-      .eq("status", "paid")
-      .order("id", { ascending: true })
-      .range(start, start + pageSize - 1);
-    if (error) throw error;
-    const page = (data ?? []) as Array<{ form_id: string }>;
-    rows.push(...page.map((row) => ({ formId: row.form_id })));
-    if (page.length < pageSize) return rows;
-  }
-}
 
 function ready<T>(data: T): DashboardSection<T> {
   return { status: "ready", data };
@@ -108,28 +66,17 @@ export async function loadAdminDashboardData(
     .gte("event_date", today)
     .order("event_date", { ascending: true })
     .order("sort_order", { ascending: true });
-  const formsPromise = onzio
-    .from("registration_forms")
-    .select("id,title,status,created_at,archived_at")
-    .eq("club_id", clubId)
-    .is("archived_at", null)
-    .order("created_at", { ascending: false });
-  const paidPromise = readAllPaidRegistrations(onzio, clubId);
 
   const [
     activeSeasonSettled,
     playersResult,
     staffResult,
     tryoutsResult,
-    formsResult,
-    paidResult,
   ] = await Promise.allSettled([
     activeSeasonPromise,
     playersPromise,
     staffPromise,
     tryoutsPromise,
-    formsPromise,
-    paidPromise,
   ]);
 
   const activeSeasonResult: { data: unknown; error: { message: string } | null } =
@@ -153,7 +100,7 @@ export async function loadAdminDashboardData(
 
   // Only the matches query genuinely depends on activeSeason's resolved value,
   // so it is built and awaited after the season lookup, not before the other
-  // 5 independent queries that were already fired above in parallel.
+  // independent queries that were already fired above in parallel.
   const [matchesResult] = await Promise.allSettled([
     activeSeason
       ? onzio
@@ -241,51 +188,6 @@ export async function loadAdminDashboardData(
     }
   }
 
-  let forms: DashboardSection<DashboardForm[]>;
-  let registrationMix: DashboardSection<RegistrationMixItem[]>;
-  const formRows =
-    formsResult.status === "fulfilled" && !formsResult.value.error
-      ? ((formsResult.value.data ?? []) as Array<{
-          id: string;
-          title: string;
-          status: string;
-          created_at: string;
-        }>)
-      : null;
-  const paidRows = paidResult.status === "fulfilled" ? paidResult.value : null;
-
-  if (!formRows) {
-    forms = failed("Could not load registration forms.");
-    registrationMix = failed("Could not load registration mix.");
-  } else {
-    forms = ready(
-      formRows.map((form) => ({
-        id: form.id,
-        title: form.title,
-        status: form.status,
-        createdAt: form.created_at,
-      })),
-    );
-    registrationMix = paidRows
-      ? ready(
-          buildRegistrationMix(
-            formRows.map((form) => ({
-              id: form.id,
-              title: form.title,
-              createdAt: form.created_at,
-            })),
-            paidRows,
-          ),
-        )
-      : failed("Could not load registration mix.");
-  }
-
-  // Same current-form set as the mix, so the KPI and the mix total cannot drift.
-  const paidRegistrations =
-    paidRows && formRows
-      ? ready(paidRowsOnCurrentForms(formRows, paidRows).length)
-      : failed<number>("Could not load paid registrations.");
-
   return {
     activeSeasonLabel: activeSeason?.label ?? null,
     players,
@@ -293,11 +195,8 @@ export async function loadAdminDashboardData(
     seasonMatches: activeSeasonResult.error
       ? failed("Could not load the active season.")
       : seasonMatches,
-    paidRegistrations,
-    forms,
     events: activeSeasonResult.error
       ? failed("Could not load upcoming fixtures and events.")
       : events,
-    registrationMix,
   };
 }

@@ -46,7 +46,7 @@ describe("Rose City public site hold (public_access=preview)", () => {
     "/",
     "/roster",
     "/programs/fall",
-    "/register/fall/confirmation",
+    "/signup/fall",
     "/club-logo",
     "/_clubs/rose-city",
     "/_clubs/rose-city/roster",
@@ -59,15 +59,15 @@ describe("Rose City public site hold (public_access=preview)", () => {
     expect(response.headers.get("x-robots-tag")).toBe("noindex, nofollow");
   });
 
-  it("rejects new public registrations", async () => {
-    const response = await middleware(request("/api/register", "POST"));
+  it("rejects new public sign-ups", async () => {
+    const response = await middleware(request("/api/signups/submit", "POST"));
 
     expect(response.status).toBe(404);
     expect(response.headers.get("cache-control")).toBe("no-store");
   });
 
-  it.each(["/admin", "/admin/roster", "/api/admin/data", "/admin/login", "/api/register/status"])(
-    "keeps %s reachable for owner editing or existing registration status",
+  it.each(["/admin", "/admin/roster", "/api/admin/data", "/admin/login"])(
+    "keeps %s reachable for owner editing",
     async (pathname) => {
       const response = await middleware(request(pathname));
 

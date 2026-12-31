@@ -6,14 +6,12 @@ vi.mock("@/lib/media-cleanup", () => ({ cleanupAbandonedStagingMedia: vi.fn() })
 vi.mock("@/lib/media-orphan-sweep", () => ({ runMediaOrphanSweep: vi.fn() }));
 vi.mock("@/lib/telemetry/retention", () => ({ runTelemetryRetention: vi.fn() }));
 vi.mock("@/lib/hero-video-swap", () => ({ runHeroVideoBackstop: vi.fn() }));
-vi.mock("@/lib/registration-service", () => ({ expirePendingRegistrations: vi.fn() }));
 vi.mock("@/lib/telemetry/rollup", () => ({ runTelemetryRollup: vi.fn() }));
 vi.mock("@/lib/signups/stripe-reconcile", () => ({ reconcileSignupPaymentAttempts: vi.fn() }));
 
 import { GET as heroVideoGET } from "@/app/api/cron/hero-video/route";
 import { GET as mediaCleanupGET } from "@/app/api/cron/media-cleanup/route";
 import { GET as orphanSweepGET } from "@/app/api/cron/media-orphan-sweep/route";
-import { GET as registrationExpiryGET } from "@/app/api/cron/registration-expiry/route";
 import { GET as signupPaymentReconcileGET } from "@/app/api/cron/signup-payment-reconcile/route";
 import { GET as rollupGET } from "@/app/api/cron/telemetry-rollup/route";
 import { GET as retentionGET } from "@/app/api/cron/telemetry-retention/route";
@@ -21,7 +19,6 @@ import { signalCronHeartbeat } from "@/lib/cron-heartbeat";
 import { runHeroVideoBackstop } from "@/lib/hero-video-swap";
 import { cleanupAbandonedStagingMedia } from "@/lib/media-cleanup";
 import { runMediaOrphanSweep } from "@/lib/media-orphan-sweep";
-import { expirePendingRegistrations } from "@/lib/registration-service";
 import { reconcileSignupPaymentAttempts } from "@/lib/signups/stripe-reconcile";
 import { runTelemetryRetention } from "@/lib/telemetry/retention";
 import { runTelemetryRollup } from "@/lib/telemetry/rollup";
@@ -259,7 +256,6 @@ describe("each heartbeat cron route pings its own monitor", () => {
     "MEDIA_ORPHAN_SWEEP_CRON_HEARTBEAT_URL",
     "TELEMETRY_ROLLUP_CRON_HEARTBEAT_URL",
     "TELEMETRY_RETENTION_CRON_HEARTBEAT_URL",
-    "REGISTRATION_EXPIRY_CRON_HEARTBEAT_URL",
     "MEDIA_CLEANUP_CRON_HEARTBEAT_URL",
     "SIGNUP_PAYMENT_RECONCILE_CRON_HEARTBEAT_URL",
   ] as const;
@@ -287,19 +283,6 @@ describe("each heartbeat cron route pings its own monitor", () => {
         clean: "HERO_VIDEO_BACKSTOP_CLEAN",
         incomplete: "HERO_VIDEO_BACKSTOP_INCOMPLETE",
         failed: "HERO_VIDEO_BACKSTOP_FAILED",
-      },
-    },
-    {
-      path: "registration-expiry",
-      GET: registrationExpiryGET,
-      runner: vi.mocked(expirePendingRegistrations),
-      envVar: "REGISTRATION_EXPIRY_CRON_HEARTBEAT_URL",
-      clean: { inspected: 0, expired: 0, failed: 0 },
-      incomplete: { inspected: 1, expired: 0, failed: 1 },
-      details: {
-        clean: "REGISTRATION_EXPIRY_CLEAN",
-        incomplete: "REGISTRATION_EXPIRY_INCOMPLETE",
-        failed: "REGISTRATION_EXPIRY_FAILED",
       },
     },
     {
@@ -467,7 +450,6 @@ describe("every scheduled cron reports to a heartbeat", () => {
         "MEDIA_ORPHAN_SWEEP_CRON_HEARTBEAT_URL",
         "TELEMETRY_ROLLUP_CRON_HEARTBEAT_URL",
         "TELEMETRY_RETENTION_CRON_HEARTBEAT_URL",
-        "REGISTRATION_EXPIRY_CRON_HEARTBEAT_URL",
         "MEDIA_CLEANUP_CRON_HEARTBEAT_URL",
         "SIGNUP_PAYMENT_RECONCILE_CRON_HEARTBEAT_URL",
       ]),

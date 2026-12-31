@@ -10,7 +10,6 @@ import { authorizeMediaRequestSchema } from "@/lib/media-api-contract";
 import { GRAPHIC_UPLOAD_ACCEPT, GRAPHIC_UPLOAD_MIME_TYPES } from "@/lib/media-upload-types";
 import { validateClaimedMetadata } from "@/lib/media-validation";
 import { DEFAULT_PROGRAM_REGISTRATION_CONTENT } from "@/lib/program-content";
-import { NEW_REGISTRATION_FORM_PARTICIPANT_MODE } from "@/lib/registration-fields";
 import { PLAYER_MAX_AGE, PLAYER_MIN_AGE, playerAgeError } from "@/lib/roster-player-age";
 import { nextSeasonAfter } from "@/lib/season-label";
 import { shopSaveRequestSchema } from "@/lib/shop-editor/contract";
@@ -208,14 +207,6 @@ describe("10. Program and Tryout default wording", () => {
   it("does not claim sign-up always goes through an outside provider", () => {
     const text = JSON.stringify([DEFAULT_PROGRAM_REGISTRATION_CONTENT, DEFAULT_TRYOUTS_PAGE_CONTENT]);
     expect(text).not.toMatch(/external|provider|partner/i);
-  });
-});
-
-describe("11. New sign-up form participant default", () => {
-  it("defaults to minor or adult so neither a child nor an adult is turned away", () => {
-    expect(NEW_REGISTRATION_FORM_PARTICIPANT_MODE).toBe("both");
-    const page = source("components/admin/registrations/registration-editor-model.ts");
-    expect(page).toContain("participantMode: NEW_REGISTRATION_FORM_PARTICIPANT_MODE");
   });
 });
 

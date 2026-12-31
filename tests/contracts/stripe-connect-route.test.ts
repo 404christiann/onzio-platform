@@ -29,9 +29,9 @@ afterEach(() => {
 describe("Stripe Connect return redirect", () => {
   it.each([
     ["signups_v2 true", { signups_v2: true }, "/admin/signups/payment-methods"],
-    ["signups_v2 false", { signups_v2: false }, "/admin/registrations"],
-    ["flags empty", {}, "/admin/registrations"],
-    ["flags absent", undefined, "/admin/registrations"],
+    ["signups_v2 false", { signups_v2: false }, "/admin"],
+    ["flags empty", {}, "/admin"],
+    ["flags absent", undefined, "/admin"],
   ])("redirects %s to %s", async (_label, flags, path) => {
     mocks.requireAuth.mockResolvedValue({
       supabase: {},

@@ -94,13 +94,10 @@ Commands:
   tests/contracts/editorial-admin-surface.test.ts` — mobile-first Add/Edit Match
   organization, fixed panel actions, semantic field groups, accessible labels,
   touch targets, and template-specific sponsor visibility
-- `npx vitest run lib/__tests__/registration-fields.test.ts
-  lib/__tests__/registration-export.test.ts
-  lib/__tests__/special-kickers-registration.test.ts
-  tests/contracts/registration-submit.test.ts
-  tests/database/registration-rls.test.ts` — participant-mode branching,
-  branch-scoped validation, combined CSV behavior, the local-only Special
-  Kickers draft definition, submission routing, and database enforcement
+- `npx vitest run tests/architecture/legacy-registration-removed.test.ts` — the
+  old registration system's tables, functions, routes and modules stay out of
+  app code; its tables still exist, so `tests/database/registration-rls.test.ts`
+  keeps checking them until the migration that drops them
 - `npx vitest run tests/contracts/diverse-city-programs-admin.test.ts
   tests/contracts/diverse-city-program-registration-admin.test.ts
   tests/contracts/diverse-city-tryouts-admin.test.ts

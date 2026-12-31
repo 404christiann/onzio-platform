@@ -99,11 +99,9 @@ describe("academy Header Stays loading", () => {
       ["/contact", "navy"],
       ["/sponsors", "navy"],
       ["/shop", "shop"],
-      ["/register/fall-2026", "registration"],
-      ["/register/fall-2026/confirmation", "registration"],
     ].map(([path]) => academyLoadingRoute(path))).toEqual([
       "home", "about", "logo", "roster", "schedule", "programs", "program-detail",
-      "navy", "navy", "navy", "shop", "registration", "registration",
+      "navy", "navy", "navy", "shop",
     ]);
     expect(academyLoadingRoute("/stats")).toBe("simple");
   });

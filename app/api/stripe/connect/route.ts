@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { readAdminPortal } from "@/lib/admin-portal";
-import { isLegacyRegistrationsReplaced } from "@/lib/admin-route-manifest";
+import { SIGNUPS_V2_FLAG } from "@/lib/admin-route-manifest";
 import { ContractError } from "@/lib/contract-error";
 import { requireClubAdminRouteAuthorization } from "@/lib/club-admin-route-auth";
 import { getStripeClient } from "@/lib/stripe-client";
@@ -161,9 +161,9 @@ export async function GET(request: Request) {
         requestHost: request.headers.get("host"),
       });
       const portal = await readAdminPortal(supabase, club.id);
-      const landing = isLegacyRegistrationsReplaced({ adminFlags: portal.flags })
+      const landing = portal.flags?.[SIGNUPS_V2_FLAG] === true
         ? "/admin/signups/payment-methods"
-        : "/admin/registrations";
+        : "/admin";
       return NextResponse.redirect(`${origin}${landing}?connect=returned`, 303);
     }
     if (action !== "status") throw new ContractError("INVALID_CONNECT_ACTION");

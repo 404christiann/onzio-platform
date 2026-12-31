@@ -1,13 +1,11 @@
-import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { createElement, isValidElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// SIGNUPS P8 (M2 switch): for a club with admin_flags.signups_v2 the admin's navigation points at
-// Sign-ups v2 instead of legacy Registrations. Flag off must stay exactly as before; legacy pages stay
-// reachable by direct URL. Pages run for real; only session, club, flags and Next.js navigation are stubbed.
+// admin_flags.signups_v2 decides whether a club's admin shows Sign-ups: sidebar, search, dashboard and
+// the section itself. Pages run for real; only session, club, flags and Next.js navigation are stubbed.
 
 class Navigation extends Error {
   constructor(readonly to: string) {
@@ -50,11 +48,9 @@ import { SignupsSectionNav, SignupsShell } from "@/components/admin/signups/Sign
 import { WaiversManagerClient } from "@/components/admin/waivers/WaiversManagerClient";
 import {
   ADMIN_ROUTE_MANIFEST,
-  ADMIN_ROUTES_HIDDEN_BY_CLUB,
   getVisibleAdminNavigation,
   getVisibleAdminQuickActions,
   getVisibleAdminRoutes,
-  isLegacyRegistrationsReplaced,
   type AdminRouteAccessContext,
 } from "@/lib/admin-route-manifest";
 
@@ -90,31 +86,25 @@ const OFF_CASES: Array<[string, Flags]> = [
   ["other flags only", { sponsor_insights: false }],
 ];
 
-// What a classic-design club saw before the switch existed. Pinned literally, so the flag-off path
-// cannot drift.
+// What a classic-design club sees without Sign-ups. Pinned literally, so the flag-off path cannot drift.
 const FLAG_OFF = {
   owner: {
     routes: [
       "dashboard", "homepage", "shop", "about", "sponsors",
       "seasons", "roster", "schedule", "match-stats", "standings",
-      "registrations", "analytics", "branding", "team-access", "payments",
+      "analytics", "branding", "team-access", "payments",
     ],
-    actions: ["registrations", "manage-roster", "manage-schedule", "payments"],
+    actions: ["manage-roster", "manage-schedule", "payments"],
   },
   admin: {
     routes: [
       "dashboard", "homepage", "shop", "about", "sponsors",
       "seasons", "roster", "schedule", "match-stats", "standings",
-      "registrations", "analytics", "branding",
+      "analytics", "branding",
     ],
-    actions: ["registrations", "manage-roster", "manage-schedule"],
+    actions: ["manage-roster", "manage-schedule"],
   },
 } as const;
-
-// A slug the manifest hides Registrations for, read from the manifest rather than named here.
-const SLUG_HIDDEN = Object.keys(ADMIN_ROUTES_HIDDEN_BY_CLUB).find((slug) =>
-  ADMIN_ROUTES_HIDDEN_BY_CLUB[slug].includes("registrations"),
-) as string;
 
 function club(role = "owner", slug = "alpha") {
   mocks.getClubContext.mockResolvedValue({
@@ -155,33 +145,20 @@ beforeEach(() => {
   flags({});
 });
 
-describe("isLegacyRegistrationsReplaced", () => {
-  it("is true only when signups_v2 is exactly true", () => {
-    expect(isLegacyRegistrationsReplaced({ adminFlags: { signups_v2: true } })).toBe(true);
-    const off: Flags[] = [{}, undefined, { signups_v2: false }, { sponsor_insights: true }];
-    for (const adminFlags of off) {
-      expect(isLegacyRegistrationsReplaced({ adminFlags })).toBe(false);
-    }
-  });
-});
-
 describe("sidebar, search and quick actions", () => {
-  it("flag on: an owner or admin sees Sign-ups and not Registrations", () => {
+  it("flag on: an owner or admin sees everything they saw before, plus Sign-ups", () => {
     for (const role of ["owner", "admin"] as const) {
       const context = access(role, { signups_v2: true });
+      expect(routeIds(context).filter((id) => id !== "signups")).toEqual(FLAG_OFF[role].routes);
       expect(routeIds(context)).toContain("signups");
-      expect(routeIds(context)).not.toContain("registrations");
       expect(navIds(context)).toContain("signups");
-      expect(navIds(context)).not.toContain("registrations");
-      expect(actionIds(context)).not.toContain("registrations");
-      expect(getVisibleAdminQuickActions(context).map((action) => action.href)).not.toContain("/admin/registrations");
-      expect(actionIds(context)).toEqual(FLAG_OFF[role].actions.filter((id) => id !== "registrations"));
+      expect(actionIds(context)).toEqual(FLAG_OFF[role].actions);
       const search = getVisibleAdminRoutes(context).find((route) => route.id === "signups")?.searchKeywords;
       for (const keyword of ["responses", "sign-ups list", "waivers"]) expect(search).toContain(keyword);
     }
   });
 
-  it.each(OFF_CASES)("flag %s: routes, navigation and quick actions match the pre-switch output", (_name, adminFlags) => {
+  it.each(OFF_CASES)("flag %s: routes, navigation and quick actions have no Sign-ups", (_name, adminFlags) => {
     for (const role of ["owner", "admin"] as const) {
       const context = access(role, adminFlags);
       expect(routeIds(context)).toEqual(FLAG_OFF[role].routes);
@@ -189,18 +166,6 @@ describe("sidebar, search and quick actions", () => {
       expect(actionIds(context)).toEqual(FLAG_OFF[role].actions);
       expect(getVisibleAdminNavigation(context)).toEqual(getVisibleAdminNavigation(access(role, undefined)));
     }
-  });
-
-  it("a club that hides Registrations by slug: flag on shows Sign-ups only; flag off is unchanged", () => {
-    expect(SLUG_HIDDEN).toBeTruthy();
-    const on = access("owner", { signups_v2: true }, SLUG_HIDDEN);
-    expect(routeIds(on)).toContain("signups");
-    expect(routeIds(on)).not.toContain("registrations");
-    const off = access("owner", {}, SLUG_HIDDEN);
-    expect(routeIds(off)).not.toContain("signups");
-    expect(routeIds(off)).not.toContain("registrations");
-    expect(routeIds(off)).toEqual(routeIds(access("owner", undefined, SLUG_HIDDEN)));
-    expect(actionIds(off)).toEqual(actionIds(access("owner", undefined, SLUG_HIDDEN)));
   });
 
   it("the Sign-ups row links the section root", () => {
@@ -211,11 +176,10 @@ describe("sidebar, search and quick actions", () => {
 describe("dashboard", () => {
   const page = read(resolve(ADMIN, "page.tsx"));
 
-  it("sees the club's flags and swaps legacy panels for one Sign-ups panel", () => {
+  it("sees the club's flags and shows one Sign-ups panel only when they turn Sign-ups on", () => {
     const routeAccess = page.slice(page.indexOf("const routeAccess: AdminRouteAccessContext = {"));
     expect(routeAccess.slice(0, routeAccess.indexOf("};"))).toContain("adminFlags: portal.flags");
-    expect(page).toContain("isLegacyRegistrationsReplaced({ adminFlags: portal.flags })");
-    expect(page).toMatch(/const showRegistrations = [^;]*!registrationsReplaced;/);
+    expect(page).toContain("const showSignupsPanel = canSeeSignupsV2(routeAccess);");
     expect(page).toMatch(/<DashboardPanel title="Sign-ups" actionHref="\/admin\/signups" actionLabel="View all">/);
     expect(page).toContain("Manage sign-up forms, sign-ups and payments in Sign-ups.");
   });
@@ -231,16 +195,10 @@ describe("/admin/signups index", () => {
 });
 
 describe("/admin/sign-ups (retired)", () => {
-  it("flag on goes to Sign-ups, flag off to Registrations, a slug-hidden club 404s either way", async () => {
-    flags({ signups_v2: true });
-    expect(await navigate("sign-ups")).toBe("/admin/signups");
-    flags({});
-    expect(await navigate("sign-ups")).toBe("/admin/registrations");
-    const states: Record<string, boolean>[] = [{ signups_v2: true }, {}];
-    for (const adminFlags of states) {
+  it("goes to Sign-ups, which sends a club without it to the dashboard", async () => {
+    for (const adminFlags of [{ signups_v2: true }, {}] as Record<string, boolean>[]) {
       flags(adminFlags);
-      club("owner", SLUG_HIDDEN);
-      expect(await navigate("sign-ups")).toBe("404");
+      expect(await navigate("sign-ups")).toBe("/admin/signups");
     }
   });
 });
@@ -287,15 +245,5 @@ describe("SignupsShell", () => {
       ["/admin/signups/payment-methods", "Ways to pay"],
     ]);
     expect(html).toMatch(/<a href="\/admin\/signups\/waivers" aria-current="page"/);
-  });
-});
-
-describe("legacy Registrations", () => {
-  it("is byte-identical to origin/main, so it stays reachable by direct URL", () => {
-    expect(() =>
-      execFileSync("git", ["diff", "--quiet", "origin/main", "--", "app/admin/(protected)/registrations"], { cwd: ROOT }),
-    ).not.toThrow();
-    expect(existsSync(resolve(ADMIN, "registrations/layout.tsx"))).toBe(true);
-    expect(existsSync(resolve(ADMIN, "registrations/page.tsx"))).toBe(true);
   });
 });

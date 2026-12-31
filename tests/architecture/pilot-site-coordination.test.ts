@@ -87,7 +87,7 @@ function configuration(): PilotSiteConfiguration {
       { name: "old", releases: { [fixture.a.digest]: "oldA" } },
       { name: "new", releases: { [fixture.a.digest]: "newA", [fixture.b.digest]: "newB" } },
     ],
-    documentParameters: { programSlug: "proof-program", formSlug: "proof-registration", playerId: clubId, fixtureId: documentA, confirmationToken: "a".repeat(43) },
+    documentParameters: { programSlug: "proof-program", playerId: clubId, fixtureId: documentA },
     currentPlatformSlot: "newB", runtime: pilotRuntimeContract(fixture.b.root),
   };
 }
