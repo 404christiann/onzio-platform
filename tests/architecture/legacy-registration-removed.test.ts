@@ -34,7 +34,7 @@ const SQL_TABLE = /\b(?:from|join|into|update|truncate|table)\s+(?:only\s+)?regi
 
 /**
  * So outside .sql files, only a whole statement counts: its opening keyword, then the table, inside one quoted
- * string. SQL assembled from pieces is not caught, and copy that reads like a query ("Select players from
+ * string. Other forms, such as SQL assembled from pieces or opening with a comment, are not caught, and copy that reads like a query ("Select players from
  * registrations") is; reword it.
  */
 const SQL_IN_STRING =

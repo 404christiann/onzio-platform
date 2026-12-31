@@ -90,7 +90,7 @@ describe("club_stripe_connect access", () => {
   it("is hidden from visitors, who cannot write it either", async () => {
     await connectAccount(CLUB_IDS.alpha);
     const read = await clients.anon.from("club_stripe_connect").select("club_id");
-    expect(read.data ?? []).toEqual([]);
+    expectPostgrestError(read.error, "42501", "anonymous Connect read");
     const write = await clients.anon.from("club_stripe_connect").insert({
       club_id: CLUB_IDS.bravo,
       stripe_account_id: "acct_forged",
