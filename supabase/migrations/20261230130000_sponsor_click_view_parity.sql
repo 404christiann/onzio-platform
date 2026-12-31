@@ -1,26 +1,65 @@
 -- Sponsor click/view parity: sponsor clicks are counted in the same unit as logo views, so a sponsor's
--- clicks can never exceed its logo views. Redefines onzio_private.rollup_page_telemetry(integer) only.
+-- clicks can never exceed its logo views. Redefines onzio_private.rollup_page_telemetry(integer) only,
+-- and gives it a sponsor-only backfill mode that only the database owner can use.
 --
--- Why: a logo view is recorded by the browser at most once per sponsor per page view, and only after the
--- logo was at least half visible for one second and the beacon arrived (components/telemetry/logo-seen.ts).
--- A click was every non-bot, non-prefetch hit on /r/<sponsor> (app/_clubs/[slug]/r/[sponsor]/route.ts).
--- Repeated clicks, clicks before the one-second dwell, blocked or lost beacons and direct hits on /r/<id>
--- therefore produced more clicks than logo views (a click rate over 100%). Bot/prefetch filtering and the
--- club-local day were already shared by both and are unchanged.
+-- Why: a click was every hit on /r/<sponsor> (app/_clubs/[slug]/r/[sponsor]/route.ts) that passed the
+-- user-agent bot and prefetch filter, and that filter is not enough. In an affected month most recorded
+-- clicks had no page view, no logo view and no heartbeat in the same visit or from the same visitor, no
+-- referrer, and came from many countries, often one visitor hitting several sponsors in a row. That is
+-- automated link-following with a browser-like user agent, not people clicking twice. A smaller share
+-- came from real visitors: repeated clicks in one visit (a logo view counts at most once per page view,
+-- components/telemetry/logo-seen.ts) and clicks before the one-second dwell or with a lost beacon.
+-- Together they gave more clicks than logo views (a click rate over 100%). The new click rule below
+-- drops all of the automated ones, because none of them has a logo view in its visit.
 --
--- The body below is a copy of the only earlier definition (20261121230000_page_telemetry_rollups.sql,
--- section 4) with ONE change: the clicks expression of the onzio.sponsor_daily_rollups insert. The
--- signature, default, security definer, search_path, window check, advisory lock, the deletes, the
--- page_daily_totals and page_daily_breakdowns inserts, logo_views, logo_viewers, the return value and the
--- grants are identical. The onzio.rollup_page_telemetry wrapper is not touched. Raw onzio.page_events rows
--- are only read, never updated or deleted.
+-- Filtering happens here, in the derived rollup, and nowhere else: /r/ keeps redirecting everyone and
+-- recording every hit, and raw onzio.page_events stay append-only. Raw events are only read here.
+--
+-- No write-time flag on click rows (e.g. "a visit was present"). Checked and skipped, because it is not
+-- cheap: (a) telemetry is cookieless and the visit id is created inside the database writer
+-- (onzio_private.record_page_event, 20261203140000_grace_by_clock_decider.sql), so the route cannot see
+-- it and the writer (about 600 lines) would have to be redefined; (b) the logo_seen beacon is batched
+-- (up to 2 s, or on page hide), so a real click is often stored before its own logo view and a flag
+-- set at write time would be wrong for exactly those clicks; (c) historical clicks have no flag, so the
+-- backfill would need the join anyway. The join is one indexed lookup per click row
+-- (page_events_club_visitor_idx).
+--
+-- The function below is the earlier definition (20261121230000_page_telemetry_rollups.sql, section 4)
+-- with these changes only:
+--   1. the clicks expression of the onzio.sponsor_daily_rollups insert (the new rule below);
+--   2. the sponsor block runs first in the club loop, then "continue when v_backfill" skips the
+--      page_daily_totals and page_daily_breakdowns block (its deletes and inserts are unchanged);
+--   3. the sponsor backfill mode (below), which only the database owner can turn on.
+-- Normal mode (the cron and the service role) is unchanged: same signature, default, security definer,
+-- search_path, 1..7 window check, advisory lock, club selection, deletes, inserts, logo_views,
+-- logo_viewers, return value and grants. The onzio.rollup_page_telemetry wrapper is not touched.
+--
+-- Sponsor backfill mode. Turned on only by the transaction-local setting
+--   select set_config('onzio.sponsor_rollup_backfill', 'on', true);
+-- which scripts/sponsor-rollup-parity-backfill.sql sets right before it calls this function. Then:
+--   * only onzio.sponsor_daily_rollups is deleted and re-inserted; page_daily_totals and
+--     page_daily_breakdowns are not touched;
+--   * p_days may be 1..90, and per club the window is clamped to the club-local days whose whole day
+--     is still inside raw retention, with a margin: the first day is
+--       ((now() - 90 days + 1 day) at time zone <club time zone>)::date + 1,
+--     so its local midnight is less than 89 days ago. The retention sweeps delete by occurred_at older
+--     than 90 days, so no day in the window has lost a row, even if the sweep runs during the backfill
+--     or a club's time zone changed (local_date was set at write time). Older days are not touched;
+--   * clubs with sponsor events or sponsor rows in that window are recomputed;
+--   * the result also has "mode": "sponsor_backfill" and "windows": [{clubId, from, through}].
+-- Guard: the mode needs a direct owner session: no SET ROLE active (PostgREST always sets one for anon,
+-- authenticated and service_role) and a session user that is a member of the function owner. Anyone
+-- else gets SPONSOR_BACKFILL_OWNER_ONLY (42501), so the service role always keeps the normal 1..7
+-- window. A setting other than unset, '', 'off' or 'on' raises INVALID_ROLLUP_MODE. anon and
+-- authenticated still cannot execute either function at all.
 --
 -- New click rule: clicks = the number of distinct visits (visit_id) of that club, club-local day and
 -- sponsor that have a non-staff click row AND a non-staff logo_seen row for the same club, visitor,
 -- visit, sponsor and day. Repeated clicks on the same logo in one visit count once (a logo view counts
--- once per page view). A click whose visit never recorded that sponsor's logo view (clicked before the
--- one-second dwell, beacon blocked or lost, a direct or shared hit on /r/<id>, a bot with a browser user
--- agent) does not count.
+-- once per page view). A click whose visit never recorded that sponsor's logo view does not count: that
+-- drops the automated link-following described above (no page view, logo view or heartbeat at all), and
+-- also a direct or shared hit on /r/<id>, a click before the one-second dwell, and a blocked or lost
+-- beacon. The raw click rows of all of them stay in onzio.page_events.
 --
 -- Guarantee: every counted click visit has at least one logo_seen row of that sponsor on that day, and
 -- distinct visits map to distinct rows, so clicks <= distinct logo-seen visits <= logo_seen rows =
@@ -37,17 +76,22 @@
 -- local_date match below is therefore implied, and is kept explicit so the per-day guarantee holds on
 -- its own.
 --
--- Days older than the rollup window (p_days, at most 7) keep their old click numbers until the separate,
--- manually run scripts/sponsor-rollup-parity-backfill.sql recomputes them. Nothing here backfills.
+-- Applying this migration changes no stored numbers. The cron rewrites the last 3 days at its next run;
+-- every older day keeps its old click number until the manually run
+-- scripts/sponsor-rollup-parity-backfill.sql recomputes every fully retained day through today (see its
+-- header). Nothing here backfills.
 --
--- ROLLBACK NOTES (nothing here is applied automatically):
+-- ROLLBACK NOTES (nothing here is applied automatically; in this order):
 --   1. Restore the previous definition: run the "create function onzio_private.rollup_page_telemetry"
 --      statement of 20261121230000_page_telemetry_rollups.sql section 4 as "create or replace function"
---      (same text; its clicks expression is count(*) filter (where e.event_type = 'click')), followed by
---      the same revoke and grant as below.
---   2. Optionally run onzio.rollup_page_telemetry(7) as the service role so the last 7 days use the old
---      count again. Older days keep whatever the backfill (if it was run) wrote; see the backfill file.
---   3. notify pgrst, 'reload schema';
+--      (same text; its clicks expression is count(*) filter (where e.event_type = 'click'), and it has no
+--      backfill mode), followed by the same revoke and grant as below. The backfill script then refuses
+--      to run (its guard looks for the backfill mode).
+--   2. If the backfill was applied, restore onzio.sponsor_daily_rollups from the CSV backup taken before
+--      it, as described in the ROLLBACK NOTES of scripts/sponsor-rollup-parity-backfill.sql.
+--   3. Optionally run onzio.rollup_page_telemetry(7) as the service role so the last 7 days use the old
+--      count again.
+--   4. notify pgrst, 'reload schema';
 
 create or replace function onzio_private.rollup_page_telemetry(
   p_days integer default 3
@@ -63,8 +107,27 @@ declare
   v_clubs integer := 0;
   v_rows integer := 0;
   v_n integer;
+  v_mode text := current_setting('onzio.sponsor_rollup_backfill', true);
+  v_backfill boolean;
+  -- Backfill mode only: days whose local midnight is before this keep their rows (see the header).
+  v_retained_after timestamptz := now() - interval '90 days' + interval '1 day';
+  v_windows jsonb := '[]'::jsonb;
 begin
-  if p_days is null or p_days not between 1 and 7 then
+  if v_mode is null or v_mode in ('', 'off') then
+    v_backfill := false;
+  elsif v_mode = 'on' then
+    -- current_user here is the owner (security definer); the role setting and session_user are the
+    -- caller's. Only a direct owner session, with no SET ROLE, may backfill.
+    if coalesce(current_setting('role', true), 'none') <> 'none'
+       or not pg_has_role(session_user, current_user, 'MEMBER') then
+      raise exception 'SPONSOR_BACKFILL_OWNER_ONLY' using errcode = '42501';
+    end if;
+    v_backfill := true;
+  else
+    raise exception 'INVALID_ROLLUP_MODE' using errcode = '22023', detail = v_mode;
+  end if;
+
+  if p_days is null or p_days not between 1 and (case when v_backfill then 90 else 7 end) then
     raise exception 'INVALID_ROLLUP_WINDOW' using errcode = '22023', detail = coalesce(p_days::text, 'null');
   end if;
 
@@ -74,7 +137,8 @@ begin
   for v_club in
     select c.id, c.time_zone
     from onzio.clubs c
-    where exists (
+    where (not v_backfill and (
+      exists (
         select 1 from onzio.page_events e
         where e.club_id = c.id
           and e.local_date between (now() at time zone c.time_zone)::date - (p_days - 1)
@@ -86,17 +150,79 @@ begin
           and d.local_date between (now() at time zone c.time_zone)::date - (p_days - 1)
                                and (now() at time zone c.time_zone)::date
       )
+    ))
+    or (v_backfill and (
+      exists (
+        select 1 from onzio.page_events e
+        where e.club_id = c.id
+          and e.sponsor_id is not null
+          and e.local_date between greatest((now() at time zone c.time_zone)::date - (p_days - 1),
+                                            (v_retained_after at time zone c.time_zone)::date + 1)
+                               and (now() at time zone c.time_zone)::date
+      )
+      or exists (
+        select 1 from onzio.sponsor_daily_rollups r
+        where r.club_id = c.id
+          and r.local_date between greatest((now() at time zone c.time_zone)::date - (p_days - 1),
+                                            (v_retained_after at time zone c.time_zone)::date + 1)
+                               and (now() at time zone c.time_zone)::date
+      )
+    ))
   loop
     v_today := (now() at time zone v_club.time_zone)::date;
     v_start := v_today - (p_days - 1);
+    if v_backfill then
+      -- Only club-local days that are entirely inside raw retention, with a one-day margin.
+      v_start := greatest(v_start, (v_retained_after at time zone v_club.time_zone)::date + 1);
+      v_windows := v_windows || jsonb_build_array(
+        jsonb_build_object('clubId', v_club.id, 'from', v_start, 'through', v_today)
+      );
+    end if;
     v_clubs := v_clubs + 1;
+
+    delete from onzio.sponsor_daily_rollups r
+    where r.club_id = v_club.id and r.local_date between v_start and v_today;
+
+    -- Clicks use the logo view's unit: one per visit that saw this sponsor's logo (see the header).
+    -- logo_views and logo_viewers are unchanged.
+    insert into onzio.sponsor_daily_rollups (
+      club_id, local_date, sponsor_id, logo_views, logo_viewers, clicks
+    )
+    select
+      v_club.id, e.local_date, e.sponsor_id,
+      count(*) filter (where e.event_type = 'logo_seen'),
+      count(distinct e.visitor_hash) filter (where e.event_type = 'logo_seen'),
+      count(distinct e.visit_id) filter (
+        where e.event_type = 'click'
+          and exists (
+            select 1
+            from onzio.page_events seen
+            where seen.club_id = e.club_id
+              -- A visit belongs to one visitor; matching it lets page_events_club_visitor_idx find the row.
+              and seen.visitor_hash = e.visitor_hash
+              and seen.visit_id = e.visit_id
+              and seen.sponsor_id = e.sponsor_id
+              and seen.local_date = e.local_date
+              and seen.event_type = 'logo_seen'
+              and not seen.is_staff
+          )
+      )
+    from onzio.page_events e
+    where e.club_id = v_club.id
+      and not e.is_staff
+      and e.sponsor_id is not null
+      and e.local_date between v_start and v_today
+    group by e.local_date, e.sponsor_id;
+    get diagnostics v_n = row_count;
+    v_rows := v_rows + v_n;
+
+    -- The sponsor backfill rewrites sponsor rows only; page totals and breakdowns keep their rows.
+    continue when v_backfill;
 
     delete from onzio.page_daily_totals t
     where t.club_id = v_club.id and t.local_date between v_start and v_today;
     delete from onzio.page_daily_breakdowns b
     where b.club_id = v_club.id and b.local_date between v_start and v_today;
-    delete from onzio.sponsor_daily_rollups r
-    where r.club_id = v_club.id and r.local_date between v_start and v_today;
 
     insert into onzio.page_daily_totals (
       club_id, local_date, views, visitors, visits, entries, engaged_ms, engaged_views, dropped,
@@ -201,41 +327,14 @@ begin
     group by x.local_date, x.dimension, x.value;
     get diagnostics v_n = row_count;
     v_rows := v_rows + v_n;
-
-    -- Clicks use the logo view's unit: one per visit that saw this sponsor's logo (see the header).
-    -- logo_views and logo_viewers are unchanged.
-    insert into onzio.sponsor_daily_rollups (
-      club_id, local_date, sponsor_id, logo_views, logo_viewers, clicks
-    )
-    select
-      v_club.id, e.local_date, e.sponsor_id,
-      count(*) filter (where e.event_type = 'logo_seen'),
-      count(distinct e.visitor_hash) filter (where e.event_type = 'logo_seen'),
-      count(distinct e.visit_id) filter (
-        where e.event_type = 'click'
-          and exists (
-            select 1
-            from onzio.page_events seen
-            where seen.club_id = e.club_id
-              -- A visit belongs to one visitor; matching it lets page_events_club_visitor_idx find the row.
-              and seen.visitor_hash = e.visitor_hash
-              and seen.visit_id = e.visit_id
-              and seen.sponsor_id = e.sponsor_id
-              and seen.local_date = e.local_date
-              and seen.event_type = 'logo_seen'
-              and not seen.is_staff
-          )
-      )
-    from onzio.page_events e
-    where e.club_id = v_club.id
-      and not e.is_staff
-      and e.sponsor_id is not null
-      and e.local_date between v_start and v_today
-    group by e.local_date, e.sponsor_id;
-    get diagnostics v_n = row_count;
-    v_rows := v_rows + v_n;
   end loop;
 
+  if v_backfill then
+    return jsonb_build_object(
+      'clubs', v_clubs, 'days', p_days, 'rowsWritten', v_rows,
+      'mode', 'sponsor_backfill', 'windows', v_windows
+    );
+  end if;
   return jsonb_build_object('clubs', v_clubs, 'days', p_days, 'rowsWritten', v_rows);
 end;
 $$;

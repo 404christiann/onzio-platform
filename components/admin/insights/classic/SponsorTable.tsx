@@ -1,11 +1,19 @@
-import { CLICK_RATE_NOT_ENOUGH_DATA, formatCount, formatRate, sponsorClickRate } from "@/lib/telemetry/insights-math";
+import {
+  CLICK_RATE_NOT_ENOUGH_DATA,
+  SPONSOR_CLICKS_LABEL,
+  clicksFromViewers,
+  formatCount,
+  formatRate,
+  sponsorClickRate,
+} from "@/lib/telemetry/insights-math";
 import type { SponsorSummary } from "./sponsor-lines";
 
 // UI-POLISH-INSIGHTS: the per-sponsor table, the main object of the Insights tab
-// and the report's summary page. Logo views, clicks and click rate, most seen
-// first, with a total row. Below 640px the rows reflow into a list. The print
-// variant is the bare table. Server rendered; the numbers come from sponsorSummary().
-// The rate always comes from sponsorClickRate(), so it is never over 100%.
+// and the report's summary page. Logo views, clicks from viewers and click rate,
+// most seen first, with a total row. Below 640px the rows reflow into a list. The
+// print variant is the bare table. Server rendered; the numbers come from
+// sponsorSummary(). The rate always comes from sponsorClickRate(), so it is never
+// over 100%. Clicks are labelled with SPONSOR_CLICKS_LABEL everywhere.
 
 function Rate({ clicks, logoViews }: { clicks: number; logoViews: number }) {
   const { rate, reason } = sponsorClickRate(clicks, logoViews);
@@ -62,7 +70,7 @@ export function SponsorTable({
             Logo views
           </th>
           <th scope="col" className={`${CELL} py-2 font-medium`}>
-            Clicks
+            {SPONSOR_CLICKS_LABEL}
           </th>
           <th scope="col" className={`${CELL} py-2 font-medium`}>
             Click rate
@@ -159,8 +167,7 @@ function PhoneList({ summary, caption }: { summary: SponsorSummary; caption: str
               </span>
             </span>
             <span className="text-[13px] font-normal tabular-nums text-muted-foreground">
-              {formatCount(row.clicks)} {row.clicks === 1 ? "click" : "clicks"} ·{" "}
-              {rateWords(row.clicks, row.logoViews)}
+              {clicksFromViewers(row.clicks)} · {rateWords(row.clicks, row.logoViews)}
             </span>
           </li>
         ))}

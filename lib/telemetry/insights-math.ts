@@ -67,6 +67,19 @@ export function formatDuration(ms: number): string {
   return hours > 0 ? `${hours}:${String(minutes).padStart(2, "0")}:${seconds}` : `${minutes}:${seconds}`;
 }
 
+/**
+ * What a sponsor click is, in the words every sponsor table, figure and report
+ * page uses: the rollup counts a click once per visit, and only when that
+ * visit saw the sponsor's logo (20261230130000_sponsor_click_view_parity.sql).
+ */
+export const SPONSOR_CLICKS_LABEL = "Clicks from viewers";
+export const SPONSOR_CLICKS_RULE = "A click counts once per visit, and only from a visitor who saw the logo.";
+
+/** "12 clicks from viewers", "1 click from a viewer". */
+export function clicksFromViewers(clicks: number): string {
+  return clicks === 1 ? "1 click from a viewer" : `${formatCount(clicks)} clicks from viewers`;
+}
+
 /** Shown where a click rate would be when the stored numbers cannot give a true one. */
 export const CLICK_RATE_NOT_ENOUGH_DATA = "Not enough data";
 

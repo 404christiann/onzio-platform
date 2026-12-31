@@ -7,7 +7,13 @@ import type { SponsorSummary } from "@/components/admin/insights/classic/sponsor
 import { buttonVariants } from "@/components/ui/button";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { formatClubDate } from "@/lib/club-time";
-import { CLICK_RATE_NOT_ENOUGH_DATA, sponsorClickRate } from "@/lib/telemetry/insights-math";
+import {
+  CLICK_RATE_NOT_ENOUGH_DATA,
+  SPONSOR_CLICKS_LABEL,
+  SPONSOR_CLICKS_RULE,
+  clicksFromViewers,
+  sponsorClickRate,
+} from "@/lib/telemetry/insights-math";
 import type { BusyDay, MonthlyReport, SponsorPage } from "@/lib/telemetry/report-data";
 import { PrintButton } from "./PrintButton";
 import ResilientNativeImage from "@/components/ResilientNativeImage";
@@ -159,6 +165,25 @@ function period(report: MonthlyReport): string {
   return through ? `${report.monthLabel}, through ${through}` : report.monthLabel;
 }
 
+/**
+ * The sponsor page's one sentence. A click counts only from a visitor who saw
+ * the logo, so it says so; months with days counted before that rule (more
+ * clicks than logo views, or clicks with no logo view) say that instead.
+ */
+export function sponsorSentence(logoViews: number, clicks: number, clubName: string, monthLabel: string): string {
+  const before = "counted before a click needed a logo view.";
+  if (logoViews === 0) {
+    const notSeen = `Your logo was not seen on the ${clubName} website in ${monthLabel}.`;
+    if (clicks === 0) return notSeen;
+    return `${notSeen} ${clicks === 1 ? "1 click was" : `${formatCount(clicks)} clicks were`} ${before}`;
+  }
+  const seen = `Your logo was seen ${formatCount(logoViews)} ${logoViews === 1 ? "time" : "times"} on the ${clubName} website`;
+  // clicks > logoViews >= 1, so there are at least two clicks here.
+  if (clicks > logoViews) return `${seen}. Some of its ${formatCount(clicks)} clicks were ${before}`;
+  if (clicks === 0) return `${seen}, with no clicks from visitors who saw it.`;
+  return `${seen}, with ${clicks === 1 ? "1 click from a visitor" : `${formatCount(clicks)} clicks from visitors`} who saw it.`;
+}
+
 function SponsorSheet({
   page,
   report,
@@ -171,10 +196,9 @@ function SponsorSheet({
   clubLogoUrl: string;
 }) {
   const { totals } = page;
-  const seen =
-    totals.logoViews === 0
-      ? `Your logo was not seen on the ${clubName} website in ${report.monthLabel}.`
-      : `Your logo was seen ${formatCount(totals.logoViews)} ${totals.logoViews === 1 ? "time" : "times"} on the ${clubName} website and clicked ${formatCount(totals.clicks)} ${totals.clicks === 1 ? "time" : "times"}.`;
+  const seen = sponsorSentence(totals.logoViews, totals.clicks, clubName, report.monthLabel);
+  // Only days counted before clicks needed a logo view can give more clicks than logo views.
+  const olderCount = totals.clicks > totals.logoViews;
   return (
     <section className={styles.sheet} data-report-page aria-label={`${page.name}, ${report.monthLabel}`}>
       <Masthead clubName={clubName} clubLogoUrl={clubLogoUrl} title={`Sponsor report · ${period(report)}`} />
@@ -190,7 +214,12 @@ function SponsorSheet({
       <dl className={`${styles.figures} ${styles.figuresFour}`}>
         <Figure id="logo-views" label="Logo views" value={formatCount(totals.logoViews)} />
         <Figure id="people-seen" label="People who saw it" value={formatCount(totals.viewerDays)} note="visitor-days" />
-        <Figure id="clicks" label="Clicks" value={formatCount(totals.clicks)} />
+        <Figure
+          id="clicks"
+          label={SPONSOR_CLICKS_LABEL}
+          value={formatCount(totals.clicks)}
+          note={olderCount ? "includes older counts" : "once per visit"}
+        />
         <ClickRateFigure clicks={totals.clicks} logoViews={totals.logoViews} />
       </dl>
       <section className={styles.block} aria-label="Busiest days">
@@ -225,14 +254,16 @@ function SummarySheet({
       <div>
         <h2 className={styles.title}>
           {formatCount(summary.logoViews)} logo {summary.logoViews === 1 ? "view" : "views"},{" "}
-          {formatCount(summary.clicks)} {summary.clicks === 1 ? "click" : "clicks"}
+          {clicksFromViewers(summary.clicks)}
         </h2>
-        <p className={styles.text}>For your own records. Send each sponsor their own page.</p>
+        <p className={styles.text}>
+          For your own records. Send each sponsor their own page. {SPONSOR_CLICKS_RULE}
+        </p>
       </div>
       <div className={styles.summaryTable}>
         <SponsorTable
           summary={summary}
-          caption={`Sponsor logo views, clicks and click rate, ${report.monthLabel}`}
+          caption={`Sponsor logo views, clicks from viewers and click rate, ${report.monthLabel}`}
           variant="print"
         />
       </div>

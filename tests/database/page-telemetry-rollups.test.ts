@@ -505,3 +505,196 @@ describe("onzio.rollup_page_telemetry sponsor clicks", () => {
     expect((await db.query(raw, [c])).rows).toEqual(before);
   });
 });
+
+// Sponsor backfill mode of the same function (20261230130000_sponsor_click_view_parity.sql), used by
+// scripts/sponsor-rollup-parity-backfill.sql: owner session only, sponsor rows only, every fully retained
+// club-local day through today, older days kept.
+describe("onzio_private.rollup_page_telemetry sponsor backfill mode", () => {
+  type Backfill = {
+    clubs: number;
+    days: number;
+    rowsWritten: number;
+    mode: string;
+    windows: { clubId: string; from: string; through: string }[];
+  };
+  const ON = "select set_config('onzio.sponsor_rollup_backfill', 'on', true)";
+
+  async function backfill(days = 90): Promise<Backfill> {
+    await asOwner();
+    await db.query(ON);
+    const { rows } = await db.query("select onzio_private.rollup_page_telemetry($1::integer) as result", [days]);
+    await db.query("select set_config('onzio.sponsor_rollup_backfill', 'off', true)");
+    return rows[0].result;
+  }
+
+  async function dayOf(base: string, ago: number): Promise<string> {
+    return (await db.query("select ($1::date - $2::int)::text as d", [base, ago])).rows[0].d;
+  }
+
+  /** The first club-local day the backfill may recompute (the migration header's formula). */
+  async function firstRetainedDay(clubId: string): Promise<string> {
+    await asOwner();
+    return (
+      await db.query(
+        "select (((now() - interval '90 days' + interval '1 day') at time zone time_zone)::date + 1)::text as d from onzio.clubs where id = $1",
+        [clubId],
+      )
+    ).rows[0].d;
+  }
+
+  /** A stored row as the old rule wrote it: every click hit counted. */
+  async function staleRow(clubId: string, base: string, ago: number, logoViews: number, clicks: number): Promise<void> {
+    await asOwner();
+    await db.query(
+      `insert into onzio.sponsor_daily_rollups (club_id, local_date, sponsor_id, logo_views, logo_viewers, clicks)
+       values ($1, $2::date - $3::int, $4, $5, $5, $6)`,
+      [clubId, base, ago, SC, logoViews, clicks],
+    );
+  }
+
+  /** A visitor who saw the logo and clicked it three times, plus an automated click with no visit at all. */
+  async function seedDay(clubId: string, base: string, ago: number): Promise<void> {
+    const visit = randomUUID();
+    await seed(clubId, base, { ago, type: "logo_seen", visitor: `seen${ago}`, visit, mins: 20, sponsor: SC });
+    for (const mins of [19, 18, 17]) await seed(clubId, base, { ago, type: "click", visitor: `seen${ago}`, visit, mins, sponsor: SC });
+    await seed(clubId, base, { ago, type: "click", visitor: `bot${ago}`, visit: randomUUID(), mins: 16, sponsor: SC, country: "DE", ref: null });
+  }
+
+  async function otherRollups(clubId: string) {
+    await asOwner();
+    return (
+      await db.query(
+        `select k, r from (
+           select 't' as k, to_jsonb(t) as r from onzio.page_daily_totals t where club_id = $1
+           union all select 'b', to_jsonb(b) from onzio.page_daily_breakdowns b where club_id = $1
+         ) u order by k, r::text`,
+        [clubId],
+      )
+    ).rows;
+  }
+
+  const NEW_DAY = { sponsor_id: SC, logo_views: 1, logo_viewers: 1, clicks: 1 };
+
+  it("recomputes old and recent days with the cron's rule, keeps days not fully retained, and leaves totals, breakdowns and raw events alone", async () => {
+    const c = CLUB_IDS.charlie;
+    const cb = await clubToday(c);
+    for (const ago of [0, 2, 30, 85, 92]) {
+      await seedDay(c, cb, ago);
+      await staleRow(c, cb, ago, 1, 4);
+    }
+    await asOwner();
+    // Rows the backfill must not touch, inside the cron window too.
+    for (const ago of [0, 30]) {
+      await db.query("insert into onzio.page_daily_totals (club_id, local_date, views) values ($1, $2::date - $3::int, 999)", [c, cb, ago]);
+      await db.query(
+        "insert into onzio.page_daily_breakdowns (club_id, local_date, dimension, value, views) values ($1, $2::date - $3::int, 'path', '/stale', 7)",
+        [c, cb, ago],
+      );
+    }
+    const others = await otherRollups(c);
+    const raw = "select to_jsonb(e) as r from onzio.page_events e where club_id = $1 order by id";
+    const rawBefore = (await db.query(raw, [c])).rows;
+
+    const result = await backfill();
+    expect(result.mode).toBe("sponsor_backfill");
+    expect(result.days).toBe(90);
+    expect(result.windows).toContainEqual({ clubId: c, from: await firstRetainedDay(c), through: cb });
+
+    for (const ago of [0, 2, 30, 85]) expect(await sponsors(c, await dayOf(cb, ago)), `day -${ago}`).toEqual([NEW_DAY]);
+    // 92 days back is not fully retained: its stored row stays, even though some raw rows are left.
+    expect(await sponsors(c, await dayOf(cb, 92))).toEqual([{ sponsor_id: SC, logo_views: 1, logo_viewers: 1, clicks: 4 }]);
+    expect(await otherRollups(c)).toEqual(others);
+    await asOwner();
+    expect((await db.query(raw, [c])).rows).toEqual(rawBefore);
+  });
+
+  it("is idempotent, and the cron then agrees with it", async () => {
+    const c = CLUB_IDS.charlie;
+    const cb = await clubToday(c);
+    for (const ago of [0, 1, 10]) await seedDay(c, cb, ago);
+    const first = await backfill();
+    const rows = await allRows(c);
+    expect(await backfill()).toEqual(first);
+    expect(await allRows(c)).toEqual(rows);
+    await rollup();
+    expect((await allRows(c)).filter((row) => row.k === "s")).toEqual(rows.filter((row) => row.k === "s"));
+  });
+
+  it("fixes the oldest cron-window day without any cron run first", async () => {
+    const c = CLUB_IDS.charlie;
+    const cb = await clubToday(c);
+    // Old-rule rows from the last cron run before the migration: today and the two days before it.
+    for (const ago of [0, 1, 2]) {
+      await seedDay(c, cb, ago);
+      await staleRow(c, cb, ago, 1, 4);
+    }
+    await backfill();
+    for (const ago of [0, 1, 2]) expect(await sponsors(c, await dayOf(cb, ago)), `day -${ago}`).toEqual([NEW_DAY]);
+  });
+
+  it("changes nothing when its transaction is rolled back (the script's dry run)", async () => {
+    const c = CLUB_IDS.charlie;
+    const cb = await clubToday(c);
+    await seedDay(c, cb, 5);
+    await staleRow(c, cb, 5, 1, 4);
+    const before = await allRows(c);
+    await db.query("savepoint dry_run");
+    await backfill();
+    expect(await sponsors(c, await dayOf(cb, 5))).toEqual([NEW_DAY]);
+    await db.query("rollback to savepoint dry_run");
+    expect(await allRows(c)).toEqual(before);
+  });
+
+  it("is refused to the service role and to any SET ROLE session; the normal window stays 1..7", async () => {
+    // The service role cannot widen its window with the setting, through the wrapper or directly.
+    for (const call of [
+      "select onzio.rollup_page_telemetry(3)",
+      "select onzio.rollup_page_telemetry(30)",
+      "select onzio_private.rollup_page_telemetry(30)",
+    ]) {
+      await rejects(async () => {
+        await asService();
+        await db.query(ON);
+        await db.query(call);
+      }, { code: "42501", message: "SPONSOR_BACKFILL_OWNER_ONLY" });
+    }
+    // Not even the owner role when it is reached through SET ROLE.
+    await rejects(async () => {
+      await asOwner();
+      await db.query("set local role postgres");
+      await db.query(ON);
+      await db.query("select onzio_private.rollup_page_telemetry(30)");
+    }, { code: "42501", message: "SPONSOR_BACKFILL_OWNER_ONLY" });
+    // anon and authenticated cannot execute the function at all.
+    for (const actor of [asAnon, () => asUser(USER_IDS.ownerAal2)]) {
+      await rejects(async () => {
+        await actor();
+        await db.query(ON);
+        await db.query("select onzio_private.rollup_page_telemetry(30)");
+      }, { code: "42501" });
+    }
+    // Any other value fails safe.
+    for (const value of ["yes", "true", "1", "ON"]) {
+      await rejects(async () => {
+        await asService();
+        await db.query("select set_config('onzio.sponsor_rollup_backfill', $1, true)", [value]);
+        await db.query("select onzio.rollup_page_telemetry(3)");
+      }, { code: "22023", message: "INVALID_ROLLUP_MODE" });
+    }
+    // Off or empty: the normal mode, still 1..7, with the normal result.
+    for (const value of ["off", ""]) {
+      await asOwner();
+      await db.query("select set_config('onzio.sponsor_rollup_backfill', $1, true)", [value]);
+      expect(Object.keys(await rollup(7)).sort()).toEqual(["clubs", "days", "rowsWritten"]);
+      await rejects(() => rollup(8), { code: "22023", message: "INVALID_ROLLUP_WINDOW" });
+    }
+  });
+
+  it("accepts 1..90 days in backfill mode and nothing outside", async () => {
+    for (const days of [0, 91, -1]) {
+      await rejects(() => backfill(days), { code: "22023", message: "INVALID_ROLLUP_WINDOW" });
+    }
+    expect((await backfill(1)).days).toBe(1);
+    expect((await backfill(90)).days).toBe(90);
+  });
+});

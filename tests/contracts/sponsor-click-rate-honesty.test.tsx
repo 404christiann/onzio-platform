@@ -1,9 +1,17 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { SponsorReport } from "@/components/admin/insights-report/SponsorReport";
+import { SponsorReport, sponsorSentence } from "@/components/admin/insights-report/SponsorReport";
 import { SponsorTable } from "@/components/admin/insights/classic/SponsorTable";
 import { sponsorSummary } from "@/components/admin/insights/classic/sponsor-lines";
-import { CLICK_RATE_NOT_ENOUGH_DATA, clickRate, formatRate, sponsorClickRate } from "@/lib/telemetry/insights-math";
+import {
+  CLICK_RATE_NOT_ENOUGH_DATA,
+  SPONSOR_CLICKS_LABEL,
+  SPONSOR_CLICKS_RULE,
+  clickRate,
+  clicksFromViewers,
+  formatRate,
+  sponsorClickRate,
+} from "@/lib/telemetry/insights-math";
 import { buildMonthlyReport, type SponsorListing, type SponsorRow } from "@/lib/telemetry/report-data";
 
 // Sponsor click/view parity, report side. Rollup days written since
@@ -109,7 +117,8 @@ describe("stored rows from the old rule (more clicks than logo views)", () => {
     expect(html).not.toContain(">100%<");
     expect(html).toMatch(/data-stat="click-rate"><dt>Click rate<\/dt><dd[^>]*>—<\/dd><dd[^>]*>Not enough data<\/dd>/);
     expect(html).toMatch(/data-stat="logo-views"><dt>Logo views<\/dt><dd[^>]*>100<\/dd>/);
-    expect(html).toMatch(/data-stat="clicks"><dt>Clicks<\/dt><dd[^>]*>131<\/dd>/);
+    expect(html).toMatch(/data-stat="clicks"><dt>Clicks from viewers<\/dt><dd[^>]*>131<\/dd><dd[^>]*>includes older counts<\/dd>/);
+    expect(html).toContain("Your logo was seen 100 times on the Test club website. Some of its 131 clicks were counted before a click needed a logo view.");
   });
 
   it("the summary table (screen, print and phone list) shows no rate over 100% and says why, with screen-reader text", () => {
@@ -127,7 +136,7 @@ describe("stored rows from the old rule (more clicks than logo views)", () => {
       expect(row).toContain(CLICK_RATE_NOT_ENOUGH_DATA);
       expect(html).toContain("10%");
       expect(html).toContain("96%");
-      if (variant === "screen") expect(html.replace(/<!-- -->/g, "")).toContain("131 clicks · no click rate (not enough data)");
+      if (variant === "screen") expect(html.replace(/<!-- -->/g, "")).toContain("131 clicks from viewers · no click rate (not enough data)");
     }
   });
 
@@ -139,5 +148,54 @@ describe("stored rows from the old rule (more clicks than logo views)", () => {
     const total = html.match(/<tfoot>[\s\S]*?<\/tfoot>/)?.[0] ?? "";
     expect(total).toContain(CLICK_RATE_NOT_ENOUGH_DATA);
     expect(html).toContain("All sponsors");
+  });
+});
+
+describe("click copy: clicks come only from visitors who saw the logo, once per visit", () => {
+  const plain = (html: string) => html.replace(/<!-- -->/g, "");
+  const sentence = (logoViews: number, clicks: number) => sponsorSentence(logoViews, clicks, "Test club", "December 2026");
+
+  it("the sponsor sentence says where the clicks came from, singular and plural", () => {
+    expect(sentence(1204, 12)).toBe("Your logo was seen 1,204 times on the Test club website, with 12 clicks from visitors who saw it.");
+    expect(sentence(1, 1)).toBe("Your logo was seen 1 time on the Test club website, with 1 click from a visitor who saw it.");
+    expect(sentence(40, 0)).toBe("Your logo was seen 40 times on the Test club website, with no clicks from visitors who saw it.");
+    expect(sentence(0, 0)).toBe("Your logo was not seen on the Test club website in December 2026.");
+  });
+
+  it("never claims clicks from viewers when stored days from the old count have more clicks than views", () => {
+    expect(sentence(0, 1)).toBe("Your logo was not seen on the Test club website in December 2026. 1 click was counted before a click needed a logo view.");
+    expect(sentence(0, 5)).toBe("Your logo was not seen on the Test club website in December 2026. 5 clicks were counted before a click needed a logo view.");
+    expect(sentence(100, 131)).toBe("Your logo was seen 100 times on the Test club website. Some of its 131 clicks were counted before a click needed a logo view.");
+    for (const [views, clicks] of [[0, 1], [0, 5], [100, 131]]) expect(sentence(views, clicks)).not.toMatch(/from (a )?visitors? who saw/);
+  });
+
+  it("labels the sponsor page figure, the summary heading and every table variant the same way", () => {
+    const rows: SponsorRow[] = [
+      { local_date: "2026-12-02", sponsor_id: SPONSOR_A, logo_views: 40, logo_viewers: 30, clicks: 1 },
+      { local_date: "2026-12-02", sponsor_id: SPONSOR_B, logo_views: 20, logo_viewers: 10, clicks: 3 },
+    ];
+    const page = plain(renderReport(rows, SPONSOR_A));
+    expect(page).toMatch(/data-stat="clicks"><dt>Clicks from viewers<\/dt><dd[^>]*>1<\/dd><dd[^>]*>once per visit<\/dd>/);
+    expect(page).toContain("with 1 click from a visitor who saw it.");
+    expect(page).not.toContain("clicked");
+
+    const all = plain(renderReport(rows));
+    expect(all).toContain("60 logo views, 4 clicks from viewers");
+    expect(all).toContain(SPONSOR_CLICKS_RULE);
+    expect(all).toContain("Sponsor logo views, clicks from viewers and click rate, December 2026");
+
+    const summary = sponsorSummary(build(rows), LISTED);
+    for (const variant of ["screen", "print"] as const) {
+      const html = plain(renderToStaticMarkup(<SponsorTable summary={summary} caption="Sponsors" variant={variant} />));
+      expect(html).toContain(`>${SPONSOR_CLICKS_LABEL}</th>`);
+      expect(html).not.toMatch(/>Clicks<\/th>/);
+      if (variant === "screen") {
+        expect(html).toContain("1 click from a viewer · 2.5% click rate");
+        expect(html).toContain("3 clicks from viewers · 15% click rate");
+        expect(html).toContain("4 clicks from viewers · 6.7% click rate");
+      }
+    }
+    expect(clicksFromViewers(0)).toBe("0 clicks from viewers");
+    expect(clicksFromViewers(1234)).toBe("1,234 clicks from viewers");
   });
 });

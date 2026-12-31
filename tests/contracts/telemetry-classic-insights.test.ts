@@ -296,6 +296,15 @@ describe("Insights on the classic admin", () => {
     const pages = one.slice(one.indexOf("data-sponsor-report"));
     expect(pages).toContain("Tepito Tacos");
     expect(pages).not.toContain("PacificNorthwestOrthopedicSportsMedicineGroup");
+
+    // Clicks are labelled with the counting rule on the tab, the summary page and the sponsor page.
+    const plain = (html: string) => html.replace(/<!-- -->/g, "");
+    expect(insights).toContain(">Clicks from viewers<");
+    expect(insights).toContain("A click counts once per visit, and only from a visitor who saw the logo.");
+    expect(plain(insights)).toContain("2 clicks from viewers · 4.0% click rate");
+    expect(plain(all)).toContain("1,234,617 logo views, 2 clicks from viewers");
+    expect(plain(one)).toContain("Your logo was seen 50 times on the");
+    expect(plain(one)).toContain("website, with 2 clicks from visitors who saw it.");
   });
 
   it("says when the visitor numbers fail to load, and keeps the sponsor table and link builder", async () => {
