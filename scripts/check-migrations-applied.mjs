@@ -2,22 +2,53 @@
 // Read-only: it only compares lists.
 //   node scripts/check-migrations-applied.mjs --changes < `git diff --no-renames --name-status -z <base> HEAD -- supabase/migrations`
 //     fails when the pull request edits or deletes an existing migration; prints changed=true|false.
-//   node scripts/check-migrations-applied.mjs < `supabase migration list --linked --output-format json`
+//   node scripts/check-migrations-applied.mjs --applied supabase/migrations < one applied version per line
 //     fails when the branch has a migration production does not.
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
 export const NOT_APPLIED_MESSAGE = "apply to prod first (needs christian's go), then re-run";
 export const EDITED_MESSAGE =
   "an existing migration was edited or deleted; migrations are immutable once merged, add a new migration instead";
 
-/** @param {unknown} list */
-export function compareMigrations(list) {
-  const migrations = /** @type {{ migrations?: unknown }} */ (list)?.migrations;
-  if (!Array.isArray(migrations)) throw new Error("migration list output has no migrations array");
-  const localOnly = migrations.filter((m) => m.local && !m.remote).map((m) => m.local);
-  const remoteOnly = migrations.filter((m) => m.remote && !m.local).map((m) => m.remote);
-  return { localOnly, remoteOnly };
+/**
+ * Versions of the migration files in a directory listing. A .sql name without a 14-digit version throws, so it
+ * cannot be left out of the comparison.
+ * @param {string[]} names
+ */
+export function branchVersions(names) {
+  return names
+    .filter((name) => name.endsWith(".sql"))
+    .map((name) => {
+      const version = /^(\d{14})_.+\.sql$/.exec(name)?.[1];
+      if (!version) throw new Error(`migration file name has no version: ${JSON.stringify(name)}`);
+      return version;
+    });
+}
+
+/**
+ * Reads one version per line. Empty or unexpected output throws: production always has migrations, so an empty
+ * list means the read failed.
+ * @param {string} text
+ */
+export function parseApplied(text) {
+  const versions = text.split("\n").map((line) => line.trim()).filter(Boolean);
+  if (versions.length === 0) throw new Error("production migration list is empty");
+  const bad = versions.find((version) => !/^\d+$/.test(version));
+  if (bad !== undefined) throw new Error(`unparseable production migration list entry: ${JSON.stringify(bad)}`);
+  return versions;
+}
+
+/**
+ * @param {string[]} branch
+ * @param {string[]} applied
+ */
+export function compareMigrations(branch, applied) {
+  const [inBranch, inProduction] = [new Set(branch), new Set(applied)];
+  return {
+    localOnly: [...inBranch].filter((version) => !inProduction.has(version)).sort(),
+    remoteOnly: [...inProduction].filter((version) => !inBranch.has(version)).sort(),
+  };
 }
 
 /**
@@ -55,8 +86,12 @@ function checkChanges() {
   console.log(`changed=${added.length > 0}`);
 }
 
-function checkApplied() {
-  const { localOnly, remoteOnly } = compareMigrations(JSON.parse(readFileSync(0, "utf8")));
+/** @param {string} directory */
+function checkApplied(directory) {
+  const { localOnly, remoteOnly } = compareMigrations(
+    branchVersions(readdirSync(directory)),
+    parseApplied(readFileSync(0, "utf8")),
+  );
   for (const version of remoteOnly) {
     console.log(`::warning title=Branch is behind production::${version} is applied to production but not in this branch; rebase onto main.`);
   }
@@ -70,6 +105,8 @@ function checkApplied() {
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
-  if (process.argv[2] === "--changes") checkChanges();
-  else checkApplied();
+  const [mode, directory] = process.argv.slice(2);
+  if (mode === "--changes") checkChanges();
+  else if (mode === "--applied" && directory) checkApplied(directory);
+  else throw new Error("usage: check-migrations-applied.mjs --changes | --applied <migrations directory>");
 }

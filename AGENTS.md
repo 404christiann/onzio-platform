@@ -103,6 +103,14 @@ npm test
 - Generate and commit typed database definitions once schema implementation begins.
 - Take and verify backups before any production push or Rose City migration.
 
+## Merges and production
+
+- Christian's explicit go is required before any merge, production migration or
+  SQL, deploy, or change to flags, environment variables or secrets. A clean
+  review is not a go, and no agent or bot has standing permission.
+- Merging to `main` deploys to production. Apply and verify a pull request's
+  migrations first, as `CLAUDE.md` describes.
+
 ## Media Rules
 
 - Never use `/storage/v1/render/image/`.
