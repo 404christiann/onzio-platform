@@ -1,6 +1,7 @@
 /**
- * Removes private values from URLs before they reach an analytics vendor. Pure (no SDK, no DOM), so
- * PostHog, Vercel and the middleware all share one definition of what is secret.
+ * Removes private values from URLs before they reach an analytics vendor or Onzio's own page counter.
+ * Pure (no SDK, no DOM), so PostHog, Vercel, the page beacon and the middleware all share one definition
+ * of what is secret.
  */
 
 export const REDACTED = "[token]";
