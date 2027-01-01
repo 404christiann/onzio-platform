@@ -2,52 +2,72 @@
 // Read-only: it only compares lists.
 //   node scripts/check-migrations-applied.mjs --changes < `git diff --no-renames --name-status -z <base> HEAD -- supabase/migrations`
 //     fails when the pull request edits or deletes an existing migration; prints changed=true|false.
-//   node scripts/check-migrations-applied.mjs --applied supabase/migrations < one applied version per line
-//     fails when the branch has a migration production does not.
+//   node scripts/check-migrations-applied.mjs --applied supabase/migrations < the applied list, [{ version, name }]
+//     fails when the branch has a migration production does not, or two migrations share a version.
 import { readdirSync, readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
 export const NOT_APPLIED_MESSAGE = "apply to prod first (needs christian's go), then re-run";
+export const DUPLICATE_MESSAGE =
+  "two migrations share a version, so one of them can look applied when it is not; give the new one its own version";
 export const EDITED_MESSAGE =
   "an existing migration was edited or deleted; migrations are immutable once merged, add a new migration instead";
 
+/** @typedef {{ version: string, name?: string }} Migration */
+
 /**
- * Versions of the migration files in a directory listing. A .sql name without a 14-digit version throws, so it
- * cannot be left out of the comparison.
- * @param {string[]} names
+ * The migrations in a directory listing. A .sql name without a 14-digit version throws, so it cannot be left out
+ * of the comparison.
+ * @param {string[]} files
+ * @returns {Migration[]}
  */
-export function branchVersions(names) {
-  return names
-    .filter((name) => name.endsWith(".sql"))
-    .map((name) => {
-      const version = /^(\d{14})_.+\.sql$/.exec(name)?.[1];
-      if (!version) throw new Error(`migration file name has no version: ${JSON.stringify(name)}`);
-      return version;
+export function branchMigrations(files) {
+  return files
+    .filter((file) => file.endsWith(".sql"))
+    .map((file) => {
+      const match = /^(\d{14})_(.+)\.sql$/.exec(file);
+      if (!match) throw new Error(`migration file name has no version: ${JSON.stringify(file)}`);
+      return { version: match[1], name: match[2] };
     });
 }
 
 /**
- * Reads one version per line. Empty or unexpected output throws: production always has migrations, so an empty
- * list means the read failed.
+ * Reads the Management API's applied migration list. An empty or unexpected list throws: production always has
+ * migrations, so either means the read failed.
  * @param {string} text
+ * @returns {Migration[]}
  */
 export function parseApplied(text) {
-  const versions = text.split("\n").map((line) => line.trim()).filter(Boolean);
-  if (versions.length === 0) throw new Error("production migration list is empty");
-  const bad = versions.find((version) => !/^\d+$/.test(version));
-  if (bad !== undefined) throw new Error(`unparseable production migration list entry: ${JSON.stringify(bad)}`);
-  return versions;
+  const list = JSON.parse(text);
+  if (!Array.isArray(list)) throw new Error("production migration list is not an array");
+  if (list.length === 0) throw new Error("production migration list is empty");
+  return list.map((entry) => {
+    if (typeof entry?.version !== "string" || !/^\d+$/.test(entry.version)) {
+      throw new Error("production migration list has an entry without a version");
+    }
+    return { version: entry.version, name: entry.name || undefined };
+  });
 }
 
 /**
- * @param {string[]} branch
- * @param {string[]} applied
+ * Two files can share a version, in one branch or across two pull requests, and only one of them is ever applied.
+ * So repeated versions are reported, and a version counts as applied only under the same name. Production entries
+ * without a recorded name are matched on version alone.
+ * @param {Migration[]} branch
+ * @param {Migration[]} applied
  */
 export function compareMigrations(branch, applied) {
-  const [inBranch, inProduction] = [new Set(branch), new Set(applied)];
+  const inProduction = new Map(applied.map(({ version, name }) => [version, name]));
+  const inBranch = new Set(branch.map(({ version }) => version));
+  const label = (/** @type {Migration} */ { version, name }) => `${version}_${name}`;
   return {
-    localOnly: [...inBranch].filter((version) => !inProduction.has(version)).sort(),
-    remoteOnly: [...inProduction].filter((version) => !inBranch.has(version)).sort(),
+    duplicates: [...inBranch].filter((version) => branch.filter((m) => m.version === version).length > 1).sort(),
+    localOnly: branch.filter(({ version }) => !inProduction.has(version)).map(label).sort(),
+    renamed: branch
+      .filter(({ version, name }) => inProduction.get(version) !== undefined && inProduction.get(version) !== name)
+      .map((m) => `${label(m)} (production has ${m.version}_${inProduction.get(m.version)})`)
+      .sort(),
+    remoteOnly: [...inProduction.keys()].filter((version) => !inBranch.has(version)).sort(),
   };
 }
 
@@ -88,12 +108,19 @@ function checkChanges() {
 
 /** @param {string} directory */
 function checkApplied(directory) {
-  const { localOnly, remoteOnly } = compareMigrations(
-    branchVersions(readdirSync(directory)),
+  const { duplicates, localOnly, renamed, remoteOnly } = compareMigrations(
+    branchMigrations(readdirSync(directory)),
     parseApplied(readFileSync(0, "utf8")),
   );
   for (const version of remoteOnly) {
     console.log(`::warning title=Branch is behind production::${version} is applied to production but not in this branch; rebase onto main.`);
+  }
+  if (duplicates.length > 0 || renamed.length > 0) {
+    if (duplicates.length > 0) console.log(`Used by more than one file: ${duplicates.join(", ")}`);
+    if (renamed.length > 0) console.log(`Applied under another name: ${renamed.join(", ")}`);
+    console.log(`::error title=Migration version used twice::${DUPLICATE_MESSAGE}`);
+    console.error(DUPLICATE_MESSAGE);
+    process.exit(1);
   }
   if (localOnly.length > 0) {
     console.log(`Not applied to production: ${localOnly.join(", ")}`);

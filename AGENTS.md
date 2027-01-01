@@ -110,6 +110,16 @@ npm test
   review is not a go, and no agent or bot has standing permission.
 - Merging to `main` deploys to production. Apply and verify a pull request's
   migrations first, as `CLAUDE.md` describes.
+- Merge only the exact commit that was reviewed
+  (`--match-head-commit <reviewed sha>`). If the head moves, review it again.
+- Stop and get Christian's decision on a migration that could break the code now
+  in production or lose data: it drops, renames or retypes something deployed
+  code may use; drops a function or changes its arguments; tightens a constraint
+  or adds `NOT NULL` without a default on a populated table; disables RLS, drops
+  a policy or widens grants or `security definer` exposure; deletes or rewrites
+  rows; or can hold a long lock on a large table. If unsure, stop.
+- After a deploy, wait for the production deployment of the merge commit to be
+  ready, then check the public page and `/admin/login` on each live club domain.
 
 ## Media Rules
 

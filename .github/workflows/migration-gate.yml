@@ -1,15 +1,15 @@
 name: Production migration gate
 
 # CLAUDE.md's mandatory gate: each migration file in the branch must already be applied to production, and a merged
-# migration is never edited. Strictly read-only: one `select version` from production's migration list. Never add
-# `supabase link`, `db push`, `migration repair` or any other write here.
+# migration is never edited. Strictly read-only: one GET of the applied migration list from Supabase's Management API.
+# Never add `supabase link`, `db push`, `migration repair`, a database login or any write here.
 #
 # Runs on every pull request so it can be a required check; a pull request that changes no migration passes after
-# the diff. One that adds a migration needs the repository secrets MIGRATION_READER_HOST, MIGRATION_READER_PASSWORD
-# and SUPABASE_PROJECT_REF (the production ref is kept out of this public repo) and fails without them. The
-# ci_migration_reader login can read the version column of the migration list and no other table. Never give this
-# workflow a stronger login or an access token. Only the step that reads the list gets the secrets. Fork pull
-# requests cannot read secrets, so the job is skipped for them.
+# the diff. One that adds a migration needs the repository secrets MIGRATION_LIST_TOKEN and SUPABASE_PROJECT_REF (the
+# production ref is kept out of this public repo) and fails without them. MIGRATION_LIST_TOKEN is a scoped token for
+# that one project with the single permission Migrations: Read only. Never give this workflow a stronger one. The token
+# expires; when it does, this check fails until it is renewed. Only the step that reads the list gets the secrets.
+# Fork pull requests cannot read secrets, so the job is skipped for them.
 
 on:
   pull_request:
@@ -58,29 +58,26 @@ jobs:
           [ "$status" -eq 0 ] || exit "$status"
           grep '^changed=' "$RUNNER_TEMP/changes.out" >> "$GITHUB_OUTPUT"
 
+      # The token reaches curl on stdin, so it is never in a process's arguments.
       - name: Read the production migration list
         if: steps.changes.outputs.changed == 'true'
         env:
-          PGHOST: ${{ secrets.MIGRATION_READER_HOST }}
-          PGPORT: "5432"
-          PGDATABASE: postgres
-          PGUSER: ci_migration_reader.${{ secrets.SUPABASE_PROJECT_REF }}
-          PGPASSWORD: ${{ secrets.MIGRATION_READER_PASSWORD }}
-          PGSSLMODE: require
-          PGCONNECT_TIMEOUT: "15"
+          MIGRATION_LIST_TOKEN: ${{ secrets.MIGRATION_LIST_TOKEN }}
+          SUPABASE_PROJECT_REF: ${{ secrets.SUPABASE_PROJECT_REF }}
         run: |
           missing=""
-          [ -n "$PGHOST" ] || missing="$missing MIGRATION_READER_HOST"
-          [ -n "$PGPASSWORD" ] || missing="$missing MIGRATION_READER_PASSWORD"
-          [ "$PGUSER" != "ci_migration_reader." ] || missing="$missing SUPABASE_PROJECT_REF"
+          [ -n "$MIGRATION_LIST_TOKEN" ] || missing="$missing MIGRATION_LIST_TOKEN"
+          [ -n "$SUPABASE_PROJECT_REF" ] || missing="$missing SUPABASE_PROJECT_REF"
           if [ -n "$missing" ]; then
             echo "::error title=Migration gate cannot check production::Missing repository secrets:$missing"
             exit 1
           fi
-          psql --no-psqlrc --no-password --tuples-only --no-align --set ON_ERROR_STOP=1 \
-            --command "select version from supabase_migrations.schema_migrations order by version" \
-            > "$RUNNER_TEMP/applied.txt"
+          set -o pipefail
+          printf 'Authorization: Bearer %s' "$MIGRATION_LIST_TOKEN" |
+            curl --fail --silent --show-error --max-time 30 --header @- \
+              --output "$RUNNER_TEMP/applied.json" \
+              "https://api.supabase.com/v1/projects/$SUPABASE_PROJECT_REF/database/migrations"
 
       - name: Compare branch migrations with production
         if: steps.changes.outputs.changed == 'true'
-        run: node scripts/check-migrations-applied.mjs --applied supabase/migrations < "$RUNNER_TEMP/applied.txt"
+        run: node scripts/check-migrations-applied.mjs --applied supabase/migrations < "$RUNNER_TEMP/applied.json"
