@@ -8,6 +8,7 @@ vi.mock("@/lib/supabase-" + "service-role", () => ({ createServiceRoleClient: ()
 vi.mock("@/lib/revalidate-club", () => ({ revalidateClub: mocks.revalidateClub }));
 vi.mock("@/lib/cron-heartbeat", () => ({ signalCronHeartbeat: vi.fn() }));
 
+import { signalCronHeartbeat } from "@/lib/cron-heartbeat";
 import { GET } from "@/app/api/cron/signup-forms-close/route";
 
 const CLUBS = ["11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222"];
@@ -66,6 +67,15 @@ describe("sign-up forms close cron", () => {
     expect((await GET(request("Bearer secret"))).status).toBe(500);
     expect(mocks.rpc).toHaveBeenCalledTimes(2);
     expect(mocks.revalidateClub.mock.calls).toEqual(refreshed);
+  });
+
+  it("refreshes the other clubs and raises the alert when refreshing one fails", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    answer(closed, nothingToRepair);
+    mocks.revalidateClub.mockImplementationOnce(() => { throw new Error("cache"); });
+    expect((await GET(request("Bearer secret"))).status).toBe(500);
+    expect(mocks.revalidateClub.mock.calls).toEqual(CLUBS.map((id) => [id]));
+    expect(signalCronHeartbeat).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ status: "failure" }));
   });
 
   it.each([

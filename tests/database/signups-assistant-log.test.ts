@@ -205,7 +205,11 @@ describe("storing a card", () => {
     for (const rpc of [{ form_id: randomUUID(), expected_revision: form.revision }, { form_id: form.id, expected_revision: form.revision + 1 }, {}]) {
       expect((await refused(() => one(CREATE, createValues(randomUUID(), form, { rpc })))).code).toBe("23514");
     }
-    expect((await refused(() => one(CREATE, createValues(randomUUID(), form, { change: { kind: "refund" } })))).code).toBe("23514");
+    expect((await refused(() => one(CREATE, createValues(randomUUID(), form, { change: { formId: form.id, kind: "refund" } })))).code).toBe("23514");
+    // The change inside names the same form as the card.
+    for (const formId of [randomUUID(), undefined]) {
+      expect((await refused(() => one(CREATE, createValues(randomUUID(), form, { change: { version: 1, formId, kind: "close" } })))).code).toBe("23514");
+    }
     expect((await refused(() => one(CREATE, createValues(randomUUID(), { ...form, revision: 99 })))).message).toBe("SNAPSHOT_NOT_FOUND");
   });
 });

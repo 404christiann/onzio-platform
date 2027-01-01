@@ -220,7 +220,7 @@ begin
   insert into onzio_private.form_snapshots (club_id, form_id, revision, snapshot) values (c, su_form, 1, '{}'::jsonb);
   -- SIGNUPS A2 assistant log: append-only, and cascades with onzio.forms, no purge change.
   insert into onzio.assistant_actions (club_id, id, form_id, actor_id, request, change, rpc_request, card, before_revision)
-    values (c, su_form, su_form, gen_random_uuid(), '{}', '{"kind":"close"}',
+    values (c, su_form, su_form, gen_random_uuid(), '{}', jsonb_build_object('kind', 'close', 'formId', su_form),
       jsonb_build_object('form_id', su_form, 'expected_revision', 1), '{}', 1);
   insert into onzio.assistant_action_events (club_id, action_id, status, actor_id) values (c, su_form, 'previewed', gen_random_uuid());
   insert into onzio.form_fields (club_id, form_id, field_key, label, field_type) values (c, su_form, 'name', 'Name', 'name');

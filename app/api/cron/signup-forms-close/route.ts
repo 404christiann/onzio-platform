@@ -29,14 +29,22 @@ export async function GET(request: Request) {
 
   const [forms, assistant] = await Promise.allSettled([closeDueForms(), reconcileAssistantActions()]);
   const done = [forms, assistant].flatMap((part) => (part.status === "fulfilled" ? part.value.clubIds : []));
-  for (const clubId of new Set(done)) revalidateClub(clubId);
+  let refreshed = true;
+  for (const clubId of new Set(done)) {
+    try {
+      revalidateClub(clubId);
+    } catch {
+      refreshed = false;
+    }
+  }
 
-  if (forms.status === "rejected" || assistant.status === "rejected") {
+  if (forms.status === "rejected" || assistant.status === "rejected" || !refreshed) {
     console.error(
       JSON.stringify({
         event: "signup_forms_close.failed",
         forms: forms.status === "fulfilled",
         assistant: assistant.status === "fulfilled",
+        refreshed,
       }),
     );
     await heartbeat("failure", "SIGNUP_FORMS_CLOSE_FAILED");

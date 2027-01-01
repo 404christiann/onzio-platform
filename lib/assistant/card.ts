@@ -55,9 +55,21 @@ function priceText(price: Pick<SaveFormPriceRequest, "label" | "amount_cents" | 
   return `${price.label}, ${formatCents(price.amount_cents)}${price.active ? "" : " (turned off)"}`;
 }
 
+/** One option, in quotes when it has a comma itself, so the list reads one way only. */
+const optionText = (option: string) => (option.includes(",") ? `"${option}"` : option);
+
+/** Whether two versions of a question are the same. Compared by value: two can read alike and still differ. */
+function sameQuestion(a: FormFieldDraft, b: FormFieldDraft): boolean {
+  return a.label === b.label
+    && a.field_type === b.field_type
+    && a.required === b.required
+    && a.participant_scope === b.participant_scope
+    && sameList(a.options, b.options);
+}
+
 function questionText(field: FormFieldDraft): string {
   const type = field.field_type === "dropdown"
-    ? `${FIELD_TYPE_LABELS.dropdown}: ${field.options.join(", ")}`
+    ? `${FIELD_TYPE_LABELS.dropdown}: ${field.options.map(optionText).join(", ")}`
     : FIELD_TYPE_LABELS[field.field_type];
   return [field.label, type, field.required ? "Required" : "Optional", PARTICIPANT_SCOPE_LABELS[field.participant_scope]].join(" · ");
 }
@@ -99,8 +111,9 @@ function questionRows(form: FormDetail, next: SaveFormRequest): { rows: CardRow[
   const notes: CardNote[] = [];
   for (const field of before) {
     const match = after.find((candidate) => candidate.field_key === field.field_key);
-    const [was, now] = [questionText(field), match ? questionText(match) : "Removed"];
-    if (was !== now) rows.push({ setting: "question", label: `Question: ${field.label}`, before: was, after: now });
+    if (!match || !sameQuestion(field, match)) {
+      rows.push({ setting: "question", label: `Question: ${field.label}`, before: questionText(field), after: match ? questionText(match) : "Removed" });
+    }
     if (!match && notes.length === 0) {
       notes.push({ code: "ANSWERS_KEPT", text: "Answers already given to a removed question are kept." });
     }

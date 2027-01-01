@@ -134,6 +134,16 @@ const statuses = async (actionId: string) =>
   (await db.query("select status, actor_id from onzio.assistant_action_events where action_id = $1 order by created_at, status", [actionId])).rows as { status: string; actor_id: string }[];
 const daysFromNow = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
 
+async function signUps(id: string, total: number): Promise<void> {
+  for (let index = 0; index < total; index += 1) {
+    await db.query(
+      `insert into onzio.signups (club_id, form_id, submission_id, participant_type, answers, contact_email, status_token_hash, spot_confirmed_at)
+       values ($1, $2, $3, 'adult', '{}', 'family@example.test', $4, now())`,
+      [CLUB, id, randomUUID(), randomBytes(32).toString("hex")],
+    );
+  }
+}
+
 /** Moves the stored close date of the form and of one saved version, as time passing would. */
 async function passCloseDate(id: string, revision: number): Promise<void> {
   const past = new Date(Date.now() - 3_600_000).toISOString();
@@ -373,6 +383,13 @@ describe("Undo asks before it can make a form public, now or later", () => {
       expect(now.closesAt && Date.parse(now.closesAt)).toBe(close_date && Date.parse(formDateInstant(close_date, "close", ZONE))));
   });
 
+  it.each([["added", null], ["lowered", 5]])("undoing a spot limit that was %s and left the form full", async (_name, capacity) => {
+    const { id } = await form({ capacity });
+    await signUps(id, 2);
+    const action = await applied(settings(id, { field: "capacity", value: 1 }));
+    await asksFirst(action, id, { status: "open", capacity }, (now) => expect(now.draft.capacity).toBe(capacity));
+  });
+
   it("when the program using the form is closed at that moment, because it can open again", async () => {
     const { id } = await form();
     const action = await applied(status(id, "close"));
@@ -416,15 +433,26 @@ describe("history", () => {
     expect(Object.keys(history[0]).sort()).toEqual(["actorId", "canUndo", "card", "createdAt", "events", "formId", "id", "status"]);
   });
 
+  it("leaves out cards nobody applied, so they cannot hide a change that can be undone", async () => {
+    const before = await form();
+    const id = await applied(settings(before.id, { field: "title", value: "Applied" }));
+    for (let index = 0; index < 51; index += 1) await preview(settings(before.id, { field: "title", value: `Preview ${index}` }));
+    const history = await listHistory(as(), before.id);
+    expect(history.map((item) => [item.id, item.canUndo])).toEqual([[id, true]]);
+    expect(history[0].events.map((event) => event.status)).toEqual(["previewed", "applied"]);
+  });
+
+  it("still opens when the repair fails, and logs that it did", async () => {
+    const before = await form();
+    const id = await applied(settings(before.id, { field: "title", value: "One" }));
+    state.lost = { sync_assistant_actions: "request" };
+    expect((await listHistory(as(), before.id)).map((item) => item.id)).toEqual([id]);
+    expect(console.error).toHaveBeenCalledWith(expect.stringContaining("signups_assistant.sync_failed"));
+  });
+
   it("counts the spots already taken on the card", async () => {
     const before = await form();
-    for (let index = 0; index < 2; index += 1) {
-      await db.query(
-        `insert into onzio.signups (club_id, form_id, submission_id, participant_type, answers, contact_email, status_token_hash, spot_confirmed_at)
-         values ($1, $2, $3, 'adult', '{}', 'family@example.test', $4, now())`,
-        [CLUB, before.id, randomUUID(), randomBytes(32).toString("hex")],
-      );
-    }
+    await signUps(before.id, 2);
     const result = await previewChange(as(), { actionId: randomUUID(), change: settings(before.id, { field: "capacity", value: 1 }) });
     expect((result as Json).card.notes[0].text).toBe("2 of 1 spots are taken. No one is removed; no one new can sign up.");
   });

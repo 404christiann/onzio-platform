@@ -148,7 +148,7 @@ export type Undone = {
 };
 export type UndoRefusal = Refusal & {
   /** What would come back, when a confirm is needed. */
-  restores?: Pick<FormVersionState, "status" | "opensAt" | "closesAt">;
+  restores?: Pick<FormVersionState, "status" | "opensAt" | "closesAt" | "capacity">;
   /** The old link, when another form uses it now. */
   slug?: string;
 };
@@ -190,8 +190,8 @@ export async function undoAction(
 
   // The restore below runs only at the revision just checked, so this answer cannot go stale.
   if (!input.confirmReopen && undoCouldReopen(restored, current)) {
-    const { status, opensAt, closesAt } = restored;
-    return { ...refuse("REOPEN_CONFIRMATION_REQUIRED", 409), restores: { status, opensAt, closesAt } };
+    const { status, opensAt, closesAt, capacity } = restored;
+    return { ...refuse("REOPEN_CONFIRMATION_REQUIRED", 409), restores: { status, opensAt, closesAt, capacity } };
   }
 
   const result = await restoreFormVersion({
@@ -215,7 +215,7 @@ export type HistoryItem = Pick<AssistantAction, "id" | "formId" | "actorId" | "c
   canUndo: boolean;
 };
 
-/** The last 50 change cards, newest first. Adds any event the log is missing before reading it. */
+/** The last 50 change cards that were applied or met a conflict, newest first. Adds any event the log is missing before reading it. */
 export async function listHistory(context: SignupsAdminContext, formId: string | null): Promise<HistoryItem[]> {
   const { supabase, club } = context;
   await syncAssistantActions(club.id);

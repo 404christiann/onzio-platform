@@ -3,7 +3,7 @@ import { isUuid, requireSignupsAdminAuthorization, signupsFailure, signupsJson }
 
 export const dynamic = "force-dynamic";
 
-// GET ?formId=: the assistant's last 50 change cards, newest first, for the club or for one form.
+// GET ?formId=: the assistant's last 50 change cards that were applied or met a conflict, newest first, for the club or for one form.
 
 export async function GET(request: Request) {
   const auth = await requireSignupsAdminAuthorization(request, { requireAssistant: true });

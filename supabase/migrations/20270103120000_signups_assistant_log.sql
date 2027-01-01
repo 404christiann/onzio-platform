@@ -63,6 +63,8 @@ create table onzio.assistant_actions (
     references onzio.forms(club_id, id) on delete cascade,
   constraint assistant_actions_apply_operation_id_key unique (club_id, apply_operation_id),
   constraint assistant_actions_undo_operation_id_key unique (club_id, undo_operation_id),
+  -- The change names this form too: after a conflict, the fresh card is made from it.
+  constraint assistant_actions_change_form_check check (coalesce(change ->> 'formId' = form_id::text, false)),
   -- The stored request is for this form at this revision, so Undo's target is always what Apply started from.
   constraint assistant_actions_rpc_request_check check (coalesce(
     jsonb_typeof(rpc_request) = 'object'
@@ -349,7 +351,8 @@ begin
     'status', v_form -> 'status',
     'archived_at', v_form -> 'archived_at',
     'opens_at', v_form -> 'opens_at',
-    'closes_at', v_form -> 'closes_at'
+    'closes_at', v_form -> 'closes_at',
+    'capacity', v_form -> 'capacity'
   );
 end;
 $$;

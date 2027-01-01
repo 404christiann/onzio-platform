@@ -125,6 +125,14 @@ describe("what the card says", () => {
     expect(made.rows[1].after).toContain("S, M");
   });
 
+  it("dropdown options that read alike but differ are still a change, and the card tells them apart", () => {
+    const on = form({ fields: [draft.fields[0], question("size", "Size", { field_type: "dropdown", options: ["A, B", "C"] })] });
+    const made = card(on, { field: "question.update", key: "size", options: ["A", "B, C"] });
+    expect(made.rows).toHaveLength(1);
+    expect(made.rows[0].before).toContain('"A, B", C');
+    expect(made.rows[0].after).toContain('A, "B, C"');
+  });
+
   it("open: shows the checklist, and a failed check blocks Apply and says what to fix", () => {
     const ready = statusCard(form({}, { status: "draft" }), "open");
     expect(ready.rows).toEqual([{ setting: "status", label: "Status", before: "Draft", after: "Open for sign-ups" }]);

@@ -112,13 +112,19 @@ export async function loadAssistantAction(
 
 export const ASSISTANT_HISTORY_LIMIT = 50;
 
-/** The club's last 50 change cards, newest first; one form's when given. */
+/**
+ * The club's last 50 change cards, newest first; one form's when given. Cards nobody applied are left out, so that
+ * previews cannot push a change that can still be undone off the list.
+ */
 export async function listAssistantActions(
   supabase: UserClient,
   clubId: string,
   formId: string | null,
 ): Promise<AssistantAction[]> {
-  const query = supabase.schema("onzio").from("assistant_actions").select(ACTION_COLUMNS).eq("club_id", clubId);
+  const query = supabase.schema("onzio").from("assistant_actions")
+    .select(`${ACTION_COLUMNS}, outcome:assistant_action_events!inner(status)`)
+    .eq("club_id", clubId)
+    .in("outcome.status", ["applied", "conflicted"]);
   const { data, error } = await (formId ? query.eq("form_id", formId) : query)
     .order("created_at", { ascending: false })
     .order("id", { ascending: true })
@@ -169,5 +175,7 @@ export function recordAssistantOutcome(clubId: string, actionId: string, status:
  */
 export async function syncAssistantActions(clubId: string): Promise<void> {
   const result = await callLogRpc<{ repaired: number }>("sync_assistant_actions", { p_club_id: clubId });
-  if (result.ok && result.data.repaired > 0) revalidateClub(clubId);
+  // The history still opens with what is stored, and the daily cron repairs the rest.
+  if (!result.ok) console.error(JSON.stringify({ event: "signups_assistant.sync_failed", code: result.code }));
+  else if (result.data.repaired > 0) revalidateClub(clubId);
 }

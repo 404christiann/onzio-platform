@@ -228,11 +228,13 @@ export type FormVersionState = {
   archived: boolean;
   opensAt: string | null;
   closesAt: string | null;
+  /** Null for no limit. */
+  capacity: number | null;
 };
 
 function versionStateFromRow(row: Record<string, unknown>, revision: unknown): FormVersionState {
   const { status, archived, opensAt, closesAt } = availabilityFromRow(row);
-  return { revision: revisionOf(revision), slug: String(row.slug ?? ""), status, archived, opensAt, closesAt };
+  return { revision: revisionOf(revision), slug: String(row.slug ?? ""), status, archived, opensAt, closesAt, capacity: typeof row.capacity === "number" ? row.capacity : null };
 }
 
 /** The form as it is now, from one row, so the revision and the rest belong together. Null when it is not this club's. */
