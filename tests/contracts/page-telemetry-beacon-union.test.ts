@@ -8,6 +8,7 @@ import {
   MAX_BEACON_BYTES,
   MAX_LOGO_IDS,
 } from "@/lib/telemetry/beacon-contract";
+import { FAKE_TOKEN } from "@/tests/helpers/fake-secrets";
 import { buildClickEvent, buildPageEvent, MAX_BEACON_BYTES as REEXPORTED } from "@/lib/telemetry/beacon";
 
 vi.mock("@/lib/supabase-server", () => ({ createPublicClient: vi.fn(), createClient: vi.fn() }));
@@ -191,5 +192,28 @@ describe("buildClickEvent", () => {
     const noIp = headers();
     noIp.delete("x-real-ip");
     expect(buildClickEvent({ headers: noIp, sponsorId: S1, env: ENV })).toEqual({ kind: "drop", reason: "no_ip" });
+  });
+});
+
+describe("private link tokens", () => {
+  const TOKEN_PAGES = [
+    [`/waiver/${FAKE_TOKEN}`, "/waiver/[token]"],
+    [`/signup/status/${FAKE_TOKEN}`, "/signup/status/[token]"],
+  ];
+
+  // The route signs and sends exactly this event, so a token absent here is never stored.
+  it.each(TOKEN_PAGES)("never reach the stored event of any type (%#)", (page, stored) => {
+    const url = `https://rosecityfc.example${page}`;
+    const decisions = [
+      { t: "view", p: page, r: url, q: "" },
+      { t: "logo_seen", p: page, s: [S1] },
+      { t: "heartbeat", p: page, e: 5000 },
+    ].map((body) => buildPageEvent({ headers: headers({ referer: url }), bodyText: JSON.stringify(body), env: ENV, now: NOW }));
+    decisions.push(buildClickEvent({ headers: headers({ referer: url }), sponsorId: S1, env: ENV, now: NOW }));
+    for (const decision of decisions) {
+      if (decision.kind !== "record") throw new Error("expected record");
+      expect(decision.event.path).toBe(stored);
+      expect(JSON.stringify(decision.event)).not.toContain(FAKE_TOKEN);
+    }
   });
 });

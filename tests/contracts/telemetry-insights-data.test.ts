@@ -247,10 +247,11 @@ describe("loadInsightsData", () => {
     expect(await loadInsightsData(endless, input)).toEqual({ status: "error" });
   });
 
-  it("lists site paths: home first, then public paths by views, no admin/api/redirect/query paths", async () => {
+  it("lists site paths: home first, then public paths by views, no admin/api/redirect/query/private paths", async () => {
     const paths: Array<[string, number]> = [
       ["/schedule", 50], ["/tickets", 80], ["/admin/insights", 999], ["/api/t", 998], ["/r/abc", 997],
       ["/shop?x=1", 996], ["/about#top", 995], ["/with\u0007bell", 994], ["no-slash", 993], ["/", 1], ["/admin", 992], ["/administrators", 3],
+      ["/waiver/[token]", 991], ["/signup/status/old-unredacted-value", 990], ["/[token]", 989],
     ];
     const { client } = fakeClient({
       page_daily_totals: [total("2026-11-15")],
