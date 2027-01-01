@@ -2,13 +2,16 @@ import { loadEnvConfig } from "@next/env";
 import { createClient } from "@supabase/supabase-js";
 import ws from "ws";
 import { isValidTimeZone } from "../lib/club-time";
+import { formDatesToCheck } from "../lib/signups/form-dates";
 
 /**
  * ADMIN-RE-02: operator-only CLI for a club's admin settings on onzio.clubs --
  * admin_portal (kept at classic: the reimagined admin was removed, so
  * --portal=classic only resets a stale value), admin_flags (which add-ons are
  * on) and time_zone (Onzio's correction of the automatic
- * browser set). Never wired into an app route or admin UI: switching a club's
+ * browser set). When the zone changes it also lists the club's sign-up forms with
+ * an open or close date still to come: those moments stay as they are, so staff may
+ * want to pick the days again. Never wired into an app route or admin UI: switching a club's
  * admin is Onzio's job (plan decision 3), like store_enabled.
  *
  * Modelled line for line on scripts/set-club-store-enabled.ts: dry run by
@@ -162,6 +165,19 @@ async function main(): Promise<void> {
   const zoneChanges = timeZone !== null && (timeZone !== current.timeZone || current.timeZoneSetAt === null);
   const needsUpdate = portalChanges || flagsChange || zoneChanges;
 
+  // Read before the write, so a failed read stops the change instead of hiding the list.
+  let signupFormDatesToCheck: ReturnType<typeof formDatesToCheck> = [];
+  if (timeZone !== null && timeZone !== current.timeZone) {
+    const { data: forms, error: formsError } = await onzio
+      .from("forms")
+      .select("id, title, status, archived_at, opens_at, closes_at")
+      .eq("club_id", club.id)
+      .or("opens_at.not.is.null,closes_at.not.is.null")
+      .order("title", { ascending: true });
+    if (formsError) throw formsError;
+    signupFormDatesToCheck = formDatesToCheck(forms ?? [], current.timeZone, timeZone);
+  }
+
   process.stdout.write(
     `${JSON.stringify(
       {
@@ -170,6 +186,7 @@ async function main(): Promise<void> {
         current,
         target,
         needsUpdate,
+        signupFormDatesToCheck,
       },
       null,
       2,

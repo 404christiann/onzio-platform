@@ -18,6 +18,8 @@ const RAISED: Array<[code: string, sqlstate: string, status: number]> = [
   ["SNAPSHOT_NOT_FOUND", "P0002", 404],
   ["PAYMENT_METHOD_NOT_FOUND", "P0002", 404],
   ["FORM_ARCHIVED", "55000", 422],
+  // Since 20270102120000_signups_open_close_dates.sql.
+  ["FORM_CLOSE_DATE_PASSED", "55000", 422],
   ["FORM_MISSING_FIELDS", "55000", 422],
   ["FORM_MISSING_ACTIVE_PRICE", "55000", 422],
   ["FORM_MISSING_PAYMENT_METHOD", "55000", 422],

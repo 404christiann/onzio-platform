@@ -1774,6 +1774,7 @@ export type Database = {
           archived_at: string | null
           capacity: number | null
           closed_at: string | null
+          closes_at: string | null
           club_id: string
           collect_payment: boolean
           created_at: string
@@ -1781,6 +1782,7 @@ export type Database = {
           description: string
           id: string
           kind: string
+          opens_at: string | null
           participant_mode: string
           revision: number
           slug: string
@@ -1792,6 +1794,7 @@ export type Database = {
           archived_at?: string | null
           capacity?: number | null
           closed_at?: string | null
+          closes_at?: string | null
           club_id: string
           collect_payment?: boolean
           created_at?: string
@@ -1799,6 +1802,7 @@ export type Database = {
           description?: string
           id?: string
           kind?: string
+          opens_at?: string | null
           participant_mode?: string
           revision?: number
           slug: string
@@ -1810,6 +1814,7 @@ export type Database = {
           archived_at?: string | null
           capacity?: number | null
           closed_at?: string | null
+          closes_at?: string | null
           club_id?: string
           collect_payment?: boolean
           created_at?: string
@@ -1817,6 +1822,7 @@ export type Database = {
           description?: string
           id?: string
           kind?: string
+          opens_at?: string | null
           participant_mode?: string
           revision?: number
           slug?: string
@@ -5051,6 +5057,7 @@ export type Database = {
         }
         Returns: Json
       }
+      close_due_forms: { Args: never; Returns: Json }
       close_form: {
         Args: {
           p_club_id: string
@@ -5143,6 +5150,10 @@ export type Database = {
         Returns: undefined
       }
       form_accepting: {
+        Args: { p_club_id: string; p_form_id: string }
+        Returns: boolean
+      }
+      form_links_accepting: {
         Args: { p_club_id: string; p_form_id: string }
         Returns: boolean
       }

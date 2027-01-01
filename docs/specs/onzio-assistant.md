@@ -271,7 +271,8 @@ form is due to close, with the existing `closed_at`, when it was really closed.
   - `closes_at` is the end of the close date, stored as the first moment of the next day. "Closes March 14" takes
     sign-ups until March 15 begins, so a form takes them while `opens_at <= now() < closes_at`.
   - The screens turn `closes_at` back into "through March 14". Adding a time of day later needs no schema change.
-- **A save that does not touch a date sends back the stored instant,** never a newly computed one.
+- **A save that does not touch a date leaves the stored instant alone,** and never computes a new one. The browser
+  sends a date only when staff changed it, and `save_form` keeps what is stored when the key is missing.
 - **If a club's time zone is corrected later,** by the operator script or by the one-time setting from the owner's
   browser, existing `opens_at` and `closes_at` values stay the same moments.
   - They are not recomputed. That would change forms with no person, revision or Undo behind it, and could open or
@@ -283,9 +284,10 @@ form is due to close, with the existing `closed_at`, when it was really closed.
     to come, so they can be checked.
 - **The dates limit a form that is open; they never open a draft.** Staff publish the form and it starts taking
   sign-ups on its open date. Nothing goes public without a person pressing Open.
-- **The database check is what closes the form, not the cron.** `form_accepting` also returns false before
-  `opens_at` and from `closes_at` on. `submit_signup` and the public form page already call it.
-- **The cron tidies up.** The repository's docs put Vercel on Hobby, where crons run once a day, so up to a day
+- **`submit_signup` refuses at `closes_at`, whether or not `close_due_forms` has run.** It calls `form_accepting`
+  under the form's lock, and `form_accepting` returns false before `opens_at` and from `closes_at` on. The public
+  form page asks the same function. If the cron never ran again, no form would take a sign-up after its close date.
+- **The cron only updates the stored status.** It never decides who can sign up. The repository's docs put Vercel on Hobby, where crons run once a day, so up to a day
   can pass before the stored status changes. `close_due_forms` takes each form's lock, checks again that it is
   open and due, then sets `status = 'closed'` and `closed_at = closes_at`, adds one revision and saves
   a snapshot with no actor. A second run finds nothing to do.
@@ -300,7 +302,7 @@ form is due to close, with the existing `closed_at`, when it was really closed.
 - **Restoring a version** follows the restored version alone, so the result is the same before and after the cron:
   the form is open if that version was open and its own `closes_at` has not passed, and closed otherwise. This
   covers Undo and the builder's version history. Those and Open are the only ways to open
-  a form again.
+  a form again. A draft version comes back as a draft.
 - **Setting a close date in the past is refused** with `FORM_CLOSE_DATE_PASSED`; to stop sign-ups now, staff use
   Close. Today is allowed. An old date that a save leaves unchanged is fine. A check constraint keeps
   `opens_at` before `closes_at`; the same day for both is fine.
@@ -308,7 +310,8 @@ form is due to close, with the existing `closed_at`, when it was really closed.
   moved or cleared.
 - **Before the open date** the public form page says "Sign-ups open on March 1", not "Sign-ups closed". Today
   `loadFormState` turns every refusal from `form_accepting` into "closed", so it gets a new `scheduled` state,
-  read from the form's dates first. If a linked program or tryout is closed, the page still says closed.
+  read from the form's dates first. If a linked program or tryout is closed, the page still says closed. To tell the
+  two apart, the programs and tryouts part of `form_accepting` becomes its own function, `form_links_accepting`.
 - Program and tryout pages must read the dates too. They are cached, so a "Register" button can linger for a
   while; the form page behind it already says closed.
 - Unpaid sign-ups can still pay after the close date, as they can after a manual close today.
@@ -339,7 +342,12 @@ objects and the log depend on it.
 
 **Contains:** the columns, `form_accepting`, `save_form`, `publish_form`, `restore_form_snapshot`,
 `capture_form_snapshot`, the new `close_due_forms`, a daily cron route, date fields in the builder, the admin
-status label, the public "opens on" state, and the dates in `lib/signups/linked-forms.ts`.
+status label, the public "opens on" state, the dates in `lib/signups/linked-forms.ts`, and:
+
+- the shared date-to-instant function, `formDateInstant` in `lib/signups/form-dates.ts`. It is the one place a picked
+  day becomes an instant. The builder's save uses it, and the assistant's `openDate` and `closeDate` will too.
+- the change to `scripts/set-club-admin-portal.ts`: when a club's time zone changes, it lists that club's forms with
+  an open or close date still to come, with each date as it read in the old zone and as it reads in the new one.
 
 **Safe while the previous deploy is live:**
 
@@ -355,6 +363,8 @@ status label, the public "opens on" state, and the dates in `lib/signups/linked-
 
 **Tests:**
 
+- `submit_signup` refuses at `closes_at` with the form still stored as open, and the cron then changes only the
+  stored status.
 - Dates: just before, at and just after each instant; days when daylight saving starts and ends; two clubs in
   different zones; a day picked, stored and shown again as the same day.
 - Time zone corrected: stored instants unchanged, shown with their time, and recomputed only when staff pick the

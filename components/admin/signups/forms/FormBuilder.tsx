@@ -29,11 +29,13 @@ import {
   type PaymentMethodOption,
   type WaiverOption,
 } from "@/lib/signups/forms-schema";
+import { formatFormDate } from "@/lib/signups/form-dates";
 import type { FormDetail } from "@/lib/signups/forms-service";
 import { isPublicFormLinkLive, publicSignupFormPath, publicSignupFormUrl } from "@/lib/signups/public-form-link";
 
 import { BuilderSection, CheckboxRow, InlineNotice } from "./builder-ui";
 import { FieldsEditor } from "./FieldsEditor";
+import { FormDatesEditor } from "./FormDatesEditor";
 import { FormStatusBadge } from "./FormStatusBadge";
 import { PaymentMethodsSelector } from "./PaymentMethodsSelector";
 import { PricesEditor } from "./PricesEditor";
@@ -49,7 +51,7 @@ type Banner = { tone: "success" | "error" | "warning" | "conflict"; message: str
 type LifecycleAction = "publish" | "close" | "archive";
 
 type FormMutationResponse = { formId: string; revision: number; status: FormStatus };
-type FormDetailResponse = { form: FormDetail; paymentMethods: PaymentMethodOption[]; waivers: WaiverOption[] };
+type FormDetailResponse = { form: FormDetail; paymentMethods: PaymentMethodOption[]; waivers: WaiverOption[]; timeZone: string };
 
 const LIFECYCLE_COPY: Record<LifecycleAction, { done: string }> = {
   publish: { done: "Published. Families can sign up now." },
@@ -72,6 +74,7 @@ export function FormBuilder({
   waivers: initialWaivers,
   canEdit,
   publicOrigin,
+  timeZone: initialTimeZone,
 }: {
   mode: "create" | "edit";
   initial: FormDetail | null;
@@ -80,11 +83,14 @@ export function FormBuilder({
   canEdit: boolean;
   /** The club's verified public origin, computed on the server. */
   publicOrigin: string;
+  /** The club's time zone, for the open and close dates. */
+  timeZone: string;
 }) {
   const router = useRouter();
   const [server, setServer] = useState<FormDetail | null>(initial);
   const [methods, setMethods] = useState<readonly PaymentMethodOption[]>(initialMethods);
   const [waivers, setWaivers] = useState<readonly WaiverOption[]>(initialWaivers);
+  const [timeZone, setTimeZone] = useState(initialTimeZone);
   const [baseline, setBaseline] = useState<FormDraft>(initial?.draft ?? EMPTY_FORM_DRAFT);
   const [draft, setDraft] = useState<FormDraft>(initial?.draft ?? EMPTY_FORM_DRAFT);
   const [slugEdited, setSlugEdited] = useState(mode === "edit");
@@ -99,7 +105,8 @@ export function FormBuilder({
   const archived = server?.archived ?? false;
   const editable = canEdit && !archived;
   const dirty = !same(draft, baseline);
-  const status: FormStatus = server?.status ?? "draft";
+  const availability = server?.availability ?? "draft";
+  const status: FormStatus = availability === "closed_by_date" ? "closed" : server?.status ?? "draft";
   const checks = publishChecklist(draft, methods, waivers);
   const selectedMethodIds = effectivePaymentMethodIds(draft, methods);
 
@@ -136,6 +143,7 @@ export function FormBuilder({
     setServer(detail.form);
     setMethods(detail.paymentMethods);
     setWaivers(detail.waivers);
+    setTimeZone(detail.timeZone);
     setBaseline(detail.form.draft);
     setDraft(detail.form.draft);
     setIssues([]);
@@ -205,7 +213,13 @@ export function FormBuilder({
       return;
     }
     tracker.settle();
-    await reloadLatest({ tone: "success", message: LIFECYCLE_COPY[action].done });
+    const opensLater = action === "publish" && server.opensAt !== null && Date.parse(server.opensAt) > Date.now() ? server.opensAt : null;
+    await reloadLatest({
+      tone: "success",
+      message: opensLater
+        ? `Published. Sign-ups open on ${formatFormDate(opensLater, "open", timeZone)}.`
+        : LIFECYCLE_COPY[action].done,
+    });
   }
 
   async function restore(targetRevision: number): Promise<boolean> {
@@ -229,6 +243,7 @@ export function FormBuilder({
   const savedKeys = server ? server.draft.fields.map((field) => field.field_key) : [];
   const working = busy !== null;
   const lifecycleBlocked = !editable ? "This form cannot be changed right now." : dirty ? "Save your changes first." : null;
+  const closeDatePassed = server?.closeDatePassed ?? false;
   // The public route resolves the saved slug, so the link is built from the saved form only.
   const publicUrl =
     mode === "edit" && server && isPublicFormLinkLive(server) ? publicSignupFormUrl(publicOrigin, server.draft.slug) : null;
@@ -239,7 +254,7 @@ export function FormBuilder({
         <h2 className="min-w-0 flex-1 truncate font-body text-lg font-semibold text-foreground">
           {mode === "create" ? "New form" : draft.title || "Untitled form"}
         </h2>
-        {mode === "edit" && <FormStatusBadge status={status} archived={archived} />}
+        {mode === "edit" && <FormStatusBadge availability={availability} />}
         {mode === "edit" && formId && server && (
           <SnapshotHistory
             formId={formId}
@@ -370,6 +385,16 @@ export function FormBuilder({
         </div>
       </BuilderSection>
 
+      <FormDatesEditor
+        draft={draft}
+        stored={{ opensAt: server?.opensAt ?? null, closesAt: server?.closesAt ?? null }}
+        availability={availability}
+        timeZone={timeZone}
+        disabled={!editable}
+        issueFor={issueFor}
+        onChange={(dates) => update({ ...draft, ...dates })}
+      />
+
       <FieldsEditor
         fields={draft.fields}
         savedKeys={savedKeys}
@@ -447,19 +472,22 @@ export function FormBuilder({
         <BuilderSection
           title="Publish"
           description={
-            status === "open"
-              ? "This form is open for sign-ups. Saved changes stay live."
-              : "Families can sign up once the form is published. Every item below must be done first."
+            availability === "scheduled" && server?.opensAt
+              ? `This form is published. Sign-ups open on ${formatFormDate(server.opensAt, "open", timeZone)}.`
+              : status === "open"
+                ? "This form is open for sign-ups. Saved changes stay live."
+                : "Families can sign up once the form is published. Every item below must be done first."
           }
         >
           <PublishChecklist checks={checks} />
           {lifecycleBlocked && <p className="text-sm text-muted-foreground">{lifecycleBlocked}</p>}
+          {closeDatePassed && <p className="text-sm text-muted-foreground">Move or clear the close date first. It has already passed.</p>}
           <div className="flex flex-wrap gap-2">
             {status !== "open" && (
               <Button
                 type="button"
                 className="min-h-11"
-                disabled={working || lifecycleBlocked !== null || !isPublishReady(checks)}
+                disabled={working || lifecycleBlocked !== null || closeDatePassed || !isPublishReady(checks)}
                 onClick={() => void runLifecycle("publish")}
               >
                 {busy === "publish" ? "Publishing…" : "Publish form"}

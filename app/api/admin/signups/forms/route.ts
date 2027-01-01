@@ -28,7 +28,7 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   const auth = await requireSignupsAdminAuthorization(request, { requireContentMutation: true });
   if (!auth.ok) return auth.response;
-  const { club } = auth.context;
+  const { club, portal } = auth.context;
 
   const body = (await readJsonBody(request)) as { operationId?: unknown; form?: unknown } | undefined;
   if (!body || typeof body !== "object") return signupsFailure("INVALID_FORM_REQUEST", 400);
@@ -41,7 +41,7 @@ export async function POST(request: Request) {
     );
   }
 
-  const result = await saveForm(club.id, buildSaveFormRequest(validation.draft, null), operationId);
+  const result = await saveForm(club.id, buildSaveFormRequest(validation.draft, null, { timeZone: portal.timeZone }), operationId);
   if (result.error || !result.data) {
     const mapped = mapSignupsRpcError(result.error, { invalidCode: "INVALID_FORM_REQUEST" });
     return signupsFailure(mapped.code, mapped.status);

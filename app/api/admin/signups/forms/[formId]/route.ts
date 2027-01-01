@@ -28,7 +28,7 @@ type RouteContext = { params: Promise<{ formId: string }> };
 export async function GET(request: Request, { params }: RouteContext) {
   const auth = await requireSignupsAdminAuthorization(request);
   if (!auth.ok) return auth.response;
-  const { supabase, club } = auth.context;
+  const { supabase, club, portal } = auth.context;
   const { formId } = await params;
   if (!isUuid(formId)) return signupsFailure("FORM_NOT_FOUND", 404);
   try {
@@ -38,7 +38,7 @@ export async function GET(request: Request, { params }: RouteContext) {
       listWaiverOptions(supabase, club.id),
     ]);
     if (!form) return signupsFailure("FORM_NOT_FOUND", 404);
-    return signupsJson({ form, paymentMethods, waivers, referencedPriceIds: form.referencedPriceIds });
+    return signupsJson({ form, paymentMethods, waivers, referencedPriceIds: form.referencedPriceIds, timeZone: portal.timeZone });
   } catch {
     return signupsFailure("DATABASE_OPERATION_FAILED", 500);
   }
@@ -47,7 +47,7 @@ export async function GET(request: Request, { params }: RouteContext) {
 export async function PUT(request: Request, { params }: RouteContext) {
   const auth = await requireSignupsAdminAuthorization(request, { requireContentMutation: true });
   if (!auth.ok) return auth.response;
-  const { club } = auth.context;
+  const { club, portal } = auth.context;
   const { formId } = await params;
   if (!isUuid(formId)) return signupsFailure("FORM_NOT_FOUND", 404);
 
@@ -65,7 +65,11 @@ export async function PUT(request: Request, { params }: RouteContext) {
 
   let saveRequest: SaveFormRequest;
   try {
-    saveRequest = buildSaveFormRequest(validation.draft, { formId: formId.toLowerCase(), expectedRevision });
+    saveRequest = buildSaveFormRequest(
+      validation.draft,
+      { formId: formId.toLowerCase(), expectedRevision },
+      { timeZone: portal.timeZone },
+    );
   } catch (error) {
     if (error instanceof FormRequestError) return signupsFailure("INVALID_FORM_REQUEST", 400);
     throw error;

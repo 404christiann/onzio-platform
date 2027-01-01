@@ -3,13 +3,22 @@ import Link from "next/link";
 import { AdminPanel } from "@/components/admin/AdminPage";
 import { buttonVariants } from "@/components/ui/button";
 import { FORM_KIND_LABELS } from "@/lib/signups/forms-schema";
+import { formatFormDate } from "@/lib/signups/form-dates";
 import type { FormSummary } from "@/lib/signups/forms-service";
 import { isPublicFormLinkLive, publicSignupFormPath, publicSignupFormUrl } from "@/lib/signups/public-form-link";
 
 import { FormStatusBadge } from "./FormStatusBadge";
 import { PublicFormLinkActions } from "./PublicFormLinkActions";
 
-function FormRow({ form, publicOrigin }: { form: FormSummary; publicOrigin: string }) {
+function datesText(form: FormSummary, timeZone: string): string {
+  return [
+    form.opensAt && `First day: ${formatFormDate(form.opensAt, "open", timeZone)}`,
+    form.closesAt && `Last day: ${formatFormDate(form.closesAt, "close", timeZone)}`,
+  ].filter(Boolean).join(" · ");
+}
+
+function FormRow({ form, publicOrigin, timeZone }: { form: FormSummary; publicOrigin: string; timeZone: string }) {
+  const dates = datesText(form, timeZone);
   // The editor link and the public-link actions are siblings: a button or link nested inside the
   // row's <a> would be invalid HTML and would also open the editor.
   return (
@@ -25,8 +34,9 @@ function FormRow({ form, publicOrigin }: { form: FormSummary; publicOrigin: stri
             {form.capacity !== null ? ` · ${form.capacity} spots` : ""}
             {form.collectPayment ? " · Paid" : " · Free"}
           </span>
+          {dates && <span className="block text-xs text-muted-foreground">{dates}</span>}
         </span>
-        <FormStatusBadge status={form.status} archived={form.archived} />
+        <FormStatusBadge availability={form.availability} />
       </Link>
       {isPublicFormLinkLive(form) && (
         <div className="shrink-0 px-4 pb-3 sm:py-3 sm:pl-0">
@@ -41,11 +51,14 @@ export function FormsList({
   forms,
   canEdit,
   publicOrigin,
+  timeZone,
 }: {
   forms: readonly FormSummary[];
   canEdit: boolean;
   /** The club's verified public origin, computed on the server. */
   publicOrigin: string;
+  /** The club's time zone, for the open and close dates. */
+  timeZone: string;
 }) {
   const current = forms.filter((form) => !form.archived);
   const archived = forms.filter((form) => form.archived);
@@ -68,7 +81,7 @@ export function FormsList({
       ) : (
         <AdminPanel className="p-0 sm:p-0">
           <ul className="divide-y divide-border">
-            {current.map((form) => <FormRow key={form.id} form={form} publicOrigin={publicOrigin} />)}
+            {current.map((form) => <FormRow key={form.id} form={form} publicOrigin={publicOrigin} timeZone={timeZone} />)}
           </ul>
         </AdminPanel>
       )}
@@ -78,7 +91,7 @@ export function FormsList({
             Archived forms ({archived.length})
           </summary>
           <ul className="divide-y divide-border border-t border-border">
-            {archived.map((form) => <FormRow key={form.id} form={form} publicOrigin={publicOrigin} />)}
+            {archived.map((form) => <FormRow key={form.id} form={form} publicOrigin={publicOrigin} timeZone={timeZone} />)}
           </ul>
         </details>
       )}
