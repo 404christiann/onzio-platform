@@ -45,6 +45,7 @@ describe("the poster migration", () => {
       "20261230130000_sponsor_click_view_parity.sql",
       "20261231120000_drop_old_registration_system.sql",
       "20270101120000_signups_assistant_foundation.sql",
+      "20270102120000_signups_open_close_dates.sql",
     ]);
   });
 

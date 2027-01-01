@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { formDateInstant, isFormDate } from "@/lib/signups/form-dates";
+
 // Sign-ups v2 form drafts and the exact onzio.save_form request (M1b). The database refuses any key
 // outside its allowlist (onzio_private.signup_request_object), so requests are built here from a
 // validated draft, key by key, and never by spreading client input. Pure module: the form builder
@@ -99,6 +101,12 @@ export type FormDraft = {
   /** Null only on a new form whose ways to pay were not customized: the database picks the defaults. */
   payment_method_ids: string[] | null;
   waiver_ids: string[];
+  /**
+   * First and last day families can sign up, "YYYY-MM-DD" in the club's calendar. Left out when staff did not
+   * touch the date, so the stored moment stays exactly as it is; null clears it.
+   */
+  open_date?: string | null;
+  close_date?: string | null;
 };
 
 const uuid = z.string().regex(UUID_PATTERN).transform((value) => value.toLowerCase());
@@ -151,6 +159,8 @@ function duplicates(values: readonly string[]): string[] {
   return [...repeated];
 }
 
+export const FORM_DATE_ORDER_MESSAGE = "The close date must be on or after the open date.";
+
 export const formDraftSchema = z
   .object({
     slug: z
@@ -175,6 +185,8 @@ export const formDraftSchema = z
     prices: z.array(priceSchema).max(FORM_LIMITS.prices).default([]),
     payment_method_ids: z.array(uuid).max(FORM_LIMITS.ids).nullable().default(null),
     waiver_ids: z.array(uuid).max(FORM_LIMITS.ids).default([]),
+    open_date: z.string().refine(isFormDate, { message: "Pick a real open date." }).nullable().optional(),
+    close_date: z.string().refine(isFormDate, { message: "Pick a real close date." }).nullable().optional(),
   })
   .superRefine((draft, context) => {
     draft.fields.forEach((field, index) => {
@@ -196,6 +208,9 @@ export const formDraftSchema = z
     }
     if (duplicates(draft.waiver_ids).length > 0) {
       context.addIssue({ code: "custom", path: ["waiver_ids"], message: "A waiver is listed twice." });
+    }
+    if (draft.open_date && draft.close_date && draft.open_date > draft.close_date) {
+      context.addIssue({ code: "custom", path: ["close_date"], message: FORM_DATE_ORDER_MESSAGE });
     }
   });
 
@@ -220,7 +235,7 @@ export function validateFormDraft(input: unknown): FormDraftValidation {
 
 export const SAVE_FORM_REQUEST_KEYS = [
   "form_id", "expected_revision", "slug", "title", "description", "kind", "participant_mode",
-  "capacity", "collect_payment", "fields", "prices", "payment_method_ids", "waiver_ids",
+  "capacity", "collect_payment", "fields", "prices", "payment_method_ids", "waiver_ids", "opens_at", "closes_at",
 ] as const;
 export const SAVE_FORM_FIELD_KEYS = ["field_key", "label", "field_type", "options", "required", "is_core", "participant_scope"] as const;
 export const SAVE_FORM_PRICE_KEYS = ["id", "label", "amount_cents", "active"] as const;
@@ -241,6 +256,9 @@ export type SaveFormRequest = {
   prices: SaveFormPriceRequest[];
   payment_method_ids?: string[];
   waiver_ids: string[];
+  /** Left out to leave the stored date alone. */
+  opens_at?: string | null;
+  closes_at?: string | null;
 };
 
 export type SaveFormTarget = { formId: string; expectedRevision: number };
@@ -299,11 +317,12 @@ export class FormRequestError extends Error {
  * update of that form at the revision the editor loaded. Free forms send no prices. An update
  * always sends its ways to pay explicitly; only a create may leave them to the database default.
  * `knownPriceIds` (the form's current price ids) refuses any id the form does not already have.
+ * `timeZone` is the club's, and is required once the draft sets a date: it turns the day into a moment.
  */
 export function buildSaveFormRequest(
   draft: FormDraft,
   target: SaveFormTarget | null,
-  options: { knownPriceIds?: readonly string[] } = {},
+  options: { knownPriceIds?: readonly string[]; timeZone?: string } = {},
 ): SaveFormRequest {
   if (target && draft.payment_method_ids === null) {
     throw new FormRequestError("An update must list its ways to pay.");
@@ -314,6 +333,11 @@ export function buildSaveFormRequest(
       throw new FormRequestError("A price option does not belong to this form.");
     }
   }
+  const instant = (date: string | null, edge: "open" | "close") => {
+    if (date === null) return null;
+    if (!options.timeZone) throw new FormRequestError("A date needs the club's time zone.");
+    return formDateInstant(date, edge, options.timeZone);
+  };
   const request: SaveFormRequest = {
     ...(target ? { form_id: target.formId, expected_revision: target.expectedRevision } : {}),
     slug: draft.slug,
@@ -327,6 +351,8 @@ export function buildSaveFormRequest(
     prices: draft.collect_payment ? draft.prices.map(serializePrice) : [],
     ...(draft.payment_method_ids !== null ? { payment_method_ids: [...draft.payment_method_ids] } : {}),
     waiver_ids: [...draft.waiver_ids],
+    ...(draft.open_date !== undefined ? { opens_at: instant(draft.open_date, "open") } : {}),
+    ...(draft.close_date !== undefined ? { closes_at: instant(draft.close_date, "close") } : {}),
   };
   return request;
 }

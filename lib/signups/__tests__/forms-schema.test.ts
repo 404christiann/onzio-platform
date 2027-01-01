@@ -88,6 +88,31 @@ describe("save_form request serialization", () => {
     expect(request).toMatchObject({ form_id: FORM_ID, expected_revision: 3, payment_method_ids: [STRIPE], waiver_ids: [WAIVER] });
   });
 
+  it("turns picked days into the club's own moments, and leaves an untouched date out of the request", () => {
+    const target = { formId: FORM_ID, expectedRevision: 1 };
+    const build = (dates: Partial<FormDraft>, timeZone?: string) =>
+      buildSaveFormRequest(valid(draft({ payment_method_ids: [], ...dates })), target, { timeZone });
+
+    const untouched = build({});
+    expect(untouched).not.toHaveProperty("opens_at");
+    expect(untouched).not.toHaveProperty("closes_at");
+    expect(build({ open_date: "2027-03-14", close_date: "2027-03-14" }, "America/New_York")).toMatchObject({
+      opens_at: "2027-03-14T05:00:00.000Z",
+      closes_at: "2027-03-15T04:00:00.000Z",
+    });
+    const cleared = build({ close_date: null });
+    expect(cleared.closes_at).toBeNull();
+    expect(cleared).not.toHaveProperty("opens_at");
+    expect(() => build({ open_date: "2027-03-14" })).toThrow("time zone");
+  });
+
+  it("refuses a day that does not exist, a moment instead of a day, and dates in the wrong order", () => {
+    expect(issuePaths(draft({ open_date: "2027-02-30" }))).toEqual(["open_date"]);
+    expect(issuePaths(draft({ close_date: "2027-03-14T00:00:00Z" }))).toEqual(["close_date"]);
+    expect(issuePaths(draft({ open_date: "2027-03-15", close_date: "2027-03-14" }))).toEqual(["close_date"]);
+    expect(issuePaths(draft({ open_date: "2027-03-14", close_date: "2027-03-14" }))).toEqual([]);
+  });
+
   it("omits form_id and expected_revision on create and leaves default ways to pay to the database", () => {
     const request = buildSaveFormRequest(valid(draft()), null);
     expect(request).not.toHaveProperty("form_id");

@@ -53,8 +53,10 @@ const PAYMENT_RPCS = [
   "record_payment_provider_event",
   "release_payment_attempt",
 ];
+// SIGNUPS A1: the daily cron. Nobody is signed in, so it calls its one RPC as the service role. Checked below.
+const CLOSE_CRON = "lib/signups/close-due-forms.ts";
 // The forms and ways-to-pay files; waiver modules and routes (a separate package) keep their own RPCs.
-const formFiles = files.filter((path) => !/\/waivers?[-/]/.test(path) && !PAYMENT_FILES.includes(path));
+const formFiles = files.filter((path) => !/\/waivers?[-/]/.test(path) && !PAYMENT_FILES.includes(path) && path !== CLOSE_CRON);
 
 describe("sign-ups writes go through the M1b RPCs only", () => {
   it("finds the sign-ups modules and routes", () => {
@@ -126,6 +128,14 @@ describe("sign-ups writes go through the M1b RPCs only", () => {
     expect(service.match(/createServiceRoleClient\(\)/g)).toHaveLength(1);
     const read = service.slice(service.indexOf("createServiceRoleClient()"));
     expect(read).toMatch(/^createServiceRoleClient\(\)\s*\.schema\("onzio_private"\)\s*\.from\("form_snapshots"\)\s*\.select\(/);
+  });
+
+  it("lets the close-date cron call close_due_forms and nothing else, from its own route only", () => {
+    expect(files).toContain(CLOSE_CRON);
+    const text = code(CLOSE_CRON);
+    expect(Array.from(text.matchAll(/\.(rpc|from)\(([^)]*)\)/g), (match) => `${match[1]}:${match[2]}`)).toEqual(['rpc:"close_due_forms"']);
+    const importers = ["app", "lib", "components"].flatMap(sources).filter((path) => /close-due-forms"/.test(code(path)));
+    expect(importers).toEqual(["app/api/cron/signup-forms-close/route.ts"]);
   });
 
   it("finds the P6 Stripe payment modules", () => {

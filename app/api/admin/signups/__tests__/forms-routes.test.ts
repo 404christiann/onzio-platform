@@ -236,6 +236,18 @@ describe("write handlers call the exact M1b RPCs through the user-scoped client"
     expect(mocks.revalidateClub).toHaveBeenCalledWith(CLUB_ID);
   });
 
+  it("works out the stored moments from the days and the club's own time zone, and ignores moments from the browser", async () => {
+    mocks.readAdminPortal.mockResolvedValue({ portal: "classic", flags: { signups_v2: true }, timeZone: "America/New_York", timeZoneConfirmed: true });
+    const form = { ...formDraft, close_date: "2027-03-14", opens_at: "2001-01-01T00:00:00Z", closes_at: "2001-01-01T00:00:00Z" };
+    await formRoute.PUT(request(`forms/${FORM_ID}`, "PUT", { expectedRevision: 3, form }), params());
+    await formsRoute.POST(request("forms", "POST", { form }));
+    for (const [, args] of mocks.rpc.mock.calls) {
+      expect(args.p_request.closes_at).toBe("2027-03-15T04:00:00.000Z");
+      expect(args.p_request).not.toHaveProperty("opens_at");
+    }
+    expect(mocks.rpc).toHaveBeenCalledTimes(2);
+  });
+
   it("refuses an update without an expected revision or explicit ways to pay", async () => {
     expect((await formRoute.PUT(request(`forms/${FORM_ID}`, "PUT", { form: formDraft }), params())).status).toBe(400);
     expect(
@@ -286,6 +298,8 @@ describe("write handlers call the exact M1b RPCs through the user-scoped client"
     [{ code: "55000", message: "FORM_MISSING_ACTIVE_PRICE" }, 422, "FORM_MISSING_ACTIVE_PRICE"],
     [{ code: "22023", message: "CAPPED_FORM_REQUIRES_MANUAL_CAPTURE_METHOD" }, 400, "CAPPED_FORM_REQUIRES_MANUAL_CAPTURE_METHOD"],
     [{ code: "23505", message: 'duplicate key value violates unique constraint "forms_club_id_slug_key"' }, 409, "FORM_SLUG_TAKEN"],
+    [{ code: "55000", message: "FORM_CLOSE_DATE_PASSED" }, 422, "FORM_CLOSE_DATE_PASSED"],
+    [{ code: "23514", message: 'new row for relation "forms" violates check constraint "forms_opens_before_closes_check"' }, 400, "FORM_DATES_OUT_OF_ORDER"],
     [{ code: "42501", message: "NOT_AUTHORIZED" }, 403, "FORBIDDEN"],
   ])("maps the RPC error %j", async (error, status, code) => {
     mocks.rpc.mockResolvedValue({ data: null, error });

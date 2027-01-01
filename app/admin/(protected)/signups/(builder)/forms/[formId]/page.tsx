@@ -11,7 +11,7 @@ import { verifiedClubRequestOrigin } from "@/lib/stripe-config";
 export const dynamic = "force-dynamic";
 
 export default async function SignupFormPage({ params }: { params: Promise<{ formId: string }> }) {
-  const { supabase, club, canEdit } = await loadSignupsAdminPage();
+  const { supabase, club, portal, canEdit } = await loadSignupsAdminPage();
   // Same verified-origin rule as waiver links, so copied form links land on the club's public host.
   const publicOrigin = verifiedClubRequestOrigin({
     primaryDomain: club.primaryDomain,
@@ -43,6 +43,7 @@ export default async function SignupFormPage({ params }: { params: Promise<{ for
       waivers={data.waivers}
       canEdit={canEdit}
       publicOrigin={publicOrigin}
+      timeZone={portal.timeZone}
     />
   );
 }

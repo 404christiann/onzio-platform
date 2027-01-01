@@ -1,3 +1,4 @@
+import type { FormAvailability } from "./form-dates";
 import type { FormStatus } from "./forms-schema";
 
 // Where families open a sign-up form on the club's public site. Pure module: the admin forms list
@@ -13,9 +14,12 @@ export function publicSignupFormUrl(publicOrigin: string, formSlug: string): str
   return `${publicOrigin.replace(/\/+$/, "")}${publicSignupFormPath(formSlug)}`;
 }
 
-/** True only when families can open and submit the form: status "open" and not archived. */
-export function isPublicFormLinkLive(form: { status: FormStatus; archived: boolean }): boolean {
-  return form.status === "open" && !form.archived;
+/**
+ * True only when the link is worth sharing: the form is open and not archived, or opens on a later day, which its
+ * page says. Past its close date it is not, whatever the stored status.
+ */
+export function isPublicFormLinkLive(form: { status: FormStatus; archived: boolean; availability?: FormAvailability }): boolean {
+  return form.status === "open" && !form.archived && form.availability !== "closed_by_date";
 }
 
 /** Result of the last copy attempt, tagged with the URL it was for. */

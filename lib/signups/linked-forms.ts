@@ -1,4 +1,5 @@
 import type { LinkedSignupForm } from "@/lib/sign-up-state";
+import { formAvailability, type FormAvailability } from "@/lib/signups/form-dates";
 import type { EditorSignupForms, SignupFormOption } from "@/lib/signups/linked-form-choices";
 import { signupPublicErrorFromDatabase } from "@/lib/signups/public-contracts";
 import type { createClient } from "@/lib/supabase-server";
@@ -18,14 +19,25 @@ type FormRow = {
   archived_at: string | null;
   capacity: number | null;
   collect_payment: boolean;
+  opens_at: string | null;
+  closes_at: string | null;
 };
 
-const FORM_COLUMNS = "id,slug,title,status,archived_at,capacity,collect_payment";
+const FORM_COLUMNS = "id,slug,title,status,archived_at,capacity,collect_payment,opens_at,closes_at";
 const EDITOR_FORM_LIMIT = 500;
 
 function rows<T>(result: QueryResult): T[] {
   if (result.error) throw signupPublicErrorFromDatabase(result.error);
   return Array.isArray(result.data) ? (result.data as T[]) : [];
+}
+
+function availabilityOf(form: FormRow): FormAvailability {
+  return formAvailability({
+    status: form.status,
+    archived: form.archived_at !== null,
+    opensAt: form.opens_at,
+    closesAt: form.closes_at,
+  });
 }
 
 /** Confirmed spots plus authorize-first holds, as onzio_private.form_spots_taken counts them. */
@@ -42,7 +54,7 @@ export async function countSpotsTaken(onzio: Onzio, clubId: string, formId: stri
 }
 
 async function summarize(onzio: Onzio, clubId: string, forms: readonly FormRow[]): Promise<Map<string, LinkedSignupForm>> {
-  const open = forms.filter((form) => form.status === "open" && form.archived_at === null);
+  const open = forms.filter((form) => availabilityOf(form) === "open");
   const paid = open.filter((form) => form.collect_payment).map((form) => form.id);
   const [prices, taken] = await Promise.all([
     paid.length === 0
@@ -69,7 +81,10 @@ async function summarize(onzio: Onzio, clubId: string, forms: readonly FormRow[]
   );
 }
 
-/** The open forms among `formIds`; a draft, closed, archived or other club's form is left out. */
+/**
+ * The forms among `formIds` that take sign-ups today; a draft, closed, archived or other club's form is left out,
+ * and so is one before its open date or past its close date.
+ */
 export async function readLinkedSignupForms(
   onzio: Onzio,
   clubId: string,
@@ -93,10 +108,9 @@ export async function loadEditorSignupForms(onzio: Onzio, clubId: string): Promi
   );
   return {
     open: Object.fromEntries(await summarize(onzio, clubId, forms)),
-    options: forms.map((form): SignupFormOption => ({
-      id: form.id,
-      title: form.title,
-      status: form.archived_at === null ? form.status : "archived",
-    })),
+    options: forms.map((form): SignupFormOption => {
+      const availability = availabilityOf(form);
+      return { id: form.id, title: form.title, status: availability === "closed_by_date" ? "closed" : availability };
+    }),
   };
 }

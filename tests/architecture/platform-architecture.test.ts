@@ -272,6 +272,8 @@ describe("tenant and privileged-boundary architecture contract", () => {
       /^lib\/signups\/stripe-payment-service\.ts$/,
       // Reconcile cron: reads stuck attempts, settles them through the same RPCs.
       /^lib\/signups\/stripe-reconcile\.ts$/,
+      // Daily cron: onzio.close_due_forms is granted to service_role only.
+      /^lib\/signups\/close-due-forms\.ts$/,
       /^lib\/supabase-service-role\.ts$/,
     ];
     const violations: string[] = [];

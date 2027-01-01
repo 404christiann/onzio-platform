@@ -10,7 +10,7 @@ import { verifiedClubRequestOrigin } from "@/lib/stripe-config";
 export const dynamic = "force-dynamic";
 
 export default async function NewSignupFormPage() {
-  const { supabase, club, canEdit } = await loadSignupsAdminPage();
+  const { supabase, club, portal, canEdit } = await loadSignupsAdminPage();
   if (!canEdit) redirect("/admin/signups/forms");
   // Same verified-origin rule as waiver links, so copied form links land on the club's public host.
   const publicOrigin = verifiedClubRequestOrigin({
@@ -28,5 +28,5 @@ export default async function NewSignupFormPage() {
   } catch {
     return <SignupsLoadError what="the form builder" />;
   }
-  return <FormBuilder mode="create" initial={null} paymentMethods={data.paymentMethods} waivers={data.waivers} canEdit publicOrigin={publicOrigin} />;
+  return <FormBuilder mode="create" initial={null} paymentMethods={data.paymentMethods} waivers={data.waivers} canEdit publicOrigin={publicOrigin} timeZone={portal.timeZone} />;
 }
