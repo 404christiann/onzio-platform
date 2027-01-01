@@ -9,7 +9,7 @@ import { describe, expect, it } from "vitest";
 // approved, authorization-first read.
 
 const ROOT = resolve(process.cwd());
-const SCANNED = ["lib/signups", "app/api/admin/signups", "components/admin/signups", "app/admin/(protected)/signups"];
+const SCANNED = ["lib/signups", "lib/assistant", "app/api/admin/signups", "components/admin/signups", "app/admin/(protected)/signups"];
 const M1A_TABLES = [
   "forms", "form_fields", "form_prices", "form_payment_methods", "form_waivers", "club_payment_methods",
   "waivers", "waiver_versions", "waiver_requests", "waiver_signatures", "signups", "signup_payments",
@@ -53,10 +53,13 @@ const PAYMENT_RPCS = [
   "record_payment_provider_event",
   "release_payment_attempt",
 ];
-// SIGNUPS A1: the daily cron. Nobody is signed in, so it calls its one RPC as the service role. Checked below.
-const CLOSE_CRON = "lib/signups/close-due-forms.ts";
+// SIGNUPS A1 and A2: the daily cron. Nobody is signed in, so each calls its one RPC as the service role. Checked below.
+const CRON_FILES: Record<string, string> = {
+  "lib/signups/close-due-forms.ts": "close_due_forms",
+  "lib/signups/reconcile-assistant-actions.ts": "reconcile_assistant_actions",
+};
 // The forms and ways-to-pay files; waiver modules and routes (a separate package) keep their own RPCs.
-const formFiles = files.filter((path) => !/\/waivers?[-/]/.test(path) && !PAYMENT_FILES.includes(path) && path !== CLOSE_CRON);
+const formFiles = files.filter((path) => !/\/waivers?[-/]/.test(path) && !PAYMENT_FILES.includes(path) && !(path in CRON_FILES));
 
 describe("sign-ups writes go through the M1b RPCs only", () => {
   it("finds the sign-ups modules and routes", () => {
@@ -107,10 +110,10 @@ describe("sign-ups writes go through the M1b RPCs only", () => {
   });
 
   it("runs every RPC on a user-scoped client created from the request (lib/supabase-server)", () => {
-    for (const path of ["lib/signups/forms-service.ts", "lib/signups/payment-methods-service.ts"]) {
+    for (const path of ["lib/signups/forms-service.ts", "lib/signups/payment-methods-service.ts", "lib/signups/assistant-log-service.ts"]) {
       const text = code(path);
       expect(text).toContain('import { createClient } from "@/lib/supabase-server";');
-      expect(text).toMatch(/const rpcClient = await createClient\(\);\s*const \{ data, error \} = await rpcClient\.schema\("onzio"\)\.rpc\(/);
+      expect(text).toMatch(/const rpcClient = await createClient\(\);\s*const \{ data, error \} = \(?await rpcClient\.schema\("onzio"\)\.rpc\(/);
       expect(text.match(/\.rpc\(/g)).toHaveLength(1);
     }
   });
@@ -130,11 +133,19 @@ describe("sign-ups writes go through the M1b RPCs only", () => {
     expect(read).toMatch(/^createServiceRoleClient\(\)\s*\.schema\("onzio_private"\)\s*\.from\("form_snapshots"\)\s*\.select\(/);
   });
 
-  it("lets the close-date cron call close_due_forms and nothing else, from its own route only", () => {
-    expect(files).toContain(CLOSE_CRON);
-    const text = code(CLOSE_CRON);
-    expect(Array.from(text.matchAll(/\.(rpc|from)\(([^)]*)\)/g), (match) => `${match[1]}:${match[2]}`)).toEqual(['rpc:"close_due_forms"']);
-    const importers = ["app", "lib", "components"].flatMap(sources).filter((path) => /close-due-forms"/.test(code(path)));
+  it("lets the assistant's log call its own three RPCs and no form RPC", () => {
+    const log = code("lib/signups/assistant-log-service.ts");
+    expect(Array.from(log.matchAll(/callLogRpc<[^(]*>\("([a-z_]+)"/g), (match) => match[1]).sort()).toEqual([
+      "create_assistant_action", "record_assistant_outcome", "sync_assistant_actions",
+    ]);
+  });
+
+  it.each(Object.entries(CRON_FILES))("lets %s call %s and nothing else, from the cron route only", (path, rpc) => {
+    expect(files).toContain(path);
+    const text = code(path);
+    expect(Array.from(text.matchAll(/\.(rpc|from)\(([^)]*)\)/g), (match) => `${match[1]}:${match[2]}`)).toEqual([`rpc:"${rpc}"`]);
+    const moduleEnd = `${path.split("/").at(-1)!.replace(".ts", "")}"`;
+    const importers = ["app", "lib", "components"].flatMap(sources).filter((file) => code(file).includes(moduleEnd));
     expect(importers).toEqual(["app/api/cron/signup-forms-close/route.ts"]);
   });
 

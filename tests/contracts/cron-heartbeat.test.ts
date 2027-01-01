@@ -8,6 +8,7 @@ vi.mock("@/lib/telemetry/retention", () => ({ runTelemetryRetention: vi.fn() }))
 vi.mock("@/lib/hero-video-swap", () => ({ runHeroVideoBackstop: vi.fn() }));
 vi.mock("@/lib/telemetry/rollup", () => ({ runTelemetryRollup: vi.fn() }));
 vi.mock("@/lib/signups/close-due-forms", () => ({ closeDueForms: vi.fn() }));
+vi.mock("@/lib/signups/reconcile-assistant-actions", () => ({ reconcileAssistantActions: vi.fn(async () => ({ repaired: 0, clubIds: [] })) }));
 vi.mock("@/lib/signups/stripe-reconcile", () => ({ reconcileSignupPaymentAttempts: vi.fn() }));
 
 import { GET as heroVideoGET } from "@/app/api/cron/hero-video/route";

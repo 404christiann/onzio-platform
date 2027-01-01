@@ -120,8 +120,10 @@ type SettingsChange =
 3. Build the exact RPC request. For settings that is the full `save_form` request at the loaded revision.
 4. Compute the card by comparing the loaded form with **that request**, not with what staff asked for, so side
    effects show up.
-5. Store the request, the change, the RPC request, the card, `before_revision` and two new operation ids,
-   one for Apply and one for Undo. Return the card and the action id.
+5. Store the request, the change, the RPC request, the card and `before_revision`. The database makes two new
+   operation ids, one for Apply and one for Undo. Return the card and the action id.
+
+A card with a failed publish check is returned without an action id and is not stored: there is nothing to apply.
 
 If someone saves between the reads in step 1, the card could mix two versions. The form row, with its revision,
 is read first, so Apply then fails with `PT409` instead of saving the mix.
@@ -249,6 +251,11 @@ Called only by `assistant-log-service.ts`. They never write a form.
 
   So a repaired event names the right person and time, whoever triggers the repair. For `conflicted` it requires
   that there is no Apply receipt and that the form has moved past `before_revision`; the actor is the caller.
+
+- **`sync_assistant_actions`** records one club's missing events from their receipts, when staff open the history.
+- **`read_form_version`** returns what decides whether families can sign up (link, status, dates) at one saved
+  revision. Undo needs it for the confirm. The snapshots are in a schema the API does not serve, so the app cannot
+  read the table. It is called from `forms-service.ts`, with the other form reads.
 
 ### If the server stops between the write and the log
 

@@ -4,6 +4,8 @@ vi.mock("@/lib/supabase", () => ({ supabase: {} }));
 import {
   compareTryoutsByDate,
   formPriceText,
+  linkedFormInput,
+  linkedFormOpensAt,
   programSignUp,
   publicTryoutStatus,
   signUpWay,
@@ -65,6 +67,29 @@ describe("tryoutSignUp", () => {
 
   it("puts hidden before every other state", () => {
     expect(tryoutSignUp({ ...tryout, hidden: true, status: "closed", hasLink: true }, "2026-04-01").state).toBe("hidden");
+  });
+});
+
+describe("a linked form that is not open", () => {
+  const closed = linkedFormInput({ id: "form-1", state: "closed" });
+  const scheduled = { id: "form-1", state: "scheduled", opensAt: "2027-04-01T04:00:00.000Z" } as const;
+
+  it("closes the tryout and the program when there is no other way to sign up", () => {
+    expect(publicTryoutStatus(tryoutSignUp({ ...tryout, ...closed }, "2026-03-01").state)).toBe("closed");
+    expect(programSignUp({ status: "active", signUpsClosed: false, ...none, ...closed }).state).toBe("closed");
+  });
+
+  it("leaves a link or a contact working", () => {
+    for (const other of [{ hasLink: true }, { byContact: true }]) {
+      expect(tryoutSignUp({ ...tryout, ...closed, ...other }, "2026-03-01").state).toBe("taking");
+      expect(programSignUp({ status: "active", signUpsClosed: false, ...none, ...closed, ...other }).state).toBe("taking");
+    }
+  });
+
+  it("is not taking sign-ups yet while it waits for its open date", () => {
+    expect(tryoutSignUp({ ...tryout, ...linkedFormInput(scheduled) }, "2026-03-01").state).toBe("not-yet");
+    expect(linkedFormOpensAt(scheduled)).toBe(scheduled.opensAt);
+    expect(linkedFormOpensAt({ id: "form-1", state: "closed" })).toBeNull();
   });
 });
 

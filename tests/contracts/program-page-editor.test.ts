@@ -60,7 +60,7 @@ describe("Programs public-page editor contract", () => {
     const page = source("app/admin/(protected)/programs/page.tsx");
     const route = source("app/api/admin/programs-preview-forms/route.ts");
     expect(page).toContain('fetch("/api/admin/programs-preview-forms", { cache: "no-store" })');
-    expect(page).toContain("signupForm: linkedForm");
+    expect(page).toContain("signupForm: openForm");
     expect(route).toContain("requireFreshClubSession");
     expect(route).toContain('!club || codeSiteFor(club) !== "diverse-city"');
     expect(route).toContain("loadEditorSignupForms(supabase.schema(\"onzio\"), club.id)");

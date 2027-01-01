@@ -60,6 +60,31 @@ describe("the program page's sign-up button", () => {
   });
 });
 
+describe("a linked form that is not open", () => {
+  // 4:00 AM UTC is midnight in New York, and still the day before in Los Angeles.
+  const signUpsOpenAt = "2027-04-01T04:00:00.000Z";
+
+  it("is never called Upcoming on a tryout once it closed", () => {
+    const html = tryoutsPage({ status: "closed", closedMessage: "" });
+    expect(html).toContain("Sign-ups are closed.");
+    expect(html).not.toMatch(/upcoming/i);
+    expect(html).not.toContain("Registration is currently unavailable.");
+  });
+
+  it("says which day it opens, in the club's own time zone", () => {
+    const day = "April 1, 2027";
+    const tryoutHtml = (timeZone: string) => renderToStaticMarkup(createElement(AcademyTryoutsPage, {
+      tryouts: [{ ...tryout, status: "upcoming", signUpsOpenAt }], timeZone, content: resolveTryoutsPageContent({}),
+    }));
+    const programHtml = (timeZone: string) => renderToStaticMarkup(createElement(AcademyProgramDetailPage, { program: { ...program, signUpsOpenAt }, timeZone }));
+    for (const html of [tryoutHtml("America/New_York"), programHtml("America/New_York")]) {
+      expect(html).toMatch(new RegExp(`Sign-ups open on [^<]*${day}`));
+    }
+    expect(tryoutHtml("America/Los_Angeles")).not.toMatch(new RegExp(`Sign-ups open on [^<]*${day}[^,]`));
+    expect(programHtml("America/New_York")).not.toContain(program.registration.pendingLabel);
+  });
+});
+
 describe("a tryout card's sign-up button", () => {
   it("opens the form's own page, ahead of the link", () => {
     const html = tryoutsPage({ signupForm: openForm, action: { kind: "registration", ...link } });

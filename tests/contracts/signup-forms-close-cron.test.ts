@@ -39,16 +39,33 @@ describe("sign-up forms close cron", () => {
     expect(mocks.rpc).not.toHaveBeenCalled();
   });
 
-  it("calls close_due_forms, refreshes each club it touched, and keeps club ids out of the log", async () => {
+  /** Each of the job's two RPCs answers with its own result. */
+  const answer = (close: unknown, reconcile: unknown) =>
+    mocks.rpc.mockImplementation(async (name: string) => (name === "close_due_forms" ? close : reconcile));
+  const closed = { data: { closed: 3, club_ids: CLUBS }, error: null };
+  const nothingToRepair = { data: { repaired: 0, club_ids: [] }, error: null };
+
+  it("closes due forms and repairs the assistant's log, refreshes each club once, and keeps club ids out of the log", async () => {
     const log = vi.spyOn(console, "log").mockImplementation(() => {});
-    mocks.rpc.mockResolvedValue({ data: { closed: 3, club_ids: CLUBS }, error: null });
+    answer(closed, { data: { repaired: 2, club_ids: [CLUBS[0]] }, error: null });
     const response = await GET(request("Bearer secret"));
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ data: { closed: 3, clubs: 2 }, error: null });
+    expect(await response.json()).toEqual({ data: { closed: 3, clubs: 2, assistantEventsRepaired: 2 }, error: null });
     expect(mocks.schema).toHaveBeenCalledWith("onzio");
-    expect(mocks.rpc).toHaveBeenCalledExactlyOnceWith("close_due_forms");
+    expect(mocks.rpc.mock.calls).toEqual([["close_due_forms"], ["reconcile_assistant_actions"]]);
     expect(mocks.revalidateClub.mock.calls).toEqual(CLUBS.map((id) => [id]));
     expect(JSON.stringify(log.mock.calls)).not.toContain(CLUBS[0]);
+  });
+
+  it.each([
+    ["closing", { data: null, error: { message: "down" } }, { data: { repaired: 1, club_ids: [CLUBS[1]] }, error: null }, [[CLUBS[1]]]],
+    ["the repair", closed, { data: null, error: { message: "down" } }, CLUBS.map((id) => [id])],
+  ])("still finishes the other part when %s fails, and answers 500 so the alert fires", async (_name, close, reconcile, refreshed) => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    answer(close, reconcile);
+    expect((await GET(request("Bearer secret"))).status).toBe(500);
+    expect(mocks.rpc).toHaveBeenCalledTimes(2);
+    expect(mocks.revalidateClub.mock.calls).toEqual(refreshed);
   });
 
   it.each([
@@ -57,7 +74,7 @@ describe("sign-up forms close cron", () => {
     ["a malformed result", { data: { closed: 1, club_ids: [7] }, error: null }],
   ])("answers 500 with a fixed code on %s", async (_name, result) => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
-    mocks.rpc.mockResolvedValue(result);
+    answer(result, nothingToRepair);
     const response = await GET(request("Bearer secret"));
     expect(response.status).toBe(500);
     expect(await response.json()).toEqual({ error: { code: "SIGNUP_FORMS_CLOSE_FAILED" } });

@@ -1,6 +1,7 @@
 import { createClient } from "@/lib/supabase-server";
 import { createServiceRoleClient } from "@/lib/supabase-service-role";
 import { formAvailability, type FormAvailability } from "@/lib/signups/form-dates";
+import { countSpotsTaken } from "@/lib/signups/linked-forms";
 import {
   FIELD_TYPES,
   FORM_KINDS,
@@ -219,6 +220,40 @@ export async function loadFormDetail(supabase: UserClient, clubId: string, formI
   };
 }
 
+/** What decides whether families can sign up, at one revision of a form. */
+export type FormVersionState = {
+  revision: number;
+  slug: string;
+  status: FormStatus;
+  archived: boolean;
+  opensAt: string | null;
+  closesAt: string | null;
+};
+
+function versionStateFromRow(row: Record<string, unknown>, revision: unknown): FormVersionState {
+  const { status, archived, opensAt, closesAt } = availabilityFromRow(row);
+  return { revision: revisionOf(revision), slug: String(row.slug ?? ""), status, archived, opensAt, closesAt };
+}
+
+/** The form as it is now, from one row, so the revision and the rest belong together. Null when it is not this club's. */
+export async function loadFormState(supabase: UserClient, clubId: string, formId: string): Promise<FormVersionState | null> {
+  const { data, error } = await supabase
+    .schema("onzio")
+    .from("forms")
+    .select(FORM_COLUMNS)
+    .eq("club_id", clubId)
+    .eq("id", formId)
+    .maybeSingle();
+  if (error) throw new SignupsReadError("forms");
+  const row = data as Record<string, unknown> | null;
+  return row && versionStateFromRow(row, row.revision);
+}
+
+/** Spots taken on a form right now: confirmed ones and card holds. */
+export async function loadSpotsTaken(supabase: UserClient, clubId: string, formId: string): Promise<number> {
+  return countSpotsTaken(supabase.schema("onzio"), clubId, formId);
+}
+
 /** The club's waivers for the form builder's picker. Read only: waivers are edited elsewhere. */
 export async function listWaiverOptions(supabase: UserClient, clubId: string): Promise<WaiverOption[]> {
   const { data, error } = await supabase
@@ -290,6 +325,18 @@ async function callRpc<T>(name: string, args: Record<string, unknown>): Promise<
   const rpcClient = await createClient();
   const { data, error } = await rpcClient.schema("onzio").rpc(name, args);
   return { data: (data ?? null) as T | null, error: (error ?? null) as SignupsDatabaseError | null };
+}
+
+/**
+ * The form as it was at one earlier revision, or null. Snapshots are outside the schemas the API serves, so this
+ * goes through onzio.read_form_version.
+ */
+export async function loadFormVersionState(clubId: string, formId: string, revision: number): Promise<FormVersionState | null> {
+  const { data, error } = await callRpc<Record<string, unknown>>("read_form_version", {
+    p_club_id: clubId, p_form_id: formId, p_revision: revision,
+  });
+  if (error) throw new SignupsReadError("form_snapshots");
+  return data && versionStateFromRow(data, revision);
 }
 
 export function saveForm(clubId: string, request: SaveFormRequest, operationId: string) {

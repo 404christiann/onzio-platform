@@ -1,4 +1,4 @@
-import type { LinkedSignupForm } from "@/lib/sign-up-state";
+import { openLinkedForm, type LinkedForm, type LinkedFormNotOpen, type LinkedSignupForm } from "@/lib/sign-up-state";
 import { formAvailability, type FormAvailability } from "@/lib/signups/form-dates";
 import type { EditorSignupForms, SignupFormOption } from "@/lib/signups/linked-form-choices";
 import { signupPublicErrorFromDatabase } from "@/lib/signups/public-contracts";
@@ -53,7 +53,7 @@ export async function countSpotsTaken(onzio: Onzio, clubId: string, formId: stri
   return result.count ?? 0;
 }
 
-async function summarize(onzio: Onzio, clubId: string, forms: readonly FormRow[]): Promise<Map<string, LinkedSignupForm>> {
+async function summarize(onzio: Onzio, clubId: string, forms: readonly FormRow[]): Promise<Map<string, LinkedForm>> {
   const open = forms.filter((form) => availabilityOf(form) === "open");
   const paid = open.filter((form) => form.collect_payment).map((form) => form.id);
   const [prices, taken] = await Promise.all([
@@ -68,7 +68,7 @@ async function summarize(onzio: Onzio, clubId: string, forms: readonly FormRow[]
           .then((result) => rows<{ form_id: string; amount_cents: number }>(result as QueryResult)),
     Promise.all(open.map((form) => (form.capacity === null ? 0 : countSpotsTaken(onzio, clubId, form.id)))),
   ]);
-  return new Map(
+  const linked = new Map<string, LinkedForm>(
     open.map((form, index) => [
       form.id,
       {
@@ -79,24 +79,30 @@ async function summarize(onzio: Onzio, clubId: string, forms: readonly FormRow[]
       },
     ]),
   );
+  for (const form of forms) {
+    const availability = availabilityOf(form);
+    if (availability === "scheduled" && form.opens_at) linked.set(form.id, { id: form.id, state: "scheduled", opensAt: form.opens_at });
+    else if (availability !== "open" && availability !== "draft") linked.set(form.id, { id: form.id, state: "closed" });
+  }
+  return linked;
 }
 
 /**
- * The forms among `formIds` that take sign-ups today; a draft, closed, archived or other club's form is left out,
- * and so is one before its open date or past its close date.
+ * What the pages need to know about the forms among `formIds`: the open ones in full, and for the rest only that
+ * they are closed or when they open. A draft or another club's form is left out.
  */
 export async function readLinkedSignupForms(
   onzio: Onzio,
   clubId: string,
   formIds: readonly string[],
-): Promise<Map<string, LinkedSignupForm>> {
+): Promise<Map<string, LinkedForm>> {
   const forms = rows<FormRow>(
     (await onzio.from("forms").select(FORM_COLUMNS).eq("club_id", clubId).in("id", [...formIds])) as QueryResult,
   );
   return summarize(onzio, clubId, forms);
 }
 
-/** Every form the Programs and Tryouts editors can link, and the open ones for their previews. */
+/** Every form the Programs and Tryouts editors can link, and what their previews show of each. */
 export async function loadEditorSignupForms(onzio: Onzio, clubId: string): Promise<EditorSignupForms> {
   const forms = rows<FormRow>(
     (await onzio
@@ -106,8 +112,16 @@ export async function loadEditorSignupForms(onzio: Onzio, clubId: string): Promi
       .order("title", { ascending: true })
       .limit(EDITOR_FORM_LIMIT)) as QueryResult,
   );
+  const open: Record<string, LinkedSignupForm> = {};
+  const notOpen: Record<string, LinkedFormNotOpen> = {};
+  for (const [id, form] of await summarize(onzio, clubId, forms)) {
+    const openForm = openLinkedForm(form);
+    if (openForm) open[id] = openForm;
+    else if ("state" in form) notOpen[id] = form;
+  }
   return {
-    open: Object.fromEntries(await summarize(onzio, clubId, forms)),
+    open,
+    notOpen,
     options: forms.map((form): SignupFormOption => {
       const availability = availabilityOf(form);
       return { id: form.id, title: form.title, status: availability === "closed_by_date" ? "closed" : availability };

@@ -14,9 +14,11 @@ import { createLocalClients, requirePlannedDatabase, type LocalClients } from ".
 vi.mock("@/lib/supabase", () => ({ supabase: {} }));
 
 import { fetchProgramBySlug, fetchTryouts } from "@/lib/queries";
-import { loadLinkedSignupForms, loadPublicSignupForm } from "@/lib/signup-public-service";
+import { loadLinkedSignupForms, loadPublicSignupForm, submitPublicSignup } from "@/lib/signup-public-service";
+import { submitSignupRequestSchema } from "@/lib/signups/public-contracts";
 import { loadEditorSignupForms } from "@/lib/signups/linked-forms";
 
+const sendEmail = vi.fn(async () => ({ status: "skipped", reason: "not in tests" }) as const);
 const CLUB = CLUB_IDS.alpha;
 const TODAY = "2027-03-01";
 type AnonClient = Parameters<typeof fetchTryouts>[1];
@@ -145,12 +147,64 @@ describe("linked sign-up forms on the public pages", () => {
     expect(await publicForm()).toEqual({ status: "closed", form: { title: "Linked form" } });
   });
 
+  it("returns the original sign-up to a retry sent after the close date, and still refuses a new one", async () => {
+    // A free form with no limit, open until it is closed below.
+    await must(clients.service.from("forms").update({ collect_payment: false, capacity: null }).eq("id", formId));
+    await must(clients.service.from("form_fields").insert({
+      club_id: CLUB, form_id: formId, field_key: "player_name", label: "Player name", field_type: "name", required: true, is_core: true,
+    }));
+    const send = (submissionId: string) => submitPublicSignup({
+      clubId: CLUB, clubName: "Alpha FC", publicBaseUrl: "https://alpha.example.test",
+      request: submitSignupRequestSchema.parse({
+        formSlug: slug, submissionId, participantType: "adult", contactEmail: "family@example.test",
+        answers: { player_name: "Pat Example" }, priceOptionId: null, paymentMethodId: null, inlineWaivers: [],
+      }),
+      client: { schema: () => clients.service } as never,
+      sendConfirmationEmail: sendEmail,
+    });
+    const submissionId = randomUUID();
+    const first = await send(submissionId);
+    expect(first).toMatchObject({ httpStatus: 201, body: { alreadyExisted: false, spotStatus: "confirmed" } });
+
+    await must(clients.service.from("forms").update({ closes_at: new Date(Date.now() - 60_000).toISOString() }).eq("id", formId));
+    for (const stored of ["open", "closed"]) {
+      // The daily job has not run yet, and then it has.
+      if (stored === "closed") await must(clients.service.from("forms").update({ status: "closed", closed_at: new Date().toISOString() }).eq("id", formId));
+      expect(await send(submissionId)).toMatchObject({
+        httpStatus: 200, body: { signupId: first.body.signupId, alreadyExisted: true, spotStatus: "confirmed" },
+      });
+      await expect(send(randomUUID())).rejects.toMatchObject({ code: "FORM_NOT_OPEN" });
+      // The database gives the same answer by itself, for a retry that arrives as the form closes.
+      const direct = await clients.service.rpc("submit_signup", {
+        p_club_id: CLUB, p_form_id: formId, p_submission_id: submissionId, p_participant_type: "adult", p_answers: { player_name: "Pat Example" },
+        p_contact_email: "family@example.test", p_price_option_id: null, p_status_token_hash: randomBytes(32).toString("hex"), p_inline_waivers: [],
+      });
+      expect(direct.data).toMatchObject({ signup_id: first.body.signupId, already_existed: true });
+    }
+    expect((await clients.service.from("signups").select("id").eq("form_id", formId)).data).toHaveLength(1);
+    expect(sendEmail).toHaveBeenCalledOnce();
+  });
+
+  it("says closed after the form's close date, and the day a form opens before it, when there is no other way to sign up", async () => {
+    await must(clients.service.from("programs").update({ external_cta_label: "", external_cta_href: "" }).eq("id", programId));
+    const at = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString();
+    await must(clients.service.from("forms").update({ closes_at: at(-1) }).eq("id", formId));
+    expect(await tryout()).toMatchObject({ status: "closed", signupForm: null, signUpsOpenAt: null });
+    expect(await program()).toMatchObject({ signUpsClosed: true, signupForm: null, signUpsOpenAt: null });
+
+    const opensAt = at(5);
+    await must(clients.service.from("forms").update({ opens_at: opensAt, closes_at: null }).eq("id", formId));
+    for (const page of [await tryout(), await program()]) expect(Date.parse(page!.signUpsOpenAt!)).toBe(Date.parse(opensAt));
+    expect(await tryout()).toMatchObject({ status: "upcoming", signupForm: null });
+    expect((await program())?.signUpsClosed).toBe(false);
+  });
+
   it("lists the club's forms for its own staff and nobody else", async () => {
     await signUp();
     const own = await editorForms(USER_IDS.ownerAal2);
     expect(own.options).toContainEqual(expect.objectContaining({ id: formId, title: "Linked form", status: "open" }));
     expect(own.open[formId]).toMatchObject({ slug, full: true });
     expect([...own.open[formId].amountsCents].sort()).toEqual([2_500, 4_000]);
-    expect(await editorForms(USER_IDS.unaffiliated)).toEqual({ open: {}, options: [] });
+    expect(await editorForms(USER_IDS.unaffiliated)).toEqual({ open: {}, notOpen: {}, options: [] });
   });
 });

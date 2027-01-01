@@ -642,6 +642,9 @@ export function canSeeSponsorInsights(
 /** The admin_flags key that turns on Sign-ups v2 (forms and ways to pay). Off by default. */
 export const SIGNUPS_V2_FLAG = "signups_v2";
 
+/** The admin_flags key that turns on the Onzio assistant for sign-up forms. Off by default; needs SIGNUPS_V2_FLAG too. */
+export const SIGNUPS_ASSISTANT_FLAG = "signups_assistant";
+
 /**
  * SIGNUPS P3: the one gate for Sign-ups v2 (/admin/signups/** and /api/admin/signups/**), an owner
  * or admin of a club whose admin_flags.signups_v2 is true. The sidebar, search and the page loader

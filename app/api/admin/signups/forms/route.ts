@@ -1,14 +1,13 @@
-import { revalidateClub } from "@/lib/revalidate-club";
 import {
   readJsonBody,
   requireSignupsAdminAuthorization,
   resolveOperationId,
   signupsFailure,
   signupsJson,
+  signupsWriteFailure,
 } from "@/lib/signups/admin-auth";
-import { buildSaveFormRequest, validateFormDraft } from "@/lib/signups/forms-schema";
-import { listForms, saveForm } from "@/lib/signups/forms-service";
-import { mapSignupsRpcError } from "@/lib/signups/rpc-errors";
+import { saveFormDraft } from "@/lib/signups/form-mutations";
+import { listForms } from "@/lib/signups/forms-service";
 
 export const dynamic = "force-dynamic";
 
@@ -33,19 +32,9 @@ export async function POST(request: Request) {
   const body = (await readJsonBody(request)) as { operationId?: unknown; form?: unknown } | undefined;
   if (!body || typeof body !== "object") return signupsFailure("INVALID_FORM_REQUEST", 400);
   const operationId = resolveOperationId(body.operationId);
-  const validation = validateFormDraft(body.form);
-  if (!operationId || !validation.ok) {
-    return signupsJson(
-      { error: { code: "INVALID_FORM_REQUEST", message: "Check the form details and try again.", issues: validation.ok ? [] : validation.issues } },
-      400,
-    );
-  }
+  if (!operationId) return signupsWriteFailure({ code: "INVALID_FORM_REQUEST", status: 400, issues: [] });
 
-  const result = await saveForm(club.id, buildSaveFormRequest(validation.draft, null, { timeZone: portal.timeZone }), operationId);
-  if (result.error || !result.data) {
-    const mapped = mapSignupsRpcError(result.error, { invalidCode: "INVALID_FORM_REQUEST" });
-    return signupsFailure(mapped.code, mapped.status);
-  }
-  revalidateClub(club.id);
-  return signupsJson({ formId: result.data.form_id, revision: result.data.revision, status: result.data.status, operationId }, 201);
+  const result = await saveFormDraft({ clubId: club.id, timeZone: portal.timeZone, draft: body.form, target: null, operationId });
+  if (!result.ok) return signupsWriteFailure(result);
+  return signupsJson({ formId: result.formId, revision: result.revision, status: result.formStatus, operationId }, 201);
 }

@@ -3,6 +3,9 @@ import { PROGRAM_SLUG_PATTERN } from "@/lib/public-tenant-paths";
 import { codeSiteFor } from "@/lib/code-site";
 import AcademyProgramDetailPage from "@/components/sites/diverse-city/AcademyProgramDetailPage";
 import { getClubContext } from "@/lib/club-context";
+import { DEFAULT_CLUB_TIME_ZONE } from "@/lib/club-time";
+import { failOpen } from "@/lib/fail-open";
+import { readPublicClubTimeZone } from "@/lib/public-club-time-zone";
 import { fetchProgramBySlug, fetchPrograms } from "@/lib/queries";
 import { loadLinkedSignupForms } from "@/lib/signup-public-service";
 import { createPublicClient } from "@/lib/supabase-server";
@@ -35,7 +38,11 @@ export default async function TenantProgramDetailPage({
   const otherPrograms = programs.filter(
     (candidate) => candidate.slug !== programSlug,
   );
+  // Only the day a linked form opens depends on the zone.
+  const timeZone = program.signUpsOpenAt
+    ? await failOpen("time zone", () => readPublicClubTimeZone(club.id), DEFAULT_CLUB_TIME_ZONE)
+    : DEFAULT_CLUB_TIME_ZONE;
   return (
-    <AcademyProgramDetailPage program={program} otherPrograms={otherPrograms} />
+    <AcademyProgramDetailPage program={program} otherPrograms={otherPrograms} timeZone={timeZone} />
   );
 }

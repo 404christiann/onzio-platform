@@ -44,6 +44,10 @@ const RAISED: Array<[code: string, sqlstate: string, status: number]> = [
   ["WAIVER_REQUEST_REPLAYED", "", 409],
   ["REMINDER_NOT_APPLICABLE", "", 422],
   ["REMINDER_COOLDOWN_ACTIVE", "", 429],
+  // The assistant's log, since 20270103120000_signups_assistant_log.sql.
+  ["INVALID_ASSISTANT_REQUEST", "22023", 400],
+  ["ASSISTANT_ACTION_NOT_FOUND", "P0002", 404],
+  ["ASSISTANT_OUTCOME_UNPROVEN", "55000", 409],
 ];
 
 describe("sign-ups RPC error mapping", () => {

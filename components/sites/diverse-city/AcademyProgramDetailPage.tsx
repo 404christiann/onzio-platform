@@ -3,7 +3,9 @@ import AcademyProgramRegistrationSlideshow, {
   type RegistrationSlide,
 } from "@/components/sites/diverse-city/AcademyProgramRegistrationSlideshow";
 import ResilientImage from "@/components/ResilientImage";
+import { DEFAULT_CLUB_TIME_ZONE } from "@/lib/club-time";
 import type { ProgramContent } from "@/lib/queries";
+import { formatFormDate } from "@/lib/signups/form-dates";
 import { academyHref } from "./routes";
 
 function isExternal(href: string): boolean {
@@ -18,8 +20,9 @@ function isExternal(href: string): boolean {
 // lib/program-content.ts when a club has not changed them), and
 // onzio.program_media supplies the ordered slideshow.
 // An explicitly linked open sign-up form takes CTA precedence. If the form is
-// absent, draft, or closed, the existing external-link/pending branches remain
-// unchanged.
+// absent or a draft, the existing external-link/pending branches remain
+// unchanged. A closed form, or one waiting for its open date, says so unless
+// there is a link or a contact to use instead.
 
 // Mockup-parity program detail template (DCFC-D132 pass), rebuilt from the
 // sales mockup's app/(public)/programs/[programId]/page.tsx and driven
@@ -44,10 +47,13 @@ export default function AcademyProgramDetailPage({
   program,
   otherPrograms = [],
   editorPreview = false,
+  timeZone = DEFAULT_CLUB_TIME_ZONE,
 }: {
   program: ProgramContent;
   otherPrograms?: ProgramContent[];
   editorPreview?: boolean;
+  /** The club's own, for the day a form opens. */
+  timeZone?: string;
 }) {
   const usesStatementBand = program.layoutVariant === "statement_band";
   const programName = program.navLabel || program.displayTitle;
@@ -64,7 +70,11 @@ export default function AcademyProgramDetailPage({
     Boolean(program.signupForm) ||
     program.externalCta !== null ||
     program.contactCta !== null ||
-    program.signUpsClosed;
+    program.signUpsClosed ||
+    Boolean(program.signUpsOpenAt);
+  const opensOn = program.signUpsOpenAt
+    ? `Sign-ups open on ${formatFormDate(program.signUpsOpenAt, "open", timeZone)}`
+    : null;
 
   return (
     <div className="bg-[#F9FAFD]">
@@ -130,7 +140,9 @@ export default function AcademyProgramDetailPage({
                     ? "This program is full."
                     : program.signupForm || program.externalCta || program.contactCta
                       ? registration.body
-                      : registration.pendingBody}
+                      : opensOn
+                        ? "This program is not taking sign-ups yet."
+                        : registration.pendingBody}
               </p>
               {program.signupForm?.full ? (
                 <p className="mt-7 inline-flex min-h-12 items-center justify-center border border-[#1E3653]/25 bg-[#1E3653]/5 px-6 text-center font-display text-xs font-bold uppercase text-[#51667E]">
@@ -171,7 +183,7 @@ export default function AcademyProgramDetailPage({
                 // `external_cta_href`, which switches the branch above on
                 // its own.
                 <p className="mt-7 inline-flex min-h-12 items-center justify-center border border-[#1E3653]/25 bg-[#1E3653]/5 px-6 text-center font-display text-xs font-bold uppercase text-[#51667E]">
-                  {registration.pendingLabel}
+                  {opensOn ?? registration.pendingLabel}
                 </p>
               )}
             </div>

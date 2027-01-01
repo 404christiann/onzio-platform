@@ -66,6 +66,94 @@ export type Database = {
           },
         ]
       }
+      assistant_action_events: {
+        Row: {
+          action_id: string
+          actor_id: string
+          after_revision: number | null
+          club_id: string
+          created_at: string
+          status: string
+        }
+        Insert: {
+          action_id: string
+          actor_id: string
+          after_revision?: number | null
+          club_id: string
+          created_at?: string
+          status: string
+        }
+        Update: {
+          action_id?: string
+          actor_id?: string
+          after_revision?: number | null
+          club_id?: string
+          created_at?: string
+          status?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "assistant_action_events_club_id_action_id_fkey"
+            columns: ["club_id", "action_id"]
+            isOneToOne: false
+            referencedRelation: "assistant_actions"
+            referencedColumns: ["club_id", "id"]
+          },
+        ]
+      }
+      assistant_actions: {
+        Row: {
+          actor_id: string
+          apply_operation_id: string
+          before_revision: number
+          card: Json
+          change: Json
+          club_id: string
+          created_at: string
+          form_id: string
+          id: string
+          request: Json
+          rpc_request: Json
+          undo_operation_id: string
+        }
+        Insert: {
+          actor_id: string
+          apply_operation_id?: string
+          before_revision: number
+          card: Json
+          change: Json
+          club_id: string
+          created_at?: string
+          form_id: string
+          id: string
+          request: Json
+          rpc_request: Json
+          undo_operation_id?: string
+        }
+        Update: {
+          actor_id?: string
+          apply_operation_id?: string
+          before_revision?: number
+          card?: Json
+          change?: Json
+          club_id?: string
+          created_at?: string
+          form_id?: string
+          id?: string
+          request?: Json
+          rpc_request?: Json
+          undo_operation_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "assistant_actions_club_id_form_id_fkey"
+            columns: ["club_id", "form_id"]
+            isOneToOne: false
+            referencedRelation: "forms"
+            referencedColumns: ["club_id", "id"]
+          },
+        ]
+      }
       audit_events: {
         Row: {
           actor_type: string
@@ -5115,6 +5203,19 @@ export type Database = {
         }
         Returns: Json
       }
+      create_assistant_action: {
+        Args: {
+          p_action_id: string
+          p_before_revision: number
+          p_card: Json
+          p_change: Json
+          p_club_id: string
+          p_form_id: string
+          p_request: Json
+          p_rpc_request: Json
+        }
+        Returns: Json
+      }
       create_payment_attempt: {
         Args: {
           p_capture_mode: string
@@ -5355,6 +5456,10 @@ export type Database = {
         }
         Returns: Json
       }
+      read_form_version: {
+        Args: { p_club_id: string; p_form_id: string; p_revision: number }
+        Returns: Json
+      }
       read_hero_video_pending: {
         Args: { p_club_id: string }
         Returns: {
@@ -5370,6 +5475,11 @@ export type Database = {
           updated_at: string
           video_guid: string
         }[]
+      }
+      reconcile_assistant_actions: { Args: never; Returns: Json }
+      record_assistant_outcome: {
+        Args: { p_action_id: string; p_club_id: string; p_status: string }
+        Returns: Json
       }
       record_page_event: {
         Args: { p_club_id: string; p_payload: string; p_signature: string }
@@ -5614,6 +5724,7 @@ export type Database = {
         }[]
       }
       sweep_page_telemetry: { Args: { p_max_events?: number }; Returns: Json }
+      sync_assistant_actions: { Args: { p_club_id: string }; Returns: Json }
       undo_mark_signup_payment_paid: {
         Args: {
           p_club_id: string

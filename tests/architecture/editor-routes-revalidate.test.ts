@@ -22,6 +22,24 @@ const ALLOWLIST: Record<string, string> = {
     "retires unreferenced leftover homepage uploads that are not on the public page.",
   "app/api/admin/visitor-pages/[page]/route.ts":
     "POST delegates to handleVisitorPageRequest in lib/visitor-page-route.ts, which already calls revalidateClub after a committed save.",
+  "app/api/admin/signups/forms/route.ts":
+    "every form write goes through lib/signups/form-mutations.ts, which already calls revalidateClub after a committed write.",
+  "app/api/admin/signups/forms/[formId]/route.ts":
+    "every form write goes through lib/signups/form-mutations.ts, which already calls revalidateClub after a committed write.",
+  "app/api/admin/signups/forms/[formId]/publish/route.ts":
+    "every form write goes through lib/signups/form-mutations.ts, which already calls revalidateClub after a committed write.",
+  "app/api/admin/signups/forms/[formId]/close/route.ts":
+    "every form write goes through lib/signups/form-mutations.ts, which already calls revalidateClub after a committed write.",
+  "app/api/admin/signups/forms/[formId]/archive/route.ts":
+    "every form write goes through lib/signups/form-mutations.ts, which already calls revalidateClub after a committed write.",
+  "app/api/admin/signups/forms/[formId]/restore/route.ts":
+    "every form write goes through lib/signups/form-mutations.ts, which already calls revalidateClub after a committed write.",
+  "app/api/admin/signups/assistant/actions/[actionId]/apply/route.ts":
+    "every form write goes through lib/signups/form-mutations.ts, which already calls revalidateClub after a committed write.",
+  "app/api/admin/signups/assistant/actions/[actionId]/undo/route.ts":
+    "every form write goes through lib/signups/form-mutations.ts, which already calls revalidateClub after a committed write.",
+  "app/api/admin/signups/assistant/preview/route.ts":
+    "writes one row to the assistant's log; nothing on the form or the site changes.",
 };
 
 function walk(dir: string): string[] {
@@ -72,6 +90,15 @@ describe("revalidateClub allowlist", () => {
     const source = read(path);
     expect(MUTATING_RE.test(source), `${path} has no mutating handler; remove it from the allowlist`).toBe(true);
     expect(CALL_RE.test(source), `${path} now calls revalidateClub; remove it from the allowlist`).toBe(false);
+  });
+
+  it("the sign-up form writes still import and call revalidateClub, in the one place every write returns through", () => {
+    const source = read("lib/signups/form-mutations.ts");
+    expect(source).toMatch(IMPORT_RE);
+    expect(source.match(/\brevalidateClub\(/g)).toHaveLength(1);
+    // Each call to a form RPC wrapper is wrapped in finish(), which revalidates.
+    expect(source.match(/await (?:saveForm|changeFormLifecycle|restoreFormSnapshot)\(/g)).toHaveLength(3);
+    expect(source.match(/finish\(input\.clubId, await (?:saveForm|changeFormLifecycle|restoreFormSnapshot)\(/g)).toHaveLength(3);
   });
 
   it("visitor-pages delegate still imports and calls revalidateClub", () => {

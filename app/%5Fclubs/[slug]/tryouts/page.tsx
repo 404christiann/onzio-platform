@@ -34,7 +34,8 @@ export default async function TenantTryoutsPage({
   if (codeSiteFor(club) !== "diverse-city") notFound();
   const onzio = createPublicClient().schema("onzio");
   // A tryout closes the day after its date in the club's own time zone.
-  const today = clubToday(await failOpen("time zone", () => readPublicClubTimeZone(club.id), DEFAULT_CLUB_TIME_ZONE));
+  const timeZone = await failOpen("time zone", () => readPublicClubTimeZone(club.id), DEFAULT_CLUB_TIME_ZONE);
+  const today = clubToday(timeZone);
   const [tryouts, contactProfile, content] = await Promise.all([
     cachedPublicClubRead(club.id, ["tryouts", today], () => fetchTryouts(club.id, onzio, today, loadLinkedSignupForms)),
     cachedPublicClubRead(club.id, ["contact-profile"], () => fetchContactProfile(club.id, onzio)),
@@ -46,6 +47,7 @@ export default async function TenantTryoutsPage({
       clubName={club.name}
       contactEmail={contactProfile?.publicEmail ?? ""}
       content={content}
+      timeZone={timeZone}
     />
   );
 }

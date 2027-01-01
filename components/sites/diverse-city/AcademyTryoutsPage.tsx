@@ -1,5 +1,7 @@
 import ResilientImage from "@/components/ResilientImage";
+import { DEFAULT_CLUB_TIME_ZONE } from "@/lib/club-time";
 import type { TryoutContent } from "@/lib/queries";
+import { formatFormDate } from "@/lib/signups/form-dates";
 import {
   resolveTryoutsPageContent,
   type TryoutsPageContent,
@@ -36,12 +38,15 @@ export default function AcademyTryoutsPage({
   tryouts,
   clubName = "the club",
   contactEmail = "",
+  timeZone = DEFAULT_CLUB_TIME_ZONE,
   content,
   editor,
 }: {
   tryouts: TryoutContent[];
   clubName?: string;
   contactEmail?: string;
+  /** The club's own, for the day a form opens. */
+  timeZone?: string;
   content?: TryoutsPageContent;
   editor?: {
     selected: string | null;
@@ -188,6 +193,11 @@ export default function AcademyTryoutsPage({
                         {tryout.closedMessage}
                       </p>
                     ) : null}
+                    {tryout.signUpsOpenAt ? (
+                      <p className="mt-7 font-body font-semibold text-[#1E3653]">
+                        Sign-ups open on {formatFormDate(tryout.signUpsOpenAt, "open", timeZone)}.
+                      </p>
+                    ) : null}
                     {tryout.signupForm?.full ? (
                       <p className="mt-8 font-body font-semibold text-[#1E3653]">
                         This tryout is full.
@@ -219,9 +229,11 @@ export default function AcademyTryoutsPage({
                           </p>
                         ) : null}
                       </div>
-                    ) : (
+                    ) : tryout.signUpsOpenAt ? null : (
                       <p className="mt-8 font-body font-semibold text-[#1E3653]/55">
-                        Registration is currently unavailable.
+                        {tryout.status === "closed"
+                          ? "Sign-ups are closed."
+                          : "Registration is currently unavailable."}
                       </p>
                     )}
                   </div>
