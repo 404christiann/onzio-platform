@@ -85,17 +85,17 @@
 .close,
 .back {
   display: inline-flex;
-  min-block-size: 36px;
+  min-block-size: 38px;
   align-items: center;
   border: 0;
-  border-radius: 9px;
+  border-radius: 10px;
   background: transparent;
   color: hsl(var(--muted-foreground));
   cursor: pointer;
 }
 
 .close {
-  inline-size: 36px;
+  inline-size: 38px;
   justify-content: center;
 }
 
@@ -396,7 +396,7 @@
   margin-block-end: 14px;
   padding: 3px;
   gap: 2px;
-  border-radius: 10px;
+  border-radius: 12px;
   background: hsl(var(--secondary));
 }
 
@@ -404,10 +404,10 @@
   min-block-size: 44px;
   padding: 0 18px;
   border: 0;
-  border-radius: 8px;
+  border-radius: 9px;
   background: transparent;
   color: hsl(var(--muted-foreground));
-  font-size: .9375rem;
+  font-size: .875rem;
   font-weight: 500;
   cursor: pointer;
 }

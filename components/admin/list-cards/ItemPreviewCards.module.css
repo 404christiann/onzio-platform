@@ -21,9 +21,9 @@
 .flag { display: inline-flex; min-block-size: 22px; padding: 0 8px; align-items: center; border-radius: 999px; background: hsl(var(--secondary)); color: hsl(var(--foreground)); font-size: .6875rem; font-weight: 600; white-space: nowrap; }
 .flag[data-tone="needed"] { background: hsl(48 100% 56% / .28); }
 .controls { display: flex; flex: none; align-items: center; gap: 6px; }
-.icon { display: inline-flex; inline-size: 36px; block-size: 36px; align-items: center; justify-content: center; border: 1px solid hsl(var(--border)); border-radius: 8px; background: hsl(var(--secondary)); color: hsl(var(--foreground)); cursor: pointer; }
+.icon { display: inline-flex; inline-size: 38px; block-size: 38px; align-items: center; justify-content: center; border: 1px solid hsl(var(--border)); border-radius: 10px; background: hsl(var(--secondary)); color: hsl(var(--foreground)); cursor: pointer; }
 .icon:disabled { opacity: .4; cursor: default; }
-.edit { min-block-size: 36px; padding: 0 12px; border: 1px solid hsl(var(--border)); border-radius: 8px; background: hsl(var(--secondary)); color: hsl(var(--secondary-foreground, var(--foreground))); font-size: .8125rem; font-weight: 500; cursor: pointer; }
+.edit { min-block-size: 38px; padding: 0 12px; border: 1px solid hsl(var(--border)); border-radius: 10px; background: hsl(var(--secondary)); color: hsl(var(--secondary-foreground, var(--foreground))); font-size: .875rem; font-weight: 500; cursor: pointer; }
 .edit:disabled { opacity: .5; cursor: default; }
 .icon:focus-visible, .edit:focus-visible, .add:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: 2px; }
 @media (hover: hover) { .edit:hover:not(:disabled), .icon:hover:not(:disabled) { background: hsl(var(--accent)); } }
@@ -36,8 +36,8 @@
 .addHint { margin: 0; color: hsl(var(--muted-foreground)); font-size: .8125rem; line-height: 1.4; }
 .skeletonBox { border-radius: 0; }
 .skeletonNumber { inline-size: 36px; block-size: calc(.8125rem * 1.5); }
-.skeletonIcon { inline-size: 36px; block-size: 36px; border-radius: 8px; }
-.skeletonEdit { inline-size: 56px; block-size: 36px; border-radius: 8px; }
+.skeletonIcon { inline-size: 38px; block-size: 38px; border-radius: 10px; }
+.skeletonEdit { inline-size: 56px; block-size: 38px; border-radius: 10px; }
 @media (max-width: 767px) {
   .grid { grid-template-columns: minmax(0, 1fr); }
   .box { block-size: 170px; contain-intrinsic-size: auto 170px; }

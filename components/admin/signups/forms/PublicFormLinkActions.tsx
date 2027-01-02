@@ -11,19 +11,15 @@ import { copyFeedbackFor, type CopyFeedback } from "@/lib/signups/public-form-li
 export function PublicFormLinkActions({
   url,
   showUrl = true,
-  compact = false,
 }: {
   /** Absolute public URL. */
   url: string;
   /** List rows: false (the path is already in the row); editor card: true. */
   showUrl?: boolean;
-  /** List rows use the small button size. */
-  compact?: boolean;
 }) {
   const linkId = useId();
   const [copyState, setCopyState] = useState<CopyFeedback | null>(null);
   const effectiveState = copyFeedbackFor(copyState, url);
-  const size = compact ? "sm" : "default";
   // Beside the link box, as tall as the box.
   const heightClass = showUrl ? "min-h-11" : undefined;
 
@@ -50,7 +46,7 @@ export function PublicFormLinkActions({
             onFocus={(event) => event.currentTarget.select()}
           />
         )}
-        <Button type="button" variant="outline" size={size} className={heightClass} onClick={() => void copyLink()}>
+        <Button type="button" variant="outline" className={heightClass} onClick={() => void copyLink()}>
           {effectiveState === "copied" ? "Copied" : "Copy public link"}
         </Button>
         <a
@@ -58,7 +54,7 @@ export function PublicFormLinkActions({
           target="_blank"
           rel="noopener noreferrer"
           aria-label="Open public form (opens in a new tab)"
-          className={buttonVariants({ variant: "outline", size, className: heightClass })}
+          className={buttonVariants({ variant: "outline", className: heightClass })}
         >
           Open public form
         </a>

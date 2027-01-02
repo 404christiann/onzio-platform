@@ -22,6 +22,7 @@ import AcademyLeagueStandingsTable from "@/components/sites/diverse-city/Academy
 import { StandingNumberField } from "./StandingNumberField";
 import { useStandingsEditor } from "./useStandingsEditor";
 import styles from "./standings.module.css";
+import { AdminLoadError } from "@/components/admin/ui/AdminLoadError";
 
 type TeamEdit = { session: symbol; row: StandingDraftRow; initial: StandingDraftRow; added: boolean; uploaded: string[] };
 type Confirmation = "page" | "team" | "remove" | null;
@@ -142,8 +143,8 @@ export default function ClassicStandingsPage() {
         <button ref={addButton} type="button" className={styles.headerButton} disabled={unavailable || busy} onClick={() => openTeam()}>Add a team</button>
         <AdminSaveButton state={model.saveState === "saving" ? "saving" : model.mediaPending || unavailable ? "clean" : model.saveState} onSave={() => void model.saveCurrent()} />
       </>} />
-    {model.error && <p role="alert" className={styles.error}>{model.error}</p>}
-    {model.loadFailed && <Button type="button" variant="outline" className={styles.retry} disabled={model.loading || model.saveState === "saving"} onClick={() => void model.retry()}>{model.loading ? "Loading…" : "Retry loading"}</Button>}
+    {model.error && !model.loadFailed && <p role="alert" className={styles.error}>{model.error}</p>}
+    {model.loadFailed && <AdminLoadError message={model.error || "The standings could not be loaded."} actionLabel={model.loading ? "Loading…" : "Retry loading"} disabled={model.loading || model.saveState === "saving"} onRetry={() => void model.retry()} />}
     {model.pending && !model.loadFailed && model.saveState !== "saving" && <p className={styles.note} role="status">The last submitted version still needs to finish. Save changes retries that version first; newer edits stay unsaved.</p>}
     <ShimmerRegion loading={model.loading} minHeight={0} loadingLabel="Loading standings" skeleton={<StandingsSkeleton />}>
       {!model.loadFailed && <div className={styles.loadedLayout}>

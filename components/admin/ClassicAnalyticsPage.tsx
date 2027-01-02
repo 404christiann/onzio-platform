@@ -23,6 +23,7 @@ import {
 } from "@/components/admin/AdminPage";
 import { useAdminTheme } from "@/components/admin/AdminThemeProvider";
 import type { AdminTheme } from "@/lib/admin-theme";
+import segmented from "@/components/admin/ui/segmented.module.css";
 
 Chart.register(...registerables);
 
@@ -254,7 +255,7 @@ export default function ClassicAnalyticsPage() {
           <button
             type="button"
             onClick={() => setLoadAttempt((attempt) => attempt + 1)}
-            className="admin-press min-h-11 mt-5 rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground shadow-sm transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background motion-reduce:transition-none"
+            className="admin-press min-h-11 mt-5 rounded-[10px] bg-primary px-4 py-2 text-sm font-medium text-primary-foreground shadow-sm transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background motion-reduce:transition-none"
           >
             Try again
           </button>
@@ -286,7 +287,7 @@ export default function ClassicAnalyticsPage() {
           </p>
         </div>
         <div
-          className="flex max-w-full gap-1 overflow-x-auto rounded-xl border border-border bg-muted/60 p-1"
+          className={segmented.group}
           role="group"
           aria-label="Filter players by position"
         >
@@ -297,11 +298,7 @@ export default function ClassicAnalyticsPage() {
               onClick={() => setPosFilter(position)}
               aria-pressed={posFilter === position}
               aria-label={position}
-              className={`admin-press min-h-11 flex-none rounded-lg px-3 py-1.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card motion-reduce:transition-none ${
-                posFilter === position
-                  ? "bg-card text-primary shadow-sm"
-                  : "text-muted-foreground hover:bg-card/70 hover:text-foreground"
-              }`}
+              className={`admin-press ${segmented.option}`}
             >
               {POSITION_LABELS[position]}
             </button>
@@ -882,8 +879,8 @@ function AnalyticsSkeleton() {
     <div className={styles.workspace} aria-hidden="true" data-analytics-skeleton="">
       <AdminPageToolbar>
         <div><p className="text-sm font-semibold">Position group</p><p className="mt-1 text-sm text-muted-foreground">Narrow the roster without changing the season comparison.</p></div>
-        <div className="flex gap-1 rounded-xl border border-border bg-muted/60 p-1">
-          {POSITIONS.map((position) => <Shimmer key={position} className="h-11 w-11 rounded-lg" />)}
+        <div className={segmented.group}>
+          {POSITIONS.map((position) => <span key={position} className={segmented.option}><Shimmer>{POSITION_LABELS[position]}</Shimmer></span>)}
         </div>
       </AdminPageToolbar>
       <div className={styles.columns}>

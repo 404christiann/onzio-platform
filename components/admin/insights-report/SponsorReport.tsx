@@ -56,7 +56,7 @@ function Header({ actions }: { actions?: ReactNode }) {
 /** The numbers could not load, or there are none yet. Screen only. */
 export function ReportMessage({ tone, children }: { tone: "error" | "empty"; children: ReactNode }) {
   return (
-    <AdminPage className={`${styles.page} max-w-4xl gap-8 [-webkit-tap-highlight-color:transparent]`}>
+    <AdminPage className={`${styles.page} gap-8 [-webkit-tap-highlight-color:transparent]`}>
       <div data-report-controls>
         <Header />
       </div>
@@ -331,7 +331,7 @@ export function SponsorReport({
   const showSummary = sponsor === "all" && summary.lines.length > 0;
   const hasPages = showSummary || report.pages.length > 0;
   return (
-    <AdminPage className={`${styles.page} max-w-4xl gap-8 [-webkit-tap-highlight-color:transparent]`}>
+    <AdminPage className={`${styles.page} gap-8 [-webkit-tap-highlight-color:transparent]`}>
       <div className="flex flex-col gap-6" data-report-controls>
         <Header actions={hasPages ? <PrintButton /> : null} />
         <form method="get" action={REPORT_PATH} className="grid gap-4 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
@@ -355,7 +355,7 @@ export function SponsorReport({
               ))}
             </AdminSelect>
           </label>
-          <button type="submit" className={buttonVariants({ variant: "outline", className: "min-h-11 px-4 text-base" })}>
+          <button type="submit" className={buttonVariants({ variant: "outline", className: "min-h-11 px-4" })}>
             Show
           </button>
         </form>

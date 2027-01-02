@@ -25,6 +25,7 @@ import { editionsForKit, nextKitToAdd, visibleKits } from "./shop-fields-model";
 import { ROSE_CITY_LEFT_STAMPS, ROSE_CITY_RIGHT_STAMPS, roseCityKitStamps, shopKitSectionStamps, shopSectionOf } from "../shop-edit-targets";
 import styles from "./RoseCityShopEditor.module.css";
 import { DISCARD_CONFIRM } from "../../editor-copy";
+import segmented from "@/components/admin/ui/segmented.module.css";
 
 /** Natural size the public page is laid out at inside each preview box. */
 export const KIT_PREVIEW = { width: 390, height: 1440 } as const;
@@ -395,8 +396,8 @@ function ShopEditor() {
     >
       <div className={styles.body} aria-busy={loading || undefined}>
         {hasHomeFeature && <div className={styles.toolbar}>
-          <div className={styles.switch} role="group" aria-label="What to edit">
-            {(["shop", "home"] as const).map((value) => <button key={value} type="button" className={`admin-press ${styles.switchButton}`} aria-pressed={surface === value} disabled={saving || loading && value !== surface} onClick={(event) => switchSurface(value, event.currentTarget)}>
+          <div className={segmented.group} role="group" aria-label="What to edit">
+            {(["shop", "home"] as const).map((value) => <button key={value} type="button" className={`admin-press ${segmented.option}`} aria-pressed={surface === value} disabled={saving || loading && value !== surface} onClick={(event) => switchSurface(value, event.currentTarget)}>
               {SURFACE_LABELS[value]}
               {shopDraftDirty(drafts[value]) && <span className={styles.dot} title="Unsaved edits"><span className="sr-only"> (unsaved edits)</span></span>}
             </button>)}

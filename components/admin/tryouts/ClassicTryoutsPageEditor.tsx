@@ -383,7 +383,7 @@ export default function ClassicTryoutsPageEditor({ policy }: { policy: { showPro
         {saveAction}
       </div>} />
     {error && <p role="alert" className={styles.error}>{error}</p>}
-    {!loading && !confirmed && <Button type="button" variant="outline" onClick={() => void load()}>Try again</Button>}
+    {!loading && !confirmed && <Button type="button" variant="outline" className="justify-self-start self-start" onClick={() => void load()}>Try again</Button>}
     {conflict && <div role="region" aria-label="Review changes from another editor" className={styles.conflict}>
       <h2>Review the latest saved page</h2>
       <p>Your draft is safe. The saved page now has {conflict.events.length} {conflict.events.length === 1 ? "event" : "events"}: {conflict.events.map((event) => event.headline || "Untitled event").join(", ") || "none"}.</p>

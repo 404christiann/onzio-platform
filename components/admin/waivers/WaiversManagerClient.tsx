@@ -29,6 +29,7 @@ import {
   waiverApi,
   type WaiverRequestDialogTab,
 } from "./WaiverRequestDialog";
+import segmented from "@/components/admin/ui/segmented.module.css";
 
 export type WaiversManagerClientProps = {
   clubName: string;
@@ -324,13 +325,13 @@ export function WaiversManagerClient({
       <p role="status" className={message ? "text-sm text-muted-foreground" : "sr-only"}>{message ?? ""}</p>
 
       <AdminPanel>
-        <div role="group" aria-label="Filter waivers" className="inline-flex rounded-lg border border-border p-0.5">
+        <div role="group" aria-label="Filter waivers" className={segmented.group}>
           {(["active", "archived"] as const).map((value) => (
             <button
               key={value}
               type="button"
               aria-pressed={filter === value}
-              className={`admin-press rounded-md px-3 py-1.5 text-sm font-medium ${filter === value ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground"}`}
+              className={`admin-press ${segmented.option}`}
               onClick={() => setFilter(value)}
             >
               {value === "active" ? `Active (${active.length})` : `Archived (${archived.length})`}
@@ -381,20 +382,20 @@ export function WaiversManagerClient({
                   </dl>
                   <div className="flex flex-wrap gap-2">
                     {!isArchived && waiver.currentVersion && (
-                      <Button type="button" size="sm" variant="brand" disabled={busyKey !== null} onClick={() => openRequests(waiver, "requests")}>
+                      <Button type="button" variant="brand" disabled={busyKey !== null} onClick={() => openRequests(waiver, "requests")}>
                         {busyKey === `requests:requests:${waiver.id}` ? "Loading…" : "Send standalone link"}
                       </Button>
                     )}
-                    <Button type="button" size="sm" variant="outline" onClick={() => openHistory(waiver)}>Version history</Button>
-                    <Button type="button" size="sm" variant="outline" disabled={busyKey !== null} onClick={() => openRequests(waiver, "signatures")}>
+                    <Button type="button" variant="outline" onClick={() => openHistory(waiver)}>Version history</Button>
+                    <Button type="button" variant="outline" disabled={busyKey !== null} onClick={() => openRequests(waiver, "signatures")}>
                       {busyKey === `requests:signatures:${waiver.id}` ? "Loading…" : "Requests & signatures"}
                     </Button>
                     {!isArchived && (
                       <>
-                        <Button type="button" size="sm" variant="outline" disabled={busyKey !== null} onClick={() => openNewVersion(waiver)}>
+                        <Button type="button" variant="outline" disabled={busyKey !== null} onClick={() => openNewVersion(waiver)}>
                           {busyKey === `publish:${waiver.id}` ? "Loading…" : "Publish new version"}
                         </Button>
-                        <Button type="button" size="sm" variant="ghost" className="text-destructive" onClick={() => setArchiveTarget(waiver)}>
+                        <Button type="button" variant="ghost" className="text-destructive" onClick={() => setArchiveTarget(waiver)}>
                           Archive
                         </Button>
                       </>

@@ -26,6 +26,7 @@ import { MatchForm } from "@/components/admin/schedule/ScheduleMatchForm";
 import { ScheduleMatchList, ScheduleListSkeleton } from "@/components/admin/schedule/ScheduleMatchList";
 import { emptyForm, matchTooLong, normalizeScore, deleteUnusedMatchImageUrls, monthGroupKey, hasResult, formatShortDate, MAX_MATCH_SCORE, type Match, type FormState, type ResultFilter } from "@/components/admin/schedule/schedule-model";
 import { linkDestinationProblem, normalizedLink } from "@/lib/link-destination";
+import segmented from "@/components/admin/ui/segmented.module.css";
 
 export default function SchedulePage() {
   const club = useClubContext();
@@ -467,7 +468,7 @@ function ClassicSchedulePage() {
 
 
   return (
-    <AdminPage className="max-w-4xl">
+    <AdminPage>
       <span className="sr-only" role="status">{saved ? "Match saved" : ""}</span>
 
       <AdminPageHeader
@@ -521,7 +522,7 @@ function ClassicSchedulePage() {
           <div
             role="group"
             aria-label="Filter matches by result"
-            className="flex max-w-full flex-wrap gap-1 rounded-lg bg-muted/60 p-1"
+            className={segmented.group}
           >
             {([
               ["all", "All"],
@@ -536,14 +537,9 @@ function ClassicSchedulePage() {
                 aria-pressed={resultFilter === value}
                 data-schedule-filter={value}
                 disabled={loading || seasonsLoading}
-                className={cn(
-                  "admin-press inline-flex min-h-11 flex-none items-center gap-1 rounded-lg px-2 py-2 text-xs font-medium sm:text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                  resultFilter === value
-                    ? "bg-card text-primary shadow-sm"
-                    : "text-muted-foreground hover:bg-card/70 hover:text-foreground",
-                )}
+                className={cn("admin-press", segmented.option)}
               >
-                {label} <span className="inline-block w-[3ch] flex-none text-right tabular-nums">{loading || seasonsLoading ? "–" : resultFilterCounts[value]}</span>
+                {label} <span className="inline-block min-w-[2ch] flex-none text-left tabular-nums">{loading || seasonsLoading ? "–" : resultFilterCounts[value]}</span>
               </button>
             ))}
           </div>

@@ -27,6 +27,7 @@ import { deleteStorageUrls } from "@/lib/storage-cleanup";
 import { cn } from "@/lib/utils";
 import styles from "./classic-roster.module.css";
 import { RosterEditorStatsContext, type RosterStatsChanges } from "./RosterEditorStatsContext";
+import segmented from "@/components/admin/ui/segmented.module.css";
 
 const POSITIONS = ["Goalkeeper", "Defender", "Midfielder", "Forward"] as const;
 const ABBR = { Goalkeeper: "GK", Defender: "DF", Midfielder: "MF", Forward: "FW" } as const;
@@ -153,7 +154,7 @@ export default function ClassicRosterPage({ StaffComponent, PlayerFields }: Prop
     .filter(group => group.players.length > 0);
 
   return (
-    <AdminPage className="max-w-[1100px]">
+    <AdminPage>
       <AdminPageHeader title="Roster" description="Manage players and staff." actions={
         <Button className="w-full sm:w-auto" onClick={() => tab === "players" ? open(null) : setStaffAdd(value => value + 1)}>
           <Plus size={16} aria-hidden="true" />{tab === "players" ? "Add player" : "Add staff"}
@@ -172,16 +173,16 @@ export default function ClassicRosterPage({ StaffComponent, PlayerFields }: Prop
               <span className="text-sm text-muted-foreground"><span className={styles.count}>{players.filter(player => player.active).length}</span> active · <span className={styles.count}>{players.filter(player => !player.active).length}</span> hidden</span>
             </div>
             <div className={styles.filters}>
-              <div className={styles.segment} role="group" aria-label="Filter players by position">
+              <div className={segmented.group} role="group" aria-label="Filter players by position">
                 {(["All", ...POSITIONS] as const).map(pos => (
-                  <button type="button" key={pos} className="admin-press" aria-pressed={position === pos} onClick={() => setPosition(pos)}>
+                  <button type="button" key={pos} className={`admin-press ${segmented.option}`} aria-pressed={position === pos} onClick={() => setPosition(pos)}>
                     {pos === "All" ? "All" : ABBR[pos]} <b className={styles.count}>{pos === "All" ? players.length : counts[pos]}</b>
                   </button>
                 ))}
               </div>
-              <div className={styles.segment} role="group" aria-label="Filter players by status">
+              <div className={segmented.group} role="group" aria-label="Filter players by status">
                 {[["all", "All"], ["active", "Active"], ["hidden", "Hidden"]].map(([value, label]) => (
-                  <button type="button" key={value} className="admin-press" aria-pressed={status === value} onClick={() => setStatus(value)}>{label}</button>
+                  <button type="button" key={value} className={`admin-press ${segmented.option}`} aria-pressed={status === value} onClick={() => setStatus(value)}>{label}</button>
                 ))}
               </div>
             </div>

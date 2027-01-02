@@ -34,6 +34,7 @@ import { CinematicContentProvider, useCinematicContent } from "@/components/cine
 import classic from "../ClubSettings.module.css";
 import styles from "./RoseCity.module.css";
 import { PROFILE_LINK_HINT } from "@/lib/link-destination";
+import { AdminLoadError } from "@/components/admin/ui/AdminLoadError";
 
 type SectionId = "logo" | "footer";
 
@@ -408,7 +409,7 @@ export function RoseCityBranding() {
     >
       <ShimmerRegion loading={loading} loadingLabel="Loading club settings" minHeight={180} skeleton={<SectionCardsSkeleton count={2} />}>
         {loadError ? (
-          <div className={classic.notice}><p role="alert">{loadError}</p><button className={classic.action} type="button" onClick={() => setLoadingAttempt((value) => value + 1)}>Retry loading</button></div>
+          <AdminLoadError message={loadError} actionLabel="Retry loading" onRetry={() => setLoadingAttempt((value) => value + 1)} />
         ) : !draft ? null : (
           <SectionCards sections={sections} label="Branding sections" onEdit={(id, event) => dialog.openSection(id as SectionId, event)} />
         )}

@@ -8,6 +8,7 @@ import { previewDocumentReady } from "@/components/admin/preview-frame-document"
 import { useHomepagePreview } from "@/lib/homepage-editor/preview-context";
 import type { PieceId } from "@/lib/homepage-editor/model";
 import { preparePreviewDocument, setPreviewStatic } from "./preview-document";
+import "./homepage-editor.css";
 
 const DECORATIONS = ["hp-piece-corners", "hp-piece-tag"];
 const isDecoration = (node: Node) => node.nodeType === 1 && DECORATIONS.some(name => (node as HTMLElement).classList.contains(name));

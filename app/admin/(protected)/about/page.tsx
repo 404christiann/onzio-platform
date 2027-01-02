@@ -15,7 +15,7 @@ import { AdminConfirmDialog } from "@/components/admin/ui/AdminConfirmDialog";
 import { PreviewToggle } from "@/components/admin/ui/PreviewToggle";
 import { ClassicAboutActions, ClassicAboutTools, ClassicAboutValues, ClassicAboutToastBoundary } from "@/components/admin/about/ClassicAboutTools";
 import { AboutContentSkeleton } from "@/components/admin/AdminContentSkeletons";
-import { AdminPage, AdminPageHeader, AdminPanel } from "@/components/admin/AdminPage";
+import { AdminPage, AdminPageHeader } from "@/components/admin/AdminPage";
 import { ADMIN_INPUT_CLASS, ADMIN_LABEL_CLASS } from "@/components/admin/form-styles";
 import { AdminSelect, AdminSelectOption } from "@/components/admin/AdminSelect";
 import { Textarea } from "@/components/ui/textarea";
@@ -46,6 +46,7 @@ import { usePageEditorScrollport } from "@/components/admin/usePageEditorScrollp
 import { uploadAboutImage } from "@/lib/about-editor/upload";
 import RoseCityAboutEditor from "@/components/admin/about/rose-city/RoseCityAboutEditor";
 import "@/components/admin/about/about-editor.css";
+import { AdminLoadError } from "@/components/admin/ui/AdminLoadError";
 
 type PendingAboutSave = { request: AboutEditorSaveRequest; version: number };
 
@@ -575,7 +576,7 @@ function AboutEditor({ classic = false }: { classic?: boolean }) {
         {hasClubLogoPage && <button type="button" aria-pressed={pageChoice === "logo"} onClick={() => selectPage("logo")}>Club Logo page{dirtyLogo ? " •" : ""}</button>}
       </nav>}
 
-      {classic && error && <div className="aep-error-bar" role="alert">{error}
+      {classic && error && !loadFailed && <div className="aep-error-bar" role="alert">{error}
         {pendingOperations[pageChoice] && <button type="button" onClick={saveSelected} disabled={saving || uploading || mediaPending || saveAction.state === "saving"}>Retry exact save</button>}
         {conflictedPages.has(pageChoice) && <button type="button" onClick={() => setReloadConfirm(true)} disabled={saving}>Reload latest page</button>}
         {cleanupOperations[pageChoice] && <button type="button" onClick={() => void retryCleanup()} disabled={saving}>Retry image cleanup</button>}
@@ -583,10 +584,8 @@ function AboutEditor({ classic = false }: { classic?: boolean }) {
       {loading && !classic ? (
         <AboutContentSkeleton hasClubLogoPage={hasClubLogoPage} />
       ) : loadFailed ? (
-        <AdminPanel className="aep-load-error">
-          <p role="alert">{error ?? "The public page could not be loaded."}</p>
-          <button type="button" onClick={() => setLoadAttempt((current) => current + 1)}>Retry loading</button>
-        </AdminPanel>
+        <AdminLoadError message={error ?? "The public page could not be loaded."} actionLabel="Retry loading"
+          onRetry={() => setLoadAttempt((current) => current + 1)} />
       ) : (
         <div className="aep-layout" aria-busy={loading || undefined}>
           <section className="aep-canvas" aria-label={`${isLogoSection ? "Club Logo" : "About"} public page canvas`}>

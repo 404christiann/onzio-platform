@@ -61,8 +61,8 @@ label.visibility { letter-spacing:normal; }
 .req { margin-inline-start:4px; color:hsl(var(--destructive)); }
 .help { margin:6px 0 0; font-size:.75rem; color:hsl(var(--muted-foreground)); }
 .problem { margin-top:8px; }
-.positions { display:flex; flex-wrap:wrap; gap:4px; padding:4px; border-radius:10px; background:hsl(var(--secondary)); }
-.positions button { flex:1; min-block-size:44px; padding:0 12px; border:0; border-radius:8px; background:transparent; color:hsl(var(--muted-foreground)); font-size:.875rem; }
+.positions { display:flex; flex-wrap:wrap; gap:2px; padding:3px; border-radius:12px; background:hsl(var(--secondary)); }
+.positions button { flex:1; min-block-size:38px; padding:0 12px; border:0; border-radius:9px; background:transparent; color:hsl(var(--muted-foreground)); font-size:.875rem; }
 .positions button[aria-pressed="true"] { background:hsl(var(--card)); color:hsl(var(--foreground)); box-shadow:0 1px 2px rgb(0 0 0 / 12%); }
 .positions button:focus-visible { outline:2px solid hsl(var(--ring)); outline-offset:2px; }
 .switchRow { display:flex; align-items:center; justify-content:space-between; gap:16px; min-block-size:56px; padding:10px 14px; border:1px solid hsl(var(--border)); border-radius:12px; background:hsl(var(--background)); }
@@ -95,6 +95,7 @@ label.visibility { letter-spacing:normal; }
   .footerBar { flex-direction:column; align-items:stretch; }
   .actions { justify-content:flex-end; }
   .foot { flex-wrap:wrap; }
+  .positions button { min-block-size:44px; }
   .visibility { flex:none; }
 }
 @media (prefers-reduced-motion:reduce) { .item[data-flash] { animation:none; } .face:active { filter:none; } }

@@ -1,0 +1,61 @@
+/* One look for every "pick one" filter and tab switch in the admin: a 44px tray, the height of the text box beside it. */
+.group {
+  display: inline-flex;
+  flex-wrap: wrap;
+  max-inline-size: 100%;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 12px;
+  background: hsl(var(--secondary));
+}
+
+.option {
+  display: inline-flex;
+  min-block-size: 38px;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: hsl(var(--muted-foreground));
+  font-size: 14px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.option[aria-pressed="true"] {
+  background: hsl(var(--card));
+  color: hsl(var(--foreground));
+  box-shadow: 0 1px 2px hsl(var(--foreground) / .15);
+}
+
+.option:focus-visible {
+  outline: 2px solid hsl(var(--ring));
+  outline-offset: 2px;
+}
+
+.option:disabled {
+  cursor: default;
+  opacity: .55;
+}
+
+.option b {
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .option:hover:not(:disabled) {
+    color: hsl(var(--foreground));
+  }
+}
+
+@media (max-width: 767px) {
+  .option {
+    min-block-size: 44px;
+  }
+}

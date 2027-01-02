@@ -240,48 +240,6 @@
   white-space: nowrap;
 }
 
-.segmented {
-  display: inline-flex;
-  flex-wrap: wrap;
-  max-width: 100%;
-  gap: 2px;
-  padding: 3px;
-  border-radius: 10px;
-  background: hsl(var(--secondary));
-}
-
-.segmented button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 38px;
-  padding: 0 14px;
-  border: 0;
-  border-radius: 8px;
-  background: transparent;
-  color: hsl(var(--muted-foreground));
-  font-size: 13px;
-  font-weight: 500;
-  cursor: pointer;
-}
-
-.segmented button[aria-pressed="true"] {
-  background: hsl(var(--card));
-  color: hsl(var(--foreground));
-  box-shadow: 0 1px 2px hsl(var(--foreground) / .15);
-  font-weight: 600;
-}
-
-.segmented button:focus-visible {
-  outline: 2px solid hsl(var(--primary));
-  outline-offset: 2px;
-}
-
-.segmented button:disabled {
-  cursor: default;
-  opacity: .55;
-}
-
 .image {
   display: grid;
   gap: 12px;
@@ -576,7 +534,7 @@
   padding: 10px 12px;
   border: 1px solid hsl(var(--input));
   border-radius: 10px;
-  background: hsl(var(--background));
+  background: hsl(var(--card));
   color: hsl(var(--foreground));
   font-size: 16px;
 }

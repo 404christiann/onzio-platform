@@ -37,6 +37,7 @@ import {
   formatDateTime,
   participantLabel,
 } from "./SignupDetailPanel";
+import segmented from "@/components/admin/ui/segmented.module.css";
 
 // SIGNUPS P7: the club's sign-ups. Filters and pages are the URL (the server page loads each one),
 // so a filter change is a navigation, not an effect. A row opens the sign-up in a drawer, loaded
@@ -154,18 +155,13 @@ export function SignupsResponsesView({
               ))}
             </AdminSelect>
           </div>
-          <div role="group" aria-label="Show" className="flex flex-wrap gap-1">
+          <div role="group" aria-label="Show" className={cn(segmented.group, "self-start")}>
             {CANCELLED_FILTERS.map((value) => (
               <button
                 key={value}
                 type="button"
                 aria-pressed={filters.cancelled === value}
-                className={cn(
-                  "inline-flex min-h-11 items-center rounded-lg border px-3 text-sm font-medium transition-colors",
-                  filters.cancelled === value
-                    ? "border-primary bg-primary/10 text-foreground"
-                    : "border-border text-muted-foreground hover:text-foreground",
-                )}
+                className={segmented.option}
                 onClick={() => navigate({ cancelled: value })}
               >
                 {CANCELLED_FILTER_LABELS[value]}

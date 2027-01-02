@@ -28,7 +28,7 @@ function ImageSlot({ api, slot, altTarget }: { api: ChickFilAFieldsApi; slot: Ch
   const { draft, page, locked, uploading, update, upload, removeImage } = api;
   const label = ART_LABELS[slot], rules = chickFilAImageRules(slot);
   return <EditorGroup legend={label}>
-    <ImageFieldWithDescription label={label} description={`${rules.hint} Words inside artwork change when you replace its image.`} previewUrl={page.artwork[slot].url} initials="" disabled={locked} uploading={uploading === slot}
+    <ImageFieldWithDescription label={label} hideLabel description={`${rules.hint} Words inside artwork change when you replace its image.`} previewUrl={page.artwork[slot].url} initials="" disabled={locked} uploading={uploading === slot}
       allowedTypes={rules.allowedTypes} maxBytes={rules.maxBytes} onUpload={async files => { const file = files[0]; return file ? upload(slot, file) : false; }}
       onRemove={draft.artwork[slot].assetId ? () => removeImage(slot) : undefined} />
     <TextField label="Image description" value={draft.artwork[slot].alt} max={1000} disabled={locked} target={altTarget} onChange={alt => update(content => { content.artwork[slot].alt = alt; })} />

@@ -232,7 +232,7 @@ for (const width of [390, 1280]) for (const theme of ["light", "dark"] as const)
     test("complete event fields and client media input retain one confirmed identity through later edits", async ({ page }, info) => {
       const control = await open(page, theme); await ready(page);
       const headerSave = await page.locator("[data-admin-save-button]").boundingBox();
-      expect(headerSave!.height).toBeGreaterThanOrEqual(44);
+      expect(headerSave!.height).toBeGreaterThanOrEqual(width < 768 ? 44 : 38);
       await page.getByRole("button", { name: "Add event", exact: true }).click();
       const dialog = page.getByRole("dialog").filter({ has: page.getByRole("navigation", { name: "Event editor sections" }) });
       await expect(dialog).toHaveAttribute("data-size", "xl");
@@ -249,7 +249,7 @@ for (const width of [390, 1280]) for (const theme of ["light", "dark"] as const)
       await photo(page);
       await page.screenshot({ path: resolve(evidence, "fields-" + info.project.name + "-" + width + "-" + theme + "-" + motion + ".png") });
       const footer = dialog.locator("[data-slot='admin-dialog-footer']");
-      expect(await footer.getByRole("button").evaluateAll((buttons) => buttons.every((button) => button.getBoundingClientRect().height >= 44))).toBe(true);
+      expect(await footer.getByRole("button").evaluateAll((buttons, least) => buttons.every((button) => button.getBoundingClientRect().height >= least), width < 768 ? 44 : 38)).toBe(true);
       await done(page);
       const started = Date.now(), button = await save(page);
       expect(Date.now() - started).toBeGreaterThanOrEqual(370);

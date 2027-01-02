@@ -12,11 +12,13 @@ import { Shimmer } from "@/components/admin/ui/Shimmer";
 import { useDelayedLoading } from "@/components/admin/ui/useDelayedLoading";
 import { useUnsavedGuard } from "@/components/admin/ui/useUnsavedGuard";
 import { Button } from "@/components/ui/button";
+import "./contact-editor.css";
 import ContactPageCanvas, { type ContactCanvasTarget } from "./ContactPageCanvas";
 import { buildContactPagePayload, buildContactProfilePayload, emptyContactDraft, validateContactDraft, type ContactDraft, type ContactValidationErrors } from "@/lib/contact-admin";
 import type { ContactEditorSaveRequest, ContactEditorSnapshot } from "@/lib/contact-page-editor/contract";
 import type { ContactContent } from "@/lib/queries";
 import { ADMIN_MOTION_DURATIONS } from "@/lib/admin-motion";
+import { AdminLoadError } from "@/components/admin/ui/AdminLoadError";
 
 const sections = { hero: "Page heading", details: "Contact details", social: "Social links" };
 
@@ -237,13 +239,13 @@ export default function ClassicContactEditor() {
 
   return <AdminPage className="cc-root">
     <AdminPageHeader eyebrow="Public website" title="Contact" description="Tap what you want to edit." actions={<div ref={pageActions}>{unconfirmed ? <div className="cc-confirm-actions"><span>Confirm the previous save before editing.</span><Button type="button" disabled={saving} onClick={() => void save()}>{saving ? "Saving…" : "Confirm save"}</Button></div> : <AdminSaveActions state={state} onSave={() => void save()} stackOnMobile />}</div>} />
-    {error && <div role="alert" className="cc-error">{error}</div>}
+    {error && (loading || loaded) && <div role="alert" className="cc-error">{error}</div>}
     {conflict && <div className="cc-error" role="region" aria-label="Review latest Contact page"><p>Another editor saved this page. Your draft is still here.</p><Button variant="outline" onClick={() => setReviewConflict(true)}>Review latest version</Button><Button variant="outline" onClick={() => setDiscardConflict(true)}>Discard draft and load latest</Button></div>}
     <section className="cc-preview" aria-label="Contact page canvas">
       <div className="cc-preview-toolbar"><span>What visitors see</span><PreviewToggle value={device} onChange={setDevice} /></div>
       <div className="cc-loading-region" data-admin-loading-region="" data-phase={loadingView.phase} aria-busy={loadingView.phase !== "content"}>
         <div className="cc-preview-content" data-admin-content-layer="" data-visible={loadingView.showContent} inert={!loadingView.showContent} aria-hidden={!loadingView.showContent || undefined}>
-          {loading || loaded ? preview : <div role="alert" className="cc-error">{error || "Unable to load contact content"}<Button variant="outline" onClick={() => void load()}>Try again</Button></div>}
+          {loading || loaded ? preview : <AdminLoadError bare message={error || "Unable to load contact content"} onRetry={() => void load()} />}
         </div>
         {loadingView.showSkeleton && <div className="cc-loading-layer" data-admin-skeleton-layer="" aria-hidden="true"><Shimmer className="cc-loading-shimmer" /></div>}
         <span className="sr-only" role="status">{loadingView.phase !== "content" ? "Loading Contact page" : "Contact page loaded"}</span>

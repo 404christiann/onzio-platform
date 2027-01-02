@@ -21,7 +21,7 @@ export default function PaymentsPage() {
 
 function PaymentsSkeleton() {
   return (
-    <AdminPage className="max-w-4xl">
+    <AdminPage>
       <AdminPageHeader title="Payments" description="Subscription and billing." />
       <PaymentStatusSkeleton />
     </AdminPage>
@@ -72,7 +72,7 @@ async function PaymentsPageContent() {
   const priceLabel = await getConfiguredStripePriceLabel(club.stripePriceId);
 
   return (
-    <AdminPage className="max-w-4xl">
+    <AdminPage>
       <AdminPageHeader
         title="Payments"
         description={`${club.name} subscription and billing.`}

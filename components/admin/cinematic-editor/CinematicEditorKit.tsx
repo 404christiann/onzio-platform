@@ -14,6 +14,7 @@ import NativeImage from "@/components/ResilientNativeImage";
 import { Button } from "@/components/ui/button";
 import { ADMIN_MOTION_DURATIONS } from "@/lib/admin-motion";
 import styles from "./CinematicEditorKit.module.css";
+import segmented from "@/components/admin/ui/segmented.module.css";
 
 /** Presentational pieces shared by the cinematic page editors. None of them load, validate or save data. */
 export const kit = styles;
@@ -92,8 +93,8 @@ export function EditorSwitch({ label, checked, disabled, onChange, offBadge }: {
 export function EditorSegmented<T extends string>({ label, value, options, onChange, disabled }: {
   label: string; value: T; options: readonly { value: T; label: string }[]; onChange: (value: T) => void; disabled?: boolean;
 }) {
-  return <div className={styles.segmented} role="group" aria-label={label}>
-    {options.map(option => <button key={option.value} type="button" aria-pressed={value === option.value} disabled={disabled} onClick={() => onChange(option.value)}>{option.label}</button>)}
+  return <div className={segmented.group} role="group" aria-label={label}>
+    {options.map(option => <button key={option.value} type="button" className={segmented.option} aria-pressed={value === option.value} disabled={disabled} onClick={() => onChange(option.value)}>{option.label}</button>)}
   </div>;
 }
 

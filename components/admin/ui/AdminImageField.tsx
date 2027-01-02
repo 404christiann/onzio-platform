@@ -18,6 +18,8 @@ export type AdminImageUploadResult = boolean | { error: string };
 
 export type AdminImageFieldProps = AdminImageRules & {
   label: string;
+  /** The box around the field already shows this name: keep the label for screen readers only. */
+  hideLabel?: boolean;
   previewUrl?: string | null;
   initials?: string;
   size?: 64 | 72 | 96;
@@ -34,6 +36,7 @@ export type AdminImageFieldProps = AdminImageRules & {
 
 export function AdminImageField({
   label,
+  hideLabel = false,
   previewUrl,
   initials = "?",
   size = 72,
@@ -123,7 +126,7 @@ export function AdminImageField({
 
   return (
     <div className={styles.field} data-admin-image-field="" data-shape={shape}>
-      <label className={styles.label}>{label}</label>
+      <label className={hideLabel ? "sr-only" : styles.label}>{label}</label>
       <div className={styles.controls}>
         <div
           className={styles.drop}
@@ -153,11 +156,11 @@ export function AdminImageField({
                   fill
                   sizes={`${size}px`}
                   className={styles.photo}
-                  fallback={<span className={styles.initials}>{initials}</span>}
+                  fallback={<span className={styles.initials} data-long={initials.length > 3 || undefined}>{initials}</span>}
                 />
               </span>
             ) : (
-              <span className={styles.initials} data-admin-image-initials="">{initials}</span>
+              <span className={styles.initials} data-long={initials.length > 3 || undefined} data-admin-image-initials="">{initials}</span>
             )}
             {busy && (
               <span className={styles.pending} data-admin-image-pending="">
