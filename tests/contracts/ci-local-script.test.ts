@@ -1,6 +1,6 @@
 import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterAll, describe as baseDescribe, expect, it } from "vitest";
@@ -268,6 +268,7 @@ function makeHarness(label: string, edit: (script: string) => string = (s) => s)
     `[[ "$name $1" == "npm ci" && -e ${base}/appear-during-npm-ci ]] && echo c1 > ${base}/containers`,
     `[[ "$name $1" == "supabase start" && -e ${base}/slow-start ]] && sleep 20`,
     `[[ -e ${base}/fail && "$name $*" == "$(cat ${base}/fail)" ]] && exit 1`,
+    `[[ "$name $1" == "supabase start" ]] && ls -l supabase/config.toml > ${base}/mode`,
     'case "$name $1" in',
     '  "supabase status")',
     '    printf \'%s\\n\' \'API_URL="http://127.0.0.1:54321"\' \'ANON_KEY="stub-anon"\' \'SERVICE_ROLE_KEY="stub-service"\' \\',
@@ -327,6 +328,9 @@ describe("ci-local.sh end to end against stubbed commands", () => {
     expect(readFileSync(join(h.logDir, "summary.txt"), "utf8")).toMatch(/cleanup\s+PASS/);
     expect(h.calls()).toContain("supabase stop --no-backup");
     expect(readdirSync(r.tmp)).toEqual([]); // worktree and temp root removed
+    // Supabase containers read mounted checkout files (the email template) as another user.
+    expect(readFileSync(join(h.base, "mode"), "utf8")).toMatch(/^-rw-r--r--/);
+    for (const log of readdirSync(h.logDir)) expect(statSync(join(h.logDir, log)).mode & 0o077, log).toBe(0);
   });
 
   it("refuses to run when an array gains an entry main() would not execute", () => {
@@ -394,7 +398,7 @@ describe("ci-local.sh end to end against stubbed commands", () => {
     }
     const dbEnv = h.envs()["npm run test:db"];
     expect(dbEnv).toContain("SUPABASE_TEST_URL=http://127.0.0.1:54321");
-    expect(h.envs()["npm run test:unit"]).not.toMatch(/^SUPABASE_/m);
+    expect(h.envs()["npm run test:unit"]).not.toMatch(/^SUPABASE_(?!TELEMETRY_DISABLED=1$)/m);
     for (const value of Object.values(SECRETS)) expect(r.out).not.toContain(value);
   });
 });

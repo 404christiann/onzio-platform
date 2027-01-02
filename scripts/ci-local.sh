@@ -165,7 +165,8 @@ clean_run() {
   while IFS= read -r name; do
     env_allowed "$name" && vars+=("$name=${!name-}")
   done < <(compgen -e)
-  env -i "${vars[@]}" "$@"
+  # telemetry off: an unreachable analytics host makes some Supabase CLI commands exit non-zero
+  env -i "${vars[@]}" DO_NOT_TRACK=1 SUPABASE_TELEMETRY_DISABLED=1 "$@"
 }
 
 # Any env file in the checkout (tracked, since the worktree is fresh) other than *.example.
@@ -210,7 +211,8 @@ run_step() {
   local extra=(NO_COLOR=1 CI=true)
   [[ "$mode" == db ]] && extra+=("${DB_ENV[@]}")
   # extra goes through fd 3, not `env NAME=value`, so the values never appear in a process argument list
-  (cd "$WT" && clean_run bash -c \
+  # (umask: containers read mounted files such as the sign-in email template as another user)
+  (umask 022; cd "$WT" && clean_run bash -c \
     'while IFS= read -r pair; do export "$pair"; done <&3; exec 3<&-; exec bash -c "$1"' ci-local "$cmd" \
     3< <(printf '%s\n' "${extra[@]}")) >"$log" 2>&1
   rc=$?
@@ -390,7 +392,7 @@ main() {
 
   echo "ci-local: $sha"
   echo "ci-local: logs in $LOG_DIR"
-  git -C "$REPO" worktree add --detach "$WT" "$sha" >"$LOG_DIR/worktree.log" 2>&1 \
+  (umask 022; git -C "$REPO" worktree add --detach "$WT" "$sha") >"$LOG_DIR/worktree.log" 2>&1 \
     || { echo "ci-local: could not create the temporary worktree; see $LOG_DIR/worktree.log" >&2; exit 1; }
   # The command lists live in this file, so they match the sha's workflows only if this IS the sha's copy.
   cmp -s "$here/$(basename "${BASH_SOURCE[0]}")" "$WT/scripts/ci-local.sh" \
