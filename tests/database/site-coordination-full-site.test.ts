@@ -8,7 +8,7 @@ import { promisify } from "node:util";
 import { Client } from "pg";
 import { z } from "zod";
 import { chmod, mkdtemp, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { academySchemaFingerprint, academyTenantFingerprint } from "../helpers/academy-coordination-content";
 import { coordinationProofTenant } from "../helpers/coordination-proof-identity";
 import { CLUB_IDS, USER_IDS } from "../fixtures/entities";
@@ -408,7 +408,12 @@ it.each(["seeded Alpha club", "test club whose slug is derived from another club
       // Deliberately not the real baseline: even a broken ownership check could not commit a deletion.
       baseline: { scope: "base", protectedSha256: "0".repeat(64), immutableTrigger: "O" },
     }), { mode: 0o600 });
-    await expect(recoverCoordinationProof(recoveryFile)).rejects.toThrow("Recovery target is not its disposable club");
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      await expect(recoverCoordinationProof(recoveryFile)).rejects.toThrow("Recovery target is not its disposable club");
+      const messages = errorSpy.mock.calls.map(call => String(call[0]));
+      expect(messages).toEqual([expect.stringContaining(`club ${clubId} is not a proof club and must not be removed`)]);
+    } finally { errorSpy.mockRestore(); }
     expect(await owned()).toEqual(before);
     expect((await journalStage(recoveryFile)).stage).toBe("cleanup-failed");
   } catch (error) { failures.push(error); }

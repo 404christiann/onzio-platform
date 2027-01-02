@@ -134,8 +134,7 @@ not reset the database for this.
 ### Leftover coordination proof clubs
 
 - A proof run that crashes, or whose cleanup fails, leaves its synthetic test
-  club (slug `coordination-proof-<32 hex>`; legacy runs used `pilot`, e.g. the
-  Dec 2 club 62c32eb8) and its `site_coordination_<32 hex>` schema behind. Its
+  club (slug `coordination-proof-<32 hex>`; legacy runs used `pilot`) and its `site_coordination_<32 hex>` schema behind. Its
   recovery journal is ``<tmpdir>/onzio-academy-proof-<random>/recovery.json``,
   where `<tmpdir>` is the real path of the OS temp directory
   (`realpath(os.tmpdir())`: under `$TMPDIR` on macOS, where `/var` is a link to
@@ -164,7 +163,9 @@ not reset the database for this.
 
 - Try recovery first, after confirming the owner pid in the journal is dead:
   `npx tsx scripts/recover-pilot-site-coordination.ts --recovery "$(node -p 'require("fs").realpathSync(require("os").tmpdir())')/onzio-academy-proof-<random>/recovery.json"`
-  (this runs `recoverCoordinationProof`).
+  (this runs `recoverCoordinationProof`). If several are left over, recover the
+  newest first: "Unrelated club inventory changed ..." can just mean that a
+  newer leftover is still there.
 - If recovery refuses because of baseline drift ("... changed during ..." or
   "Alpha/Bravo changed ..."), removal is a manual step on the local dev DB
   only, never prod, done by someone who has checked the rows first. There is

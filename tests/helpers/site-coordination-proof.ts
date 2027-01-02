@@ -115,6 +115,7 @@ async function cleanRecordedProof(file: string, input: RecoveryRecord, statement
   let started = false;
   const failures: unknown[] = [];
   let observedSlug: string | undefined;
+  let notProofClub = false;
   try {
     // Inside the guarded try so a failed journal write still reaches the single leftover warning below.
     // A failed write skips the database work entirely, exactly as when it used to throw first.
@@ -128,6 +129,7 @@ async function cleanRecordedProof(file: string, input: RecoveryRecord, statement
       assert.deepEqual((await db.query("select tgenabled from pg_trigger where tgrelid='onzio.presentation_documents'::regclass and tgname='presentation_documents_immutable'")).rows, [{ tgenabled: record.baseline.immutableTrigger }]);
       const clubs = (await db.query("select id,kind,slug from onzio.clubs where id=$1", [record.clubId])).rows;
       observedSlug = clubs[0]?.slug;
+      notProofClub = clubs.length > 0 && (clubs[0].kind !== "test" || !ownedCoordinationProofTenant(record.clubId, clubs[0].slug));
       const schemas = (await db.query("select obj_description(oid,'pg_namespace') as owner from pg_namespace where nspname=$1", [record.schema])).rows;
       if (clubs.length || schemas.length) {
         // Only the club's derived identity or the legacy pilot identity counts as proof-owned.
@@ -161,7 +163,9 @@ async function cleanRecordedProof(file: string, input: RecoveryRecord, statement
   if (started) try { await db.end(); } catch (error) { failures.push(error); }
   if (failures.length) {
     try { await writeRecovery(file, { ...record, stage: "cleanup-failed" }); } catch (error) { failures.push(error); }
-    warnLeftoverProof(record.clubId, record.schema, file, observedSlug ?? knownSlug);
+    // A club that fails the ownership check is not a leftover, so never point anyone at removing it.
+    if (notProofClub) console.error(`coordination proof recovery refused: club ${record.clubId} is not a proof club and must not be removed; nothing was deleted; recovery journal ${file}`);
+    else warnLeftoverProof(record.clubId, record.schema, file, observedSlug ?? knownSlug);
     if (failures.length === 1) throw failures[0];
     throw new AggregateError(failures, "Coordination recovery failed");
   }
