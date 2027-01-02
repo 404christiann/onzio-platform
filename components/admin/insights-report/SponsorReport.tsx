@@ -355,7 +355,7 @@ export function SponsorReport({
               ))}
             </AdminSelect>
           </label>
-          <button type="submit" className={`${buttonVariants({ variant: "outline" })} min-h-11 px-4 text-base`}>
+          <button type="submit" className={buttonVariants({ variant: "outline", className: "min-h-11 px-4 text-base" })}>
             Show
           </button>
         </form>

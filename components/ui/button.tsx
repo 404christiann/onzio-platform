@@ -5,7 +5,7 @@ import { cn } from "@/lib/utils";
 
 // Every size grows to a 44px touch target on phones, and the standard size is the 38px the admin's Save buttons use, so
 // buttons that sit side by side are the same height with the same corners.
-const buttonVariants = cva(
+const buttonStyles = cva(
   "admin-press inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-[10px] text-sm font-medium transition-all disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg:not([class*='size-'])]:size-4 shrink-0 [&_svg]:shrink-0 outline-none focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px] aria-invalid:ring-destructive/20 aria-invalid:border-destructive",
   {
     variants: {
@@ -42,8 +42,12 @@ const buttonVariants = cva(
   }
 );
 
+// Merged here, so a caller's size (such as `min-h-11` beside a text box) replaces the button's own instead of competing with it.
+// Pass extra classes as `className`; classes added around the result are not merged.
+const buttonVariants = (props?: Parameters<typeof buttonStyles>[0]) => cn(buttonStyles(props));
+
 type ButtonProps = ButtonPrimitive.Props &
-  VariantProps<typeof buttonVariants> & {
+  VariantProps<typeof buttonStyles> & {
     ref?: React.RefObject<HTMLButtonElement | null>;
   };
 
@@ -51,7 +55,7 @@ function Button({ className, variant, size, ...props }: ButtonProps) {
   return (
     <ButtonPrimitive
       data-slot="button"
-      className={cn(buttonVariants({ variant, size, className }))}
+      className={buttonVariants({ variant, size, className })}
       {...props}
     />
   );

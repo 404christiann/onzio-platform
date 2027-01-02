@@ -54,7 +54,7 @@ function MonthForm({
             ))}
           </AdminSelect>
         </div>
-        <button type="submit" className={`${buttonVariants({ variant: "outline" })} min-h-11 px-4 text-base`}>
+        <button type="submit" className={buttonVariants({ variant: "outline", className: "min-h-11 px-4 text-base" })}>
           Show
         </button>
       </div>
@@ -101,7 +101,7 @@ export function ClassicSponsorInsights({
         }
         actions={
           count === 0 ? null : (
-            <Link href={reportHref(report.month)} className={`${buttonVariants()} min-h-11 px-4 text-base`}>
+            <Link href={reportHref(report.month)} className={buttonVariants({ className: "min-h-11 px-4 text-base" })}>
               Printable report
             </Link>
           )

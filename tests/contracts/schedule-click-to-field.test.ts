@@ -46,11 +46,11 @@ const dialog = (section: string, key = K1, f: FormState = form()) => renderToSta
 }));
 const stampsIn = (markup: string) => [...markup.matchAll(new RegExp(`${EDIT_TARGET_ATTRIBUTE}="([^"]+)"`, "g"))].map(match => match[1]);
 const id = (key: string, section: string, field: string) => `schedule.${section}.row:${editTargetRowId(key)}.${field}`;
-/** The markup from one stamped control on, enough to see which control it is. */
-const around = (markup: string, target: string) => {
+/** The markup from one stamped control on, enough to see which control it is. `before` reaches back past a control's own class text. */
+const around = (markup: string, target: string, before = 160) => {
   const at = markup.indexOf(`${EDIT_TARGET_ATTRIBUTE}="${target}"`);
   expect(at, target).toBeGreaterThan(-1);
-  return markup.slice(Math.max(0, at - 700), at + 700);
+  return markup.slice(Math.max(0, at - before), at + 700);
 };
 
 describe("Schedule registry", () => {
@@ -160,7 +160,7 @@ describe("Schedule Match Summary controls", () => {
     expect(around(markup, `schedule.summary.row:${K1}-1.statOpponent`)).toMatch(/value="4"/);
     expect(around(markup, `schedule.summary.row:${K1}-0.officialName`)).toMatch(/Name<\/span>[\s\S]*value="R"/);
     expect(around(markup, `schedule.summary.row:${K1}-1.kitColor`)).toMatch(/Color<\/span>[\s\S]*value="Black"/);
-    expect(around(markup, `schedule.summary.row:${K1}-0.eventTeam`)).toMatch(/<select[^>]*>[\s\S]*Rose City FC/);
+    expect(around(markup, `schedule.summary.row:${K1}-0.eventTeam`, 700)).toMatch(/<select[^>]*>[\s\S]*Rose City FC/);
   });
   it("an empty summary still stamps the four groups and the six lineup boxes; no row fields", () => {
     const empty = dialog("summary", K1, form({ summary: { ...summary, events: [], stats: [], officials: [], kit: [] } }));
