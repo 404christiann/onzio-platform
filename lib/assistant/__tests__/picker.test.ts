@@ -5,6 +5,7 @@ import { buildChange } from "@/lib/assistant/form-change";
 import {
   addPending,
   choicesFor,
+  recheckPending,
   searchOptions,
   settingsChangeFor,
   statusChangeFor,
@@ -114,6 +115,20 @@ describe("the change object", () => {
     expect(keys).toEqual(["participant_name", "school", "contact_email", "allergies"]);
   });
 
+  it("keeps what someone else attached since, for waivers and ways to pay", () => {
+    const now = data({ waiver_ids: ["theirs", "old"], payment_method_ids: ["theirs"], collect_payment: true });
+    expect(settingsChangeFor(now, [
+      { field: "waivers", add: ["mine"], remove: ["old"] },
+      { field: "paymentMethods", add: ["mine", "theirs"], remove: [] },
+    ])).toMatchObject({ set: [{ waiverIds: ["theirs", "mine"] }, { methodIds: ["theirs", "mine"] }] });
+  });
+
+  it("works a move out on the order the form has now", () => {
+    const now = data({ fields: [question("new", "New"), ...data().form.draft.fields] });
+    expect(build(now, [{ field: "question.move", key: "school", after: "participant_name" }]).fields.map((field) => field.field_key))
+      .toEqual(["new", "participant_name", "school", "contact_email", "size"]);
+  });
+
   it("moves to the top, and after the last question", () => {
     const order = (item: PendingItem) => build(data(), [item]).fields.map((field) => field.field_key);
     expect(order({ field: "question.move", key: "school", after: null })[0]).toBe("school");
@@ -124,5 +139,36 @@ describe("the change object", () => {
     for (const kind of ["open", "close", "archive"] as const) {
       expect(parseAssistantChange(statusChangeFor(data(), kind))).toEqual({ version: 1, formId: FORM, kind });
     }
+  });
+});
+
+describe("picks on a form that changed since", () => {
+  const dropdown = (options: string[]): FormFieldDraft => ({ ...question("size", "Shirt size"), field_type: "dropdown", options });
+  const check = (now: PickerForm, item: PendingItem) => recheckPending(data(), now, [{ field: "title", value: "New" }, item]);
+
+  it("drops a pick whose question or price is gone, says so, and keeps the rest", () => {
+    const now = data({ fields: EMPTY_FORM_DRAFT.fields });
+    for (const item of [
+      { field: "question.remove", key: "size" },
+      { field: "question.update", key: "size", required: true },
+      { field: "question.move", key: "contact_email", after: "size" },
+      { field: "price.update", priceId: PRICE, amountCents: 5 },
+    ] satisfies PendingItem[]) {
+      const { kept, dropped } = check(now, item);
+      expect(kept).toEqual([{ field: "title", value: "New" }]);
+      expect(dropped).toHaveLength(1);
+    }
+  });
+
+  it("drops new choices when the question's choices changed after staff saw them", () => {
+    const item: PendingItem = { field: "question.update", key: "size", options: ["S", "M", "L"], optionsSeen: ["S", "M"] };
+    expect(check(data({ fields: [dropdown(["S", "M"])] }), item).dropped).toEqual([]);
+    expect(check(data({ fields: [dropdown(["S", "M", "XL"])] }), item).dropped).toEqual(["Change question: Shirt size: its choices are different now."]);
+  });
+
+  it("never sends what staff saw, only what they want", () => {
+    const now = data({ fields: [dropdown(["S", "M"])] });
+    const change = settingsChangeFor(now, [{ field: "question.update", key: "size", options: ["S"], optionsSeen: ["S", "M"] }]);
+    expect(parseAssistantChange(change)).toEqual(change);
   });
 });

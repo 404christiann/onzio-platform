@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   formatFormDate,
+  formatLastDay,
   formatFormMoment,
   formAvailability,
   formDateFromInstant,
@@ -54,6 +55,8 @@ describe("a stored moment after the club's time zone was corrected", () => {
     expect(formatFormDate(closes, "close", WEST)).toBe("March 14, 2027");
     expect(formDateFromInstant(closes, "close", EAST)).toBeNull();
     expect(formatFormDate(closes, "close", EAST)).toBe("March 15, 2027, 3:00 AM Eastern Time");
+    expect(formatLastDay(closes, WEST)).toBe("through March 14, 2027");
+    expect(formatLastDay(closes, EAST)).toBe("until March 15, 2027, 3:00 AM Eastern Time");
     expect(formatFormMoment(closes, WEST)).toBe("March 15, 2027, 12:00 AM Pacific Time");
   });
 

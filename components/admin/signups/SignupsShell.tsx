@@ -23,6 +23,15 @@ const SECTIONS = [
   { href: "/admin/signups/payment-methods", label: "Ways to pay" },
 ] as const;
 
+/** On a narrow phone the row scrolls sideways. Start with the current tab in view, without moving the page. */
+function showTab(tab: HTMLElement | null) {
+  const row = tab?.closest("ul");
+  if (!tab || !row) return;
+  const [view, box] = [row.getBoundingClientRect(), tab.getBoundingClientRect()];
+  if (box.right > view.right) row.scrollLeft += box.right - view.right;
+  else if (box.left < view.left) row.scrollLeft -= view.left - box.left;
+}
+
 export function SignupsSectionNav({ showWaivers = true, showAssistant = false }: { showWaivers?: boolean; showAssistant?: boolean }) {
   const pathname = usePathname() ?? "";
   const sections = [
@@ -37,6 +46,7 @@ export function SignupsSectionNav({ showWaivers = true, showAssistant = false }:
           return (
             <li key={section.href}>
               <Link
+                ref={current ? showTab : undefined}
                 href={section.href}
                 aria-current={current ? "page" : undefined}
                 className={cn(

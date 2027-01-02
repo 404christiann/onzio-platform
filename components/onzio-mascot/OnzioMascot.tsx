@@ -54,7 +54,7 @@ export function OnzioMascot({ kind, mood }: { kind: MascotKind; mood: MascotMood
           {picture(ballShadow, styles.ballShadow, { "data-shadow": "" })}
           <span className={styles.dot} data-dot="" />
           <span className={styles.dot} data-dot="" />
-          <span className={`${styles.layer} ${styles.ballStage}`} data-stage="" style={{ transformOrigin: `${(BALL.x / 3.72).toFixed(2)}% ${(BALL.y / 3.72).toFixed(2)}%` }}>
+          <span className={styles.layer} data-stage="" style={{ transformOrigin: `${(BALL.x / 3.72).toFixed(2)}% ${(BALL.y / 3.72).toFixed(2)}%` }}>
             <span className={`${styles.layer} ${styles.ballBody}`} data-body="">
               {picture(ballPicture, "")}
               <Eyes box={372} ink="#1b1b1b" />

@@ -87,6 +87,15 @@ export function formatFormDate(instant: string, edge: FormDateEdge, timeZone: st
 
 export type FormDates = { opensAt: string | null; closesAt: string | null };
 
+/**
+ * "through March 14, 2027", or "until March 15, 2027, 3:00 AM Eastern Time" for a moment that is not the end of a day:
+ * that one already names its time and zone, and the form closes at it.
+ */
+export function formatLastDay(closesAt: string, timeZone: string): string {
+  const word = formDateFromInstant(closesAt, "close", timeZone) === null ? "until" : "through";
+  return `${word} ${formatFormDate(closesAt, "close", timeZone)}`;
+}
+
 /** Where a form stands for families, before its programs, tryouts and spots are considered. */
 export type FormAvailability = "draft" | "scheduled" | "open" | "closed" | "closed_by_date" | "archived";
 

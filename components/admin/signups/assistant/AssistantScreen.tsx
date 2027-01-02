@@ -10,15 +10,19 @@ import { createOperationTracker, signupsRequest } from "@/components/admin/signu
 import { OnzioMascot } from "@/components/onzio-mascot/OnzioMascot";
 import { useLoaded } from "@/hooks/useLoaded";
 import { trackAdminEvent } from "@/lib/admin-analytics";
+import { failureMeaning } from "@/lib/assistant/answers";
 import type { AssistantCard } from "@/lib/assistant/card";
 import type { AssistantChange } from "@/lib/assistant/change-schema";
 import type { HistoryItem } from "@/lib/assistant/service";
 import {
   addPending,
   choicesFor,
+  MAX_PENDING,
   pendingText,
+  recheckPending,
   settingsChangeFor,
   statusChangeFor,
+  subjectOf,
   type ChoiceId,
   type PendingItem,
   type PickerForm,
@@ -46,6 +50,8 @@ type CardStep = Preview & {
   note: string | null;
 };
 type Step = { at: "form" } | { at: "choice" } | { at: "edit"; choice: SettingChoice } | CardStep;
+
+const CHANGED = "This form changed while you were looking, so nothing was applied.";
 
 type ConflictBody = { fresh?: Preview | null; reason?: { message?: string } | null } | null;
 
@@ -107,16 +113,26 @@ export function AssistantScreen({ forms, canEdit, userId, timeZone, mascot }: {
   const [started, setStarted] = useState(false);
   const [operations] = useState(createOperationTracker);
 
-  const undo = useAssistantUndo((actionId) => {
-    const undone = step.at === "card" && step.actionId === actionId ? step.card : history.data?.find((item) => item.id === actionId)?.card;
-    if (undone) trackAdminEvent("admin_assistant_change", { kind: undone.kind, outcome: "undone" });
-    setStep((now) => {
-      if (now.at === "card" && now.actionId === actionId) return { ...now, phase: "undone", note: null };
-      // The form under an open editor just changed.
-      return now.at === "edit" && undone?.formId === data?.form.id ? { at: "choice" } : now;
-    });
-    void afterWrite(undone?.formId);
+  const undo = useAssistantUndo({
+    onDone: (actionId) => {
+      const undone = cardOf(actionId);
+      if (undone) trackAdminEvent("admin_assistant_change", { kind: undone.kind, outcome: "undone" });
+      setStep((now) => (now.at === "card" && now.actionId === actionId ? { ...now, phase: "undone", note: null } : now));
+      formMoved(undone?.formId);
+    },
+    // Refused because the form changed again, most likely: show it, and the history, as they are now.
+    onRefused: (actionId) => formMoved(cardOf(actionId)?.formId),
   });
+
+  function cardOf(actionId: string): AssistantCard | undefined {
+    return step.at === "card" && step.actionId === actionId ? step.card : history.data?.find((item) => item.id === actionId)?.card;
+  }
+
+  /** A form changed under the screen. An editor open on it starts over from the list of changes. */
+  function formMoved(formId: string | undefined) {
+    if (formId === data?.form.id) setStep((now) => (now.at === "edit" ? { at: "choice" } : now));
+    void afterWrite(formId);
+  }
 
   function go(next: Step) {
     setStarted(true);
@@ -124,8 +140,10 @@ export function AssistantScreen({ forms, canEdit, userId, timeZone, mascot }: {
     setStep(next);
   }
 
+  const fetchForm = (formId: string) => signupsRequest<PickerForm>(`/api/admin/signups/forms/${formId}`);
+
   async function readForm(formId: string) {
-    const result = await signupsRequest<PickerForm>(`/api/admin/signups/forms/${formId}`);
+    const result = await fetchForm(formId);
     if (result.ok) setData(result.data);
     return result;
   }
@@ -146,31 +164,77 @@ export function AssistantScreen({ forms, canEdit, userId, timeZone, mascot }: {
     go({ at: "choice" });
   }
 
-  /** Asks the server for the card. The picks are kept as they are until it answers. */
-  async function preview(change: AssistantChange, picks: PendingItem[]) {
-    setBusy(true);
-    setError(null);
+  /** Asks the server for the card of one change object. An error comes back as a sentence. */
+  async function requestCard(change: AssistantChange): Promise<Preview | string> {
     const operationId = operations.idFor("preview", change);
     const result = await signupsRequest<Preview>("/api/admin/signups/assistant/preview", { method: "POST", body: { change, operationId } });
-    setBusy(false);
-    if (!result.ok) return setError([result.message, ...result.issues.map((issue) => issue.message)].join(" "));
+    if (!result.ok) return [result.message, ...result.issues.map((issue) => issue.message)].join(" ");
     operations.settle();
-    setPending(picks);
+    return result.data;
+  }
+
+  function showCard(preview: Preview, note: string | null = null) {
     undo.clear();
-    trackAdminEvent("admin_assistant_change", { kind: change.kind, outcome: "previewed" });
-    go({ at: "card", ...result.data, phase: "ready", note: null });
+    trackAdminEvent("admin_assistant_change", { kind: preview.card.kind, outcome: "previewed" });
+    go({ at: "card", ...preview, phase: "ready", note });
+  }
+
+  async function previewStatus(change: AssistantChange) {
+    setBusy(true);
+    setError(null);
+    const preview = await requestCard(change);
+    setBusy(false);
+    if (typeof preview === "string") setError(preview);
+    else showCard(preview);
+  }
+
+  /**
+   * The card for what staff picked, on the form as it is this moment. The change object holds whole lists and places, so
+   * it is made from a fresh copy, and made again if the form changed before the server worked out the card.
+   */
+  async function previewPicks(picks: PendingItem[], seen: PickerForm, note: string | null = null) {
+    setBusy(true);
+    setError(null);
+    const stop = (message: string) => {
+      setBusy(false);
+      // After a conflict the card on screen is out of date, so there is nothing to stay on.
+      if (note) go({ at: "choice" });
+      setError(note ? `${CHANGED} ${message}` : message);
+    };
+    let read = await fetchForm(seen.form.id);
+    for (let turn = 0; turn < 3; turn += 1) {
+      if (!read.ok) return stop(read.message);
+      const now = read.data;
+      const { kept, dropped } = recheckPending(seen, now, picks);
+      if (dropped.length > 0) {
+        setData(now);
+        setPending(kept);
+        go({ at: "choice" });
+        return stop(`${note ? "" : "Someone changed this form. "}Pick this again. ${dropped.join(" ")}`);
+      }
+      const preview = await requestCard(settingsChangeFor(now, picks));
+      if (typeof preview === "string") return stop(preview);
+      read = await fetchForm(seen.form.id);
+      if (read.ok && read.data.form.revision === now.form.revision) {
+        setBusy(false);
+        setData(now);
+        setPending(picks);
+        return showCard(preview, note);
+      }
+    }
+    stop("Someone is changing this form right now. Try again in a moment.");
   }
 
   function pickChoice(id: ChoiceId) {
     if (!data) return;
-    if (id === "open" || id === "close" || id === "archive") void preview(statusChangeFor(data, id), []);
+    if (id === "open" || id === "close" || id === "archive") void previewStatus(statusChangeFor(data, id));
     else go({ at: "edit", choice: id });
   }
 
-  function pickItem(item: PendingItem, next: "card" | "more") {
+  function takePicks(picks: PendingItem[], next: "card" | "more") {
     if (!data) return;
-    const picks = addPending(pending, item);
-    if (next === "card") return void preview(settingsChangeFor(data, picks), picks);
+    if (picks.length > MAX_PENDING) return setError(`One card takes up to ${MAX_PENDING} changes. Go back and apply those first, or remove one.`);
+    if (next === "card" && picks.length > 0) return void previewPicks(picks, data);
     setPending(picks);
     go({ at: "choice" });
   }
@@ -188,16 +252,26 @@ export function AssistantScreen({ forms, canEdit, userId, timeZone, mascot }: {
       trackAdminEvent("admin_assistant_change", { kind: from.card.kind, outcome: result.data.status });
       return afterWrite(from.card.formId);
     }
-    if (result.status === 0 || result.status >= 500) {
+    const meaning = failureMeaning(result);
+    if (meaning === "lost") {
       return setStep({ ...from, phase: "unconfirmed", note: "We couldn't confirm this. Check again to see if it went through. It won't be applied twice." });
+    }
+    if (meaning === "unheard") {
+      return setStep(from.phase === "unconfirmed"
+        ? { ...from, note: `We still can't tell if this went through. ${result.message}` }
+        : { ...from, phase: "ready", note: `Nothing was applied. ${result.message}` });
     }
     if (result.code !== "ASSISTANT_CONFLICT") return setStep({ ...from, phase: "stuck", note: result.message });
     trackAdminEvent("admin_assistant_change", { kind: from.card.kind, outcome: "conflicted" });
+    void afterWrite(from.card.formId);
+    if (from.card.kind === "settings" && data) {
+      // The server's fresh card repeats the old change object, whole lists included. Work it out again from the picks.
+      return previewPicks(pending, data, `${CHANGED} Here is your change again, next to how the form is now.`);
+    }
     const { fresh, reason } = (result.body as ConflictBody) ?? {};
     setStep(fresh
-      ? { at: "card", ...fresh, phase: "ready", note: "This form changed while you were looking, so nothing was applied. Here is your change again, next to how the form is now." }
-      : { ...from, phase: "stuck", note: `This form changed while you were looking, so nothing was applied. ${reason?.message ?? ""}`.trim() });
-    return afterWrite(from.card.formId);
+      ? { at: "card", ...fresh, phase: "ready", note: `${CHANGED} Here is your change again, next to how the form is now.` }
+      : { ...from, phase: "stuck", note: `${CHANGED} ${reason?.message ?? ""}`.trim() });
   }
 
   function startAgain() {
@@ -253,7 +327,7 @@ export function AssistantScreen({ forms, canEdit, userId, timeZone, mascot }: {
           {data && step.at === "choice" && (
             <>
               {pending.length > 0 && (
-                <button type="button" className={styles.go} aria-disabled={busy} onClick={() => !busy && void preview(settingsChangeFor(data, pending), pending)}>
+                <button type="button" className={styles.go} aria-disabled={busy} onClick={() => !busy && void previewPicks(pending, data)}>
                   {busy ? "Working it out…" : pending.length === 1 ? "Show me the change" : `Show me all ${pending.length} changes`}
                 </button>
               )}
@@ -262,7 +336,7 @@ export function AssistantScreen({ forms, canEdit, userId, timeZone, mascot }: {
           )}
 
           {data && step.at === "edit" && (
-            <ChangeEditor key={step.choice} choice={step.choice} data={data} pending={pending} busy={busy} error={error} onPick={pickItem} onBack={() => go({ at: "choice" })} />
+            <ChangeEditor key={step.choice} choice={step.choice} data={data} pending={pending} busy={busy} error={error} onPick={(item, next) => takePicks(addPending(pending, item), next)} onPutBack={(about, next) => takePicks(pending.filter((item) => subjectOf(item) !== about), next)} onBack={() => go({ at: "choice" })} />
           )}
 
           {step.at !== "edit" && error && <p role="alert" className={styles.problem}>{error}</p>}
@@ -277,7 +351,7 @@ export function AssistantScreen({ forms, canEdit, userId, timeZone, mascot }: {
           )}
         </section>
       )}
-      <AssistantHistory history={history} userId={userId} canEdit={canEdit} undo={undo} shownAbove={step.at === "card" ? step.actionId : null} />
+      <AssistantHistory history={history} userId={userId} timeZone={timeZone} canEdit={canEdit} undo={undo} shownAbove={step.at === "card" ? step.actionId : null} />
       <UndoReopenDialog undo={undo} timeZone={timeZone} />
     </div>
   );

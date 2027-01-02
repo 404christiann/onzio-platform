@@ -31,7 +31,16 @@ export type Choice = {
 
 /** A question's new place is kept as "after which question", because its number depends on the card's other changes. */
 type PendingMove = { field: "question.move"; key: string; after: string | null };
-export type PendingItem = Exclude<SettingsChange, { field: "question.move" }> | PendingMove;
+/** A list is kept as what staff ticked and unticked, so what someone else attached in the meantime stays. */
+type Ticks = { add: string[]; remove: string[] };
+type PendingList = ({ field: "waivers" } & Ticks) | ({ field: "paymentMethods" } & Ticks);
+/** New choices replace the whole list, so they only hold while the question still has the choices staff saw. */
+type PendingQuestionUpdate = Extract<SettingsChange, { field: "question.update" }> & { optionsSeen?: string[] };
+export type PendingItem =
+  | Exclude<SettingsChange, { field: "question.move" | "question.update" | "waivers" | "paymentMethods" }>
+  | PendingMove
+  | PendingList
+  | PendingQuestionUpdate;
 
 /** The most changes one card takes (change-schema.ts). */
 export const MAX_PENDING = 20;
@@ -116,8 +125,8 @@ export function searchOptions<T extends { label: string; keywords?: string }>(op
   });
 }
 
-/** What a change is about. Picking the same thing again replaces the earlier pick; something new never replaces. */
-function subject(item: PendingItem): string | null {
+/** What a change is about, or null for something new. Picking the same thing again replaces the earlier pick; something new never replaces. */
+export function subjectOf(item: PendingItem): string | null {
   switch (item.field) {
     case "price.add":
     case "question.add":
@@ -136,17 +145,49 @@ function subject(item: PendingItem): string | null {
 }
 
 export function addPending(pending: readonly PendingItem[], item: PendingItem): PendingItem[] {
-  const about = subject(item);
+  const about = subjectOf(item);
   const kept = pending.filter((earlier) => {
-    if (about !== null && subject(earlier) === about) return false;
+    if (about !== null && subjectOf(earlier) === about) return false;
     // Moving a question that is now going away would do nothing.
     return !(item.field === "question.remove" && earlier.field === "question.move" && earlier.key === item.key);
   });
   return [...kept, item];
 }
 
+export const sameList = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((value, index) => value === b[index]);
+
+/** The list with what staff ticked and unticked, and everything else as it is now. */
+export function mergedList(now: readonly string[], { add, remove }: Ticks): string[] {
+  return [...now.filter((id) => !remove.includes(id)), ...add.filter((id) => !now.includes(id))];
+}
+
 /**
- * The change object for a settings card. Edits and new questions come first, then moves, worked out on the order the
+ * The picks that still make sense on the form as it is now, and a sentence for each one that does not, because someone
+ * removed or changed what it was about. `seen` is the copy of the form the picks were made on, for the names.
+ */
+export function recheckPending(seen: PickerForm, now: PickerForm, pending: readonly PendingItem[]): { kept: PendingItem[]; dropped: string[] } {
+  const { fields, prices } = now.form.draft;
+  const question = (key: string) => fields.find((field) => field.field_key === key);
+  const kept: PendingItem[] = [];
+  const dropped: string[] = [];
+  for (const item of pending) {
+    let problem: string | null = null;
+    if ((item.field === "price.update" || item.field === "price.remove") && !prices.some((price) => price.id === item.priceId)) {
+      problem = "that price is gone";
+    } else if (item.field === "question.update" || item.field === "question.remove" || item.field === "question.move") {
+      const current = question(item.key);
+      if (!current) problem = "that question is gone";
+      else if (item.field === "question.move" && item.after !== null && !question(item.after)) problem = "the question it was going after is gone";
+      else if (item.field === "question.update" && item.options && !sameList(current.options, item.optionsSeen ?? [])) problem = "its choices are different now";
+    }
+    if (problem === null) kept.push(item);
+    else dropped.push(`${pendingText(seen, item)}: ${problem}.`);
+  }
+  return { kept, dropped };
+}
+
+/**
+ * The change object for a settings card, for the form as `data` has it. Edits and new questions come first, then moves, worked out on the order the
  * server will have by then, then removals, so no change names something an earlier one took away.
  */
 export function settingsChangeFor(data: PickerForm, pending: readonly PendingItem[]): AssistantChange {
@@ -156,7 +197,12 @@ export function settingsChangeFor(data: PickerForm, pending: readonly PendingIte
   for (const item of pending) {
     if (item.field === "question.move") moves.push(item);
     else if (item.field === "question.remove" || item.field === "price.remove") removals.push(item);
-    else edits.push(item);
+    else if (item.field === "waivers") edits.push({ field: "waivers", waiverIds: mergedList(data.form.draft.waiver_ids, item) });
+    else if (item.field === "paymentMethods") edits.push({ field: "paymentMethods", methodIds: mergedList(data.form.draft.payment_method_ids ?? [], item) });
+    else if (item.field === "question.update") {
+      const { optionsSeen: _seen, ...update } = item;
+      edits.push(update);
+    } else edits.push(item);
   }
   let order: (string | null)[] = [
     ...data.form.draft.fields.map((field) => field.field_key),
@@ -172,6 +218,9 @@ export function settingsChangeFor(data: PickerForm, pending: readonly PendingIte
 }
 
 export const statusChangeFor = (data: PickerForm, kind: StatusChoice): AssistantChange => ({ version: 1, formId: data.form.id, kind });
+
+const ticks = ({ add, remove }: Ticks) =>
+  [add.length > 0 && `${add.length} added`, remove.length > 0 && `${remove.length} removed`].filter(Boolean).join(", ");
 
 /** One picked change in a few words, for the list staff build up before they see the card. */
 export function pendingText(data: PickerForm, item: PendingItem): string {
@@ -193,7 +242,7 @@ export function pendingText(data: PickerForm, item: PendingItem): string {
     case "question.remove": return `Remove question: ${question(item.key)}`;
     case "question.move":
       return item.after === null ? `Move to the top: ${question(item.key)}` : `Move ${question(item.key)} after ${question(item.after)}`;
-    case "waivers": return item.waiverIds.length === 0 ? "No waivers" : `Waivers: ${item.waiverIds.length} chosen`;
-    case "paymentMethods": return item.methodIds.length === 0 ? "No ways to pay" : `Ways to pay: ${item.methodIds.length} chosen`;
+    case "waivers": return `Waivers: ${ticks(item)}`;
+    case "paymentMethods": return `Ways to pay: ${ticks(item)}`;
   }
 }

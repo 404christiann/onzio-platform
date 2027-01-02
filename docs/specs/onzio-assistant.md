@@ -430,7 +430,8 @@ history, and the switch in the route manifest and operator script.
 **As built:** the screens follow the Ask Onzio chat on the Onzio website, with its soccer ball mascot. A club whose
 `admin_flags.league` switch is on gets the trophy instead. The switch only picks the mascot. Opening, closing and
 archiving each get a card of their own; every other change can share one, up to 20. The picker sends edits first,
-then moves, then removals (`lib/assistant/picker.ts`).
+then moves, then removals (`lib/assistant/picker.ts`). Waivers and ways to pay are kept as what staff added and
+removed, and the form is read again just before every card, so a change someone else made meanwhile stays.
 
 **Tests:** a browser run of request, card, Apply, Undo; the conflict path; the reopen confirm; keyboard use;
 390 and 1440 pixel widths; replay still off on the new pages; 404 with the switch off.

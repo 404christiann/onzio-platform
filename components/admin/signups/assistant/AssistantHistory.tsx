@@ -2,6 +2,7 @@ import { ChevronDown } from "lucide-react";
 
 import type { Loaded } from "@/hooks/useLoaded";
 import type { HistoryItem } from "@/lib/assistant/service";
+import { clubTimeZoneOrDefault } from "@/lib/club-time";
 
 import styles from "./assistant.module.css";
 import { CardRows } from "./ChangeCard";
@@ -9,17 +10,20 @@ import type { AssistantUndo } from "./useAssistantUndo";
 
 const STATUS = { previewed: "Not applied", applied: "Applied", undone: "Undone", conflicted: "Not applied: the form had changed" } as const;
 
-const when = (value: string) => new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeStyle: "short" }).format(new Date(value));
+/** In the club's time zone, like every other date on the form. */
+const when = (value: string, timeZone: string) =>
+  new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeStyle: "short", timeZone: clubTimeZoneOrDefault(timeZone) }).format(new Date(value));
 
 type EntryProps = {
   userId: string;
+  timeZone: string;
   canEdit: boolean;
   undo: AssistantUndo;
   /** The change whose card is on screen above, which already says how its Undo went. */
   shownAbove: string | null;
 };
 
-function Entry({ item, userId, canEdit, undo, shownAbove }: EntryProps & { item: HistoryItem }) {
+function Entry({ item, userId, timeZone, canEdit, undo, shownAbove }: EntryProps & { item: HistoryItem }) {
   const last = item.events.at(-1);
   const state = undo.state?.actionId === item.id && undo.state.phase !== "confirm" ? undo.state : null;
   const person = (last?.actorId ?? item.actorId) === userId ? "You" : "Another admin";
@@ -32,7 +36,7 @@ function Entry({ item, userId, canEdit, undo, shownAbove }: EntryProps & { item:
           <span className={styles.entryText}>
             <b>{item.card.formTitle}</b>
             <span>{first && `${first.label}: ${first.after}`}{more > 0 && ` and ${more} more`}</span>
-            <small>{STATUS[item.status]} · {person} · {when(last?.createdAt ?? item.createdAt)}</small>
+            <small>{STATUS[item.status]} · {person} · {when(last?.createdAt ?? item.createdAt, timeZone)}</small>
           </span>
           <ChevronDown aria-hidden className={styles.chevron} />
         </summary>

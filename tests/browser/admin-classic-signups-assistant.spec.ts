@@ -124,6 +124,7 @@ test("a form that changed since gives a fresh card and keeps the other edit", as
   await rename(page, form.id, `${form.title} later`);
   await button(page, "Undo").click();
   await expect(button(page, "Undo")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: `Undo the change to ${form.title} edited` })).toHaveCount(0);
   expect((await read(page, form.id)).draft.title).toBe(`${form.title} later`);
 });
 
@@ -142,6 +143,105 @@ test("an answer that never came is checked again, and applied once", async ({ pa
   await button(page, "Check again").click();
   await expect(heading(page, "Done.")).toBeVisible();
   expect(await read(page, form.id)).toMatchObject({ revision, draft: { title: `${form.title} once` } });
+});
+
+test("an expired session while checking again never says the change was not applied", async ({ page }) => {
+  const form = await newForm(page);
+  await pick(page, form.title, "title");
+  await page.getByLabel("New title").fill(`${form.title} once`);
+  await button(page, "Show me the change").click();
+  const expired = { status: 401, json: { error: { code: "SESSION_EXPIRED", message: "Your session expired. Sign in again." } } };
+  const answers = ["lost", "expired", "live", "lost", "expired", "live"];
+  await page.route(/\/(apply|undo)$/, async (route) => {
+    const next = answers.shift();
+    if (next === "expired") return route.fulfill(expired);
+    if (next === "live") return route.continue();
+    await route.fetch();
+    return route.abort();
+  });
+  await button(page, "Apply").click();
+  await button(page, "Check again").click();
+  await expect(page.getByText("We still can't tell if this went through. Your session expired.")).toBeVisible();
+  await expect(heading(page, "Not sure that went through.")).toBeVisible();
+  await button(page, "Check again").click();
+  await expect(heading(page, "Done.")).toBeVisible();
+  // Undo, the same way.
+  await button(page, "Undo").click();
+  await button(page, "Check again").click();
+  await expect(page.getByText("We still can't tell if this was undone.").first()).toBeVisible();
+  await button(page, "Check again").click();
+  await expect(heading(page, "Undone.")).toBeVisible();
+  expect((await read(page, form.id)).draft.title).toBe(form.title);
+});
+
+test("a first Apply turned away by an expired session can be pressed again", async ({ page }) => {
+  const form = await newForm(page);
+  await pick(page, form.title, "title");
+  await page.getByLabel("New title").fill(`${form.title} twice`);
+  await button(page, "Show me the change").click();
+  await page.route("**/apply", (route) => route.fulfill({ status: 401, json: { error: { code: "SESSION_EXPIRED", message: "Sign in again." } } }), { times: 1 });
+  await button(page, "Apply").click();
+  await expect(page.getByText("Nothing was applied. Sign in again.")).toBeVisible();
+  await button(page, "Apply").click();
+  await expect(heading(page, "Done.")).toBeVisible();
+});
+
+test("a waiver another admin attaches meanwhile is kept, before the card and after a conflict", async ({ page }) => {
+  const form = await newForm(page);
+  const waiver = async (name: string) => {
+    const title = `${name} ${crypto.randomUUID().slice(0, 8)}`;
+    const id = await page.evaluate(async (body) => {
+      const response = await fetch("/api/admin/waivers", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      return (await response.json()).version.waiverId as string;
+    }, { action: "publish", operationId: crypto.randomUUID(), title, body: "I agree to the rules of play for this season." });
+    return { id, title };
+  };
+  const [photo, concussion, medical] = [await waiver("Photo"), await waiver("Concussion"), await waiver("Medical")];
+  const attach = async (id: string) => {
+    const now = await read(page, form.id);
+    await call(page, "PUT", `/forms/${form.id}`, {
+      operationId: crypto.randomUUID(), expectedRevision: now.revision, form: { ...now.draft, waiver_ids: [...(now.draft.waiver_ids as string[]), id] },
+    });
+  };
+  const row = page.locator("[data-assistant-card] li").filter({ hasText: "Waivers" });
+
+  await pick(page, form.title, "waivers");
+  await page.getByLabel(photo.title).check();
+  await attach(concussion.id);
+  await button(page, "Show me the change").click();
+  await expect(row).toContainText(`Now: ${concussion.title}→After: ${concussion.title}, ${photo.title}`);
+
+  await attach(medical.id);
+  await button(page, "Apply").click();
+  await expect(page.getByText("nothing was applied")).toBeVisible();
+  await expect(row).toContainText(`After: ${concussion.title}, ${medical.title}, ${photo.title}`);
+  await button(page, "Apply").click();
+  await expect(heading(page, "Done.")).toBeVisible();
+  expect((await read(page, form.id)).draft.waiver_ids).toEqual([concussion.id, medical.id, photo.id]);
+});
+
+test("putting a value back drops the earlier pick", async ({ page }) => {
+  const form = await newForm(page);
+  await pick(page, form.title, "title");
+  await page.getByLabel("New title").fill(`${form.title} new`);
+  await button(page, "Add another change").click();
+  const remove = button(page, `Remove: Title: ${form.title} new`);
+  await expect(remove).toBeVisible();
+  await choose(page, "title");
+  await page.getByLabel("New title").fill(form.title);
+  await button(page, "Show me the change").click();
+  await expect(heading(page, "What do you want to change?")).toBeFocused();
+  await expect(remove).toHaveCount(0);
+});
+
+test("the current tab is in view on a small phone", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 700 });
+  for (const path of ["assistant", "payment-methods"]) {
+    await page.goto(`/admin/signups/${path}`);
+    const tab = page.getByRole("navigation", { name: "Sign-ups sections" }).locator("[aria-current=page]");
+    await expect(tab).toBeInViewport({ ratio: 0.99 });
+  }
+  expect(await page.evaluate(() => scrollX)).toBe(0);
 });
 
 test("undoing a close asks before families can sign up again", async ({ page }) => {

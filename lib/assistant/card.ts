@@ -1,4 +1,4 @@
-import { formDateFromInstant, formatFormDate, timeZoneLabel, type FormAvailability } from "@/lib/signups/form-dates";
+import { formatFormDate, formatLastDay, timeZoneLabel, type FormAvailability } from "@/lib/signups/form-dates";
 import {
   FIELD_TYPE_LABELS,
   formatCents,
@@ -140,12 +140,10 @@ function questionRows(form: FormDetail, next: SaveFormRequest): { rows: CardRow[
 function windowNote(opensAt: string | null, closesAt: string | null, timeZone: string): CardNote {
   const zone = timeZoneLabel(timeZone);
   const opens = opensAt && formatFormDate(opensAt, "open", timeZone);
-  const closes = closesAt && formatFormDate(closesAt, "close", timeZone);
-  // A moment that is not the edge of a day already names its time and zone, and the form closes at it.
-  const until = closesAt && formDateFromInstant(closesAt, "close", timeZone) === null ? "until" : "through";
+  const closes = closesAt && formatLastDay(closesAt, timeZone);
   const days = opens && closes
-    ? `from ${opens} ${until} ${closes}`
-    : opens ? `from ${opens}, with no last day` : closes ? `${until} ${closes}` : "on any day";
+    ? `from ${opens} ${closes}`
+    : opens ? `from ${opens}, with no last day` : closes ? closes : "on any day";
   return {
     code: "SIGN_UP_DAYS",
     text: opens || closes

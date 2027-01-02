@@ -6,8 +6,11 @@ import { ADMIN_INPUT_CLASS, ADMIN_LABEL_CLASS } from "@/components/admin/form-st
 import { CheckboxRow } from "@/components/admin/signups/forms/builder-ui";
 import {
   MAX_PENDING,
+  mergedList,
   openPrices,
   openQuestions,
+  sameList,
+  subjectOf,
   type PendingItem,
   type PickerForm,
   type SettingChoice,
@@ -32,7 +35,9 @@ import styles from "./assistant.module.css";
 // One small form per change. Each starts from what the form has now, or from what staff already picked for this card,
 // and turns what they enter into one picked change, or a plain sentence about what is missing.
 
-const SAME = "That's what the form has already. Change something first.";
+/** What `make` gives when staff entered what the form has already. An earlier pick about the same thing then goes away. */
+const SAME = null;
+const SAME_TEXT = "That's what the form has already. Change something first.";
 
 type EditorProps = {
   data: PickerForm;
@@ -40,18 +45,25 @@ type EditorProps = {
   busy: boolean;
   error: string | null;
   onPick: (item: PendingItem, next: "card" | "more") => void;
+  /** Staff put the setting back to what the form has: drop what they picked for it before. */
+  onPutBack: (subject: string, next: "card" | "more") => void;
   onBack: () => void;
 };
-/** The frame around one editor's fields. `make` gives the picked change, or what is wrong. */
-type FrameProps = Omit<EditorProps, "data"> & { make: () => PendingItem | string; children: ReactNode };
+/**
+ * The frame around one editor's fields. `make` gives the picked change, SAME, or what is wrong. `about` is what the
+ * change is about (picker.ts, subjectOf); something new has none.
+ */
+type FrameProps = Omit<EditorProps, "data"> & { about?: string; make: () => PendingItem | string | typeof SAME; children: ReactNode };
 
-function Frame({ pending, busy, error, make, onPick, onBack, children }: FrameProps) {
+function Frame({ about, pending, busy, error, make, onPick, onPutBack, onBack, children }: FrameProps) {
   const [problem, setProblem] = useState<string | null>(null);
   function submit(next: "card" | "more") {
     if (busy) return;
     const made = make();
-    setProblem(typeof made === "string" ? made : null);
-    if (typeof made !== "string") onPick(made, next);
+    const before = made === SAME && pending.some((item) => subjectOf(item) === about);
+    setProblem(made === SAME && !before ? SAME_TEXT : typeof made === "string" ? made : null);
+    if (before && about) onPutBack(about, next);
+    else if (made !== SAME && typeof made !== "string") onPick(made, next);
   }
   const message = problem ?? error;
   return (
@@ -141,7 +153,7 @@ function TitleEditor({ data, ...frame }: EditorProps) {
     if (!title) return "Type a title.";
     return title === now ? SAME : { field: "title" as const, value: title };
   };
-  return <Frame {...frame} make={make}><TextInput label="New title" value={value} onChange={setValue} max={FORM_LIMITS.title} /></Frame>;
+  return <Frame {...frame} about="title" make={make}><TextInput label="New title" value={value} onChange={setValue} max={FORM_LIMITS.title} /></Frame>;
 }
 
 function LinkEditor({ data, ...frame }: EditorProps) {
@@ -153,7 +165,7 @@ function LinkEditor({ data, ...frame }: EditorProps) {
     return slug === now ? SAME : { field: "slug" as const, value: slug };
   };
   return (
-    <Frame {...frame} make={make}>
+    <Frame {...frame} about="slug" make={make}>
       <TextInput label="New link" help={`Families will open /signup/${value.trim() || "…"}. The old link stops working.`} value={value} onChange={setValue} max={FORM_LIMITS.slug} />
     </Frame>
   );
@@ -173,7 +185,7 @@ function SpotsEditor({ data, ...frame }: EditorProps) {
     return capacity === now ? SAME : { field: "capacity" as const, value: capacity };
   };
   return (
-    <Frame {...frame} make={make}>
+    <Frame {...frame} about="capacity" make={make}>
       {!unlimited && <TextInput label="Spots" value={value} onChange={setValue} inputMode="numeric" />}
       <CheckboxRow checked={unlimited} onChange={setUnlimited} label="No limit" />
     </Frame>
@@ -194,7 +206,7 @@ function DateEditor({ data, edge, ...frame }: EditorProps & { edge: "open" | "cl
     return (date === null ? stored === null : date === now) ? SAME : { field, value: date };
   };
   return (
-    <Frame {...frame} make={make}>
+    <Frame {...frame} about={field} make={make}>
       {!none && (
         <Labeled
           label={edge === "open" ? "First day to sign up" : "Last day to sign up"}
@@ -254,7 +266,7 @@ function PriceFields({ data, priceId, onPrice, ...frame }: EditorProps & { price
     return Object.keys(changed).length === 0 ? SAME : { field: "price.update" as const, priceId, ...changed };
   };
   return (
-    <Frame {...frame} make={make}>
+    <Frame {...frame} about={`price:${priceId}`} make={make}>
       <PriceSelect prices={prices} value={priceId} onChange={onPrice} />
       <TextInput label="Price name" value={label} onChange={setLabel} max={FORM_LIMITS.label} />
       <TextInput label="Amount in dollars" value={amount} onChange={setAmount} inputMode="decimal" />
@@ -336,7 +348,9 @@ function QuestionFields({ data, questionKey, onQuestion, ...frame }: EditorProps
   const now = questions.find((field) => field.field_key === questionKey)!;
   const before = picked(frame.pending, "question.update", (item) => item.key === questionKey);
   const [label, setLabel] = useState(before?.label ?? now.label);
-  const [options, setOptions] = useState((before?.options ?? now.options).join("\n"));
+  // Choices typed against an older list are not brought back: they would drop what someone else added since.
+  const typed = before?.optionsSeen && sameList(before.optionsSeen, now.options) ? before.options : undefined;
+  const [options, setOptions] = useState((typed ?? now.options).join("\n"));
   const [required, setRequired] = useState(before?.required ?? now.required);
   const [scope, setScope] = useState(before?.scope ?? now.participant_scope);
   const make = () => {
@@ -345,14 +359,14 @@ function QuestionFields({ data, questionKey, onQuestion, ...frame }: EditorProps
     if (typeof choices === "string") return choices;
     const changed = {
       ...(label.trim() === now.label ? {} : { label: label.trim() }),
-      ...(choices.join("\n") === now.options.join("\n") ? {} : { options: choices }),
+      ...(choices.join("\n") === now.options.join("\n") ? {} : { options: choices, optionsSeen: now.options }),
       ...(required === now.required ? {} : { required }),
       ...(scope === now.participant_scope ? {} : { scope }),
     };
     return Object.keys(changed).length === 0 ? SAME : { field: "question.update" as const, key: questionKey, ...changed };
   };
   return (
-    <Frame {...frame} make={make}>
+    <Frame {...frame} about={`question:${questionKey}`} make={make}>
       <QuestionSelect questions={questions} value={questionKey} onChange={onQuestion} />
       <TextInput label="Question" value={label} onChange={setLabel} max={FORM_LIMITS.label} />
       {now.field_type === "dropdown" && <OptionsInput value={options} onChange={setOptions} />}
@@ -395,11 +409,11 @@ function QuestionMoveEditor({ data, ...frame }: EditorProps) {
   const make = () => {
     const index = questions.findIndex((field) => field.field_key === key);
     const above = index > 0 ? questions[index - 1].field_key : TOP;
-    const untouched = !frame.pending.some((item) => item.field === "question.move");
+    const untouched = !frame.pending.some((item) => item.field === "question.move" && item.key !== key);
     return untouched && place === above ? SAME : { field: "question.move" as const, key, after: place === TOP ? null : place };
   };
   return (
-    <Frame {...frame} make={make}>
+    <Frame {...frame} about={`move:${key}`} make={make}>
       <QuestionSelect questions={questions} value={key} onChange={setKey} />
       <Select label="Where it goes" value={place} onChange={setAfter}
         options={[{ value: TOP, label: "At the top" }, ...others.map((field) => ({ value: field.field_key, label: `After: ${field.label}` }))]} />
@@ -407,16 +421,22 @@ function QuestionMoveEditor({ data, ...frame }: EditorProps) {
   );
 }
 
-const sameIds = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((id) => b.includes(id));
+/** What staff ticked and unticked, next to what the form had when they looked. */
+function ticks<Field extends "waivers" | "paymentMethods">(field: Field, now: readonly string[], ids: readonly string[]) {
+  const add = ids.filter((id) => !now.includes(id));
+  const remove = now.filter((id) => !ids.includes(id));
+  return add.length + remove.length === 0 ? SAME : { field, add, remove };
+}
+const NO_TICKS = { add: [], remove: [] };
 const toggled = (ids: readonly string[], id: string, on: boolean) => (on ? [...ids, id] : ids.filter((other) => other !== id));
 
 function WaiversEditor({ data, ...frame }: EditorProps) {
   const now = data.form.draft.waiver_ids;
-  const [ids, setIds] = useState<readonly string[]>(picked(frame.pending, "waivers")?.waiverIds ?? now);
+  const [ids, setIds] = useState<readonly string[]>(mergedList(now, picked(frame.pending, "waivers") ?? NO_TICKS));
   const shown = data.waivers.filter((waiver) => !waiver.archived || now.includes(waiver.id));
-  const make = () => (sameIds(ids, now) ? SAME : { field: "waivers" as const, waiverIds: [...ids] });
+  const make = () => ticks("waivers", now, ids);
   return (
-    <Frame {...frame} make={make}>
+    <Frame {...frame} about="waivers" make={make}>
       <fieldset>
         <legend className={ADMIN_LABEL_CLASS}>Waivers families sign on this form</legend>
         {shown.map((waiver) => {
@@ -435,12 +455,12 @@ function WaiversEditor({ data, ...frame }: EditorProps) {
 
 function MethodsEditor({ data, ...frame }: EditorProps) {
   const now = data.form.draft.payment_method_ids ?? [];
-  const [ids, setIds] = useState<readonly string[]>(picked(frame.pending, "paymentMethods")?.methodIds ?? now);
+  const [ids, setIds] = useState<readonly string[]>(mergedList(now, picked(frame.pending, "paymentMethods") ?? NO_TICKS));
   const spots = picked(frame.pending, "capacity");
   const form = { collect_payment: data.form.draft.collect_payment, capacity: spots ? spots.value : data.form.draft.capacity };
-  const make = () => (sameIds(ids, now) ? SAME : { field: "paymentMethods" as const, methodIds: [...ids] });
+  const make = () => ticks("paymentMethods", now, ids);
   return (
-    <Frame {...frame} make={make}>
+    <Frame {...frame} about="paymentMethods" make={make}>
       <fieldset>
         <legend className={ADMIN_LABEL_CLASS}>How families can pay on this form</legend>
         {data.paymentMethods.map((method) => {

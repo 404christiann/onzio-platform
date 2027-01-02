@@ -1,11 +1,11 @@
 import { AdminConfirmDialog } from "@/components/admin/ui/AdminConfirmDialog";
-import { formatFormDate, timeZoneLabel } from "@/lib/signups/form-dates";
+import { formatFormDate, formatLastDay, timeZoneLabel } from "@/lib/signups/form-dates";
 
 import type { AssistantUndo, Reopens } from "./useAssistantUndo";
 
 function whatComesBack({ opensAt, closesAt, capacity }: Reopens, timeZone: string): string {
   const from = opensAt ? `from ${formatFormDate(opensAt, "open", timeZone)}` : "right away";
-  const until = closesAt ? `, through ${formatFormDate(closesAt, "close", timeZone)}` : ", with no last day";
+  const until = closesAt ? `, ${formatLastDay(closesAt, timeZone)}` : ", with no last day";
   const spots = capacity === null ? "no limit on spots" : `${capacity} ${capacity === 1 ? "spot" : "spots"}`;
   return `Families can sign up ${from}${until} (${timeZoneLabel(timeZone)}), with ${spots}.`;
 }
