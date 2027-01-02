@@ -19,14 +19,16 @@ type EntryProps = {
   timeZone: string;
   canEdit: boolean;
   undo: AssistantUndo;
+  /** Changes whose Undo was never answered, until the history is read again. */
+  left: string[];
   /** The change whose card is on screen above, which already says how its Undo went. */
   shownAbove: string | null;
 };
 
-function Entry({ item, userId, timeZone, canEdit, undo, shownAbove }: EntryProps & { item: HistoryItem }) {
+function Entry({ item, userId, timeZone, canEdit, undo, left, shownAbove }: EntryProps & { item: HistoryItem }) {
   const last = item.events.at(-1);
   const state = undo.state?.actionId === item.id && undo.state.phase !== "confirm" ? undo.state : null;
-  const doubt = undoInDoubt(undo.state, item.id);
+  const doubt = undoInDoubt(undo.state, item.id) ?? (left.includes(item.id) ? "unconfirmed" : null);
   const person = (last?.actorId ?? item.actorId) === userId ? "You" : "Another admin";
   const first = item.card.rows[0];
   const more = item.card.rows.length - 1;

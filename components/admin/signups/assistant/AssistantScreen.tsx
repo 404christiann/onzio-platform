@@ -62,13 +62,17 @@ const CARD_STATUS: Record<CardStep["phase"], CardStatus> = {
   ready: "pending", applying: "working", unconfirmed: "unconfirmed", checking: "working", stuck: "pending", applied: "applied", undone: "undone",
 };
 
-function headline(step: Step, undoUnsure: boolean): string {
+/** How the Undo of the change on screen stands, where that is not simply done or not asked. */
+type UndoTrouble = "unsure" | "failed" | null;
+
+function headline(step: Step, undoTrouble: UndoTrouble): string {
   switch (step.at) {
     case "form": return "Which form do you want to change?";
     case "choice": return "What do you want to change?";
     case "edit": return "What should it be?";
     case "card":
-      if (undoUnsure || step.phase === "unconfirmed" || step.phase === "checking") return "Not sure that went through.";
+      if (undoTrouble === "unsure" || step.phase === "unconfirmed" || step.phase === "checking") return "Not sure that went through.";
+      if (undoTrouble === "failed") return "That wasn't undone.";
       if (step.phase === "applied") return "Done.";
       if (step.phase === "undone") return "Undone.";
       if (step.phase === "stuck") return "That can't be applied.";
@@ -76,10 +80,10 @@ function headline(step: Step, undoUnsure: boolean): string {
   }
 }
 
-function moodFor(step: Step, working: boolean, failed: boolean, undoUnsure: boolean): MascotMood {
+function moodFor(step: Step, working: boolean, failed: boolean, undoTrouble: UndoTrouble): MascotMood {
   if (working) return "thinking";
   if (step.at === "card") {
-    if (undoUnsure) return "unsure";
+    if (undoTrouble) return "unsure";
     if (step.phase === "applied") return "happy";
     if (step.phase === "undone") return "nod";
     if (step.phase !== "ready" || step.note || step.card.blockers.length > 0) return "unsure";
@@ -117,6 +121,9 @@ export function AssistantScreen({ forms, canEdit, userId, timeZone, mascot }: {
   const [started, setStarted] = useState(false);
   const [operations] = useState(createOperationTracker);
 
+  // Changes whose Undo was never answered when staff moved on. The history as it was then can't say how they stand.
+  const [left, setLeft] = useState<{ ids: string[]; history: HistoryItem[] | null }>({ ids: [], history: null });
+
   const undo = useAssistantUndo({
     onDone: (actionId) => {
       const undone = cardOf(actionId);
@@ -126,7 +133,12 @@ export function AssistantScreen({ forms, canEdit, userId, timeZone, mascot }: {
     },
     // Refused because the form changed again, most likely: show it, and the history, as they are now.
     onRefused: (actionId) => formMoved(cardOf(actionId)?.formId),
-    onLeft: (actionId) => formMoved(cardOf(actionId)?.formId),
+    // Its card goes too: only the history, read again, knows how that change stands.
+    onLeft: (actionId) => {
+      setLeft((now) => ({ ids: now.history === history.data ? [...now.ids, actionId] : [actionId], history: history.data }));
+      setStep((now) => (now.at === "card" && now.actionId === actionId ? { at: "choice" } : now));
+      formMoved(cardOf(actionId)?.formId);
+    },
   });
 
   function cardOf(actionId: string): AssistantCard | undefined {
@@ -286,9 +298,10 @@ export function AssistantScreen({ forms, canEdit, userId, timeZone, mascot }: {
   }
 
   const working = busy || (step.at === "card" && (step.phase === "applying" || step.phase === "checking")) || undo.state?.phase === "busy";
-  const undoDoubt = step.at === "card" ? undoInDoubt(undo.state, step.actionId) : null;
-  const undoUnsure = undoDoubt === "unconfirmed" || (undoDoubt !== null && undo.state?.phase === "busy" && undo.state.checking);
-  const title = headline(step, undoUnsure);
+  const undoOfCard = step.at === "card" && undo.state?.actionId === step.actionId ? undo.state : null;
+  const undoTrouble: UndoTrouble = undoOfCard?.phase === "failed" ? "failed"
+    : undoOfCard?.phase === "unconfirmed" || (undoOfCard?.phase === "busy" && undoOfCard.checking) ? "unsure" : null;
+  const title = headline(step, undoTrouble);
 
   return (
     <div className={styles.screen}>
@@ -296,7 +309,7 @@ export function AssistantScreen({ forms, canEdit, userId, timeZone, mascot }: {
         <section className={styles.panel} aria-label="Onzio assistant">
           <div className={styles.hero}>
             <span className={styles.mascot} data-kind={mascot}>
-              <OnzioMascot kind={mascot} mood={moodFor(step, working, error !== null || undo.state?.phase === "failed", undoUnsure)} />
+              <OnzioMascot kind={mascot} mood={moodFor(step, working, error !== null || undo.state?.phase === "failed", undoTrouble)} />
             </span>
             <h2 key={title} tabIndex={-1} ref={started ? focusHeading : undefined}>{title}</h2>
           </div>
@@ -351,14 +364,14 @@ export function AssistantScreen({ forms, canEdit, userId, timeZone, mascot }: {
           {step.at === "card" && (
             <>
               {step.note && <p role="alert" className={styles.notice}>{step.note}</p>}
-              <ChangeCard card={step.card} status={step.card.blockers.length > 0 ? "blocked" : undoDoubt ?? CARD_STATUS[step.phase]}>
+              <ChangeCard card={step.card} status={step.card.blockers.length > 0 ? "blocked" : undoInDoubt(undo.state, step.actionId) ?? CARD_STATUS[step.phase]}>
                 <CardFoot step={step} undo={undo} onApply={() => void apply(step)} onBack={() => go({ at: "choice" })} onAgain={startAgain} />
               </ChangeCard>
             </>
           )}
         </section>
       )}
-      <AssistantHistory history={history} userId={userId} timeZone={timeZone} canEdit={canEdit} undo={undo} shownAbove={step.at === "card" ? step.actionId : null} />
+      <AssistantHistory history={history} userId={userId} timeZone={timeZone} canEdit={canEdit} undo={undo} left={history.data === left.history ? left.ids : []} shownAbove={step.at === "card" ? step.actionId : null} />
       <UndoReopenDialog undo={undo} timeZone={timeZone} />
     </div>
   );
