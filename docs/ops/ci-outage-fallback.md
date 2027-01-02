@@ -58,7 +58,7 @@ own `scripts/ci-local.sh`, because the command lists live in that file. The scri
    `npm run db:types:check`, `npm run test:unit`, typecheck and `npm run lint`,
 4. stops the stack it started and removes the worktree on exit, including on
    failure or Ctrl-C. The result is recorded as the `cleanup` step; if the
-   stack cannot be stopped or the worktree removed, the run is not clean and
+   stack cannot be stopped within three minutes or the worktree removed, the run is not clean and
    exits non-zero.
 
 The CI commands are copies of the workflow `run:` steps.

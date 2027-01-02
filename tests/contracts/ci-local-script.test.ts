@@ -273,7 +273,7 @@ function makeHarness(label: string, edit: (script: string) => string = (s) => s)
     '  "supabase status")',
     '    printf \'%s\\n\' \'API_URL="http://127.0.0.1:54321"\' \'ANON_KEY="stub-anon"\' \'SERVICE_ROLE_KEY="stub-service"\' \\',
     '      \'JWT_SECRET="stub-jwt"\' \'DB_URL="postgresql://postgres:postgres@127.0.0.1:54322/postgres"\' ;;',
-    `  "supabase stop") [[ -e ${base}/fail-stop ]] && exit 1; [[ -e ${base}/slow-stop ]] && sleep 1; touch ${base}/stop-finished ;;`,
+    `  "supabase stop") [[ -e ${base}/fail-stop ]] && exit 1; [[ -e ${base}/hang-stop ]] && sleep 30; [[ -e ${base}/slow-stop ]] && exec ${process.execPath} ${base}/slow-stop; touch ${base}/stop-finished ;;`,
     "esac",
     "exit 0",
   ].join("\n");
@@ -470,7 +470,11 @@ describe("ci-local.sh leaves things it did not create alone", () => {
   it("stops the stack and removes the worktree on Ctrl-C, even when Ctrl-C is pressed again", async () => {
     const h = makeHarness("signal");
     h.mark("slow-start");
-    h.mark("slow-stop");
+    // Like a real CLI, this turns Ctrl-C back on even though it inherited it as ignored.
+    h.mark("slow-stop", `const fs = require("node:fs");
+      process.on("SIGINT", () => process.exit(1));
+      fs.writeFileSync(${JSON.stringify(join(h.base, "stop-ready"))}, "");
+      setTimeout(() => fs.writeFileSync(${JSON.stringify(join(h.base, "stop-finished"))}, ""), 1000);`);
     const tmp = join(h.base, "tmp");
     mkdirSync(tmp);
     const child = spawn("bash", [join(h.repo, SCRIPT), h.sha], {
@@ -483,12 +487,27 @@ describe("ci-local.sh leaves things it did not create alone", () => {
     const called = (prefix: string) => expect.poll(() => h.calls().some((c) => c.startsWith(prefix)), { timeout: 15_000 }).toBe(true);
     await called("supabase start");
     process.kill(-child.pid!, "SIGINT");
-    await called("supabase stop");
+    await expect.poll(() => existsSync(join(h.base, "stop-ready")), { timeout: 15_000 }).toBe(true);
     process.kill(-child.pid!, "SIGINT");
     const [code] = await exited;
     expect(code).toBe(130);
     expect(existsSync(join(h.base, "stop-finished"))).toBe(true);
     expect(readdirSync(tmp)).toEqual([]);
+  }, 40_000);
+});
+
+describe("ci-local.sh cleanup time limit", () => {
+  it("kills a stuck supabase stop, still removes the worktree, and is NOT CLEAN", () => {
+    const h = makeHarness("hang", (s) => s.replace("CLEANUP_LIMIT=180", "CLEANUP_LIMIT=1"));
+    h.mark("hang-stop");
+    const started = Date.now();
+    const r = runHarness(h);
+    expect(Date.now() - started).toBeLessThan(15_000);
+    expect(r.status).toBe(1);
+    expect(r.stderr).toMatch(/supabase stop failed/);
+    expect(r.stdout).toMatch(/cleanup\s+FAIL/);
+    expect(r.out).not.toContain("ci-local: CLEAN");
+    expect(readdirSync(r.tmp)).toEqual([]);
   }, 40_000);
 });
 

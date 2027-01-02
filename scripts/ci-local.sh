@@ -264,13 +264,24 @@ preflight() {
 # Stop the stack this run started and remove the temporary worktree. Runs once (from main before
 # the verdict, or from the EXIT trap on an early exit); a second call returns the first result.
 # A Ctrl-C reaches the whole foreground process group, and a child may re-enable a signal it
-# inherited as ignored, so cleanup commands run in a group of their own.
+# inherited as ignored, so cleanup commands run in a group of their own. Ctrl-C is ignored during
+# cleanup, so a stuck command is killed after CLEANUP_LIMIT seconds instead of hanging forever.
+CLEANUP_LIMIT=180
 own_group() {
-  local pid
+  local pid end=$((SECONDS + CLEANUP_LIMIT))
   set -m
-  "$@" &
+  "$@" </dev/null &
   pid=$!
   set +m
+  while kill -0 "$pid" 2>/dev/null; do
+    if ((SECONDS >= end)); then
+      echo "no result after ${CLEANUP_LIMIT}s; killed"
+      kill -KILL -- "-$pid" 2>/dev/null
+      wait "$pid" 2>/dev/null
+      return 124
+    fi
+    sleep 0.2
+  done
   wait "$pid"
 }
 TORN_DOWN=0
@@ -285,7 +296,7 @@ teardown() {
     echo "==> stopping the local Supabase stack this run started" >&2
     if [[ -n "$WT" && -d "$WT" ]]; then
       (cd "$WT" && own_group clean_run supabase stop --no-backup) >>"$log" 2>&1 \
-        || { echo "ci-local: supabase stop failed; see $log" >&2; TEARDOWN_RC=1; }
+        || { echo "ci-local: supabase stop failed; see $log. Run it yourself: supabase stop --no-backup (from this repo)" >&2; TEARDOWN_RC=1; }
     else
       echo "ci-local: cannot stop the Supabase stack: the worktree is gone" >&2; TEARDOWN_RC=1
     fi
