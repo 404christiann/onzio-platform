@@ -28,38 +28,61 @@ const ONCE: Record<"happy" | "nod" | "unsure", readonly Beat[]> = {
 };
 
 /** Spots the eyes visit when idle, in degrees from rest. */
-const SPOTS = [[0, 0], [24, 10], [-26, 6], [12, -20], [-16, -14], [30, -4], [0, 16]] as const;
+const SPOTS: readonly (readonly [lon: number, lat: number])[] = [[0, 0], [24, 10], [-26, 6], [12, -20], [-16, -14], [30, -4], [0, 16]];
+const DART_MS = [2000, 4000] as const;
+const BLINK_MS = [3200, 6000] as const;
+const between = ([least, most]: readonly [number, number]) => least + Math.random() * (most - least);
 
-/** The ball is a row of dots until this long after it stops thinking; a mood waits for it to be a ball again. */
-const BACK_FROM_DOTS_MS = 1400;
-
-/** A quick answer never turns the ball into dots. */
-const THINKS_AFTER_MS = 500;
+/** A quick answer never turns the ball into dots. The trophy just looks up, so it starts at once. */
+const THINKS_AFTER_MS: Record<MascotKind, number> = { ball: 500, trophy: 0 };
+/** From a mood's last move to looking around again. */
+const REST_MS = 250;
 
 /** Plays a mood and returns what stops it. */
-export function playMood(face: MascotFace, mood: MascotMood): () => void {
-  const timers: number[] = [];
-  const later = (run: () => void, ms: number) => timers.push(window.setTimeout(run, ms));
-  const lookAround = () => {
-    if (prefersReducedMotion()) return;
-    const [lon, lat] = SPOTS[Math.floor(Math.random() * SPOTS.length)];
-    if (Math.random() < 0.4) face.blink({ twice: Math.random() < 0.2 });
-    face.look(lon, lat);
-    later(lookAround, 2600 + Math.random() * 2600);
+export function playMood(face: MascotFace, kind: MascotKind, mood: MascotMood): () => void {
+  let timers: number[] = [];
+  const later = (run: () => void, ms: number) => {
+    const timer = window.setTimeout(() => {
+      timers = timers.filter((other) => other !== timer);
+      run();
+    }, ms);
+    timers.push(timer);
   };
 
-  const wasThinking = face.setThinking(false);
+  /** The eyes dart between spots, never the same one twice, and blink on a clock of their own. */
+  function lookAround() {
+    if (prefersReducedMotion()) return;
+    let at = SPOTS[0];
+    const blink = () => {
+      face.blink({ twice: Math.random() < 0.18 });
+      later(blink, between(BLINK_MS));
+    };
+    const dart = () => {
+      const others = SPOTS.filter((spot) => spot !== at);
+      const next = others[Math.floor(Math.random() * others.length)];
+      // A long way to look sometimes takes a blink.
+      if (Math.hypot(next[0] - at[0], next[1] - at[1]) > 30 && Math.random() < 0.5) face.blink();
+      face.look(next[0], next[1]);
+      at = next;
+      later(dart, between(DART_MS));
+    };
+    later(blink, BLINK_MS[0] * 0.6);
+    later(dart, DART_MS[0]);
+  }
+
+  const wait = face.setThinking(false);
   if (mood === "thinking") {
-    face.look(0, -24, "drift");
-    later(() => face.setThinking(true), THINKS_AFTER_MS);
+    later(() => face.setThinking(true), THINKS_AFTER_MS[kind]);
+  } else if (mood === "idle") {
+    later(lookAround, wait);
   } else {
-    const start = wasThinking && !prefersReducedMotion() ? BACK_FROM_DOTS_MS : 0;
-    const beats = mood === "idle" ? [] : ONCE[mood];
-    for (const [at, run] of beats) later(() => run(face), start + at);
-    later(lookAround, start + (beats.at(-1)?.[0] ?? 0) + 1600);
+    const beats = ONCE[mood];
+    for (const [at, run] of beats) later(() => run(face), wait + at);
+    later(lookAround, wait + beats[beats.length - 1][0] + REST_MS);
   }
   return () => {
     for (const timer of timers) window.clearTimeout(timer);
     face.squint(false);
+    face.look(0, 0, "drift");
   };
 }
