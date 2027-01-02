@@ -25,8 +25,11 @@ export function CardRows({ card }: { card: AssistantCard }) {
   );
 }
 
-export type CardStatus = "pending" | "blocked" | "applied" | "undone";
-const STATUS_TEXT: Record<CardStatus, string> = { pending: "Not applied", blocked: "Needs a fix", applied: "Applied", undone: "Undone" };
+/** working: an Apply or Undo is on its way. unconfirmed: its answer never came, so the card claims neither. */
+export type CardStatus = "pending" | "working" | "unconfirmed" | "blocked" | "applied" | "undone";
+export const STATUS_TEXT: Record<CardStatus, string> = {
+  pending: "Not applied", working: "Working…", unconfirmed: "Not sure yet", blocked: "Needs a fix", applied: "Applied", undone: "Undone",
+};
 
 /** A change card exactly as the server worked it out. `children` is its foot: the buttons, or how it ended. */
 export function ChangeCard({ card, status, children }: { card: AssistantCard; status: CardStatus; children: ReactNode }) {

@@ -84,7 +84,7 @@
 .cardHead p { grid-column: 2 / 4; color: var(--soft); font-size: 13px; line-height: 18px; }
 .status { padding: 0 10px; border-radius: 999px; background: var(--fill); font-size: 12.5px; font-weight: 500; line-height: 24px; white-space: nowrap; transition: background-color 500ms; }
 .status[data-status="applied"] { background: var(--green-grad); color: #fff; font-weight: 600; }
-.status[data-status="blocked"] { background: var(--warn); color: var(--warn-ink); }
+.status:is([data-status="blocked"], [data-status="unconfirmed"]) { background: var(--warn); color: var(--warn-ink); }
 
 .row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 16px; padding: 12px 0; border-bottom: 1px solid var(--rule); }
 .row b { min-width: 0; font-size: 15px; font-weight: 600; line-height: 22px; overflow-wrap: anywhere; }
