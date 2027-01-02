@@ -32,8 +32,9 @@ words ──> one request ──> read the club's forms ──> one model call �
 1. The browser sends the words to a new route, `POST /api/admin/signups/assistant/chat`, with [the conversation and the
    ids of its cards](#what-it-remembers-between-messages). The route uses the same gate as the preview: owner or admin,
    fresh session, club allowed to edit, switch on.
-2. The server reads the settings of every form that is not archived, and the club's waivers and ways to pay. Each form's
-   row, with its revision, is read before its parts, as today. Then it checks the [limits](#limits-on-use-and-spend).
+2. The server reads the settings of every form that is not archived, and the club's waivers and ways to pay. This is a new
+   read for all forms at once: first the form rows with their revisions, then all their parts side by side. Today's
+   `loadFormDetail` makes six queries for each form. Then it checks the [limits](#limits-on-use-and-spend).
 3. It makes **one** model call with the instructions, today's date, those settings, the conversation and the earlier
    cards. The model has no tools.
 4. The model answers in a fixed JSON shape: **changes**, **a question**, or **can't do**, plus a list of parts it left
@@ -41,18 +42,29 @@ words ──> one request ──> read the club's forms ──> one model call �
    it](https://platform.claude.com/docs/en/build-with-claude/structured-outputs/schema-rules) before the model runs.
 5. The server turns the changes into the picker's own `PendingItem` picks, or an open, close or archive, and [checks
    that no part is lost](#no-part-is-lost). An answer that does not fit is not sent back for another try. Staff are
-   asked to say it another way, and the test counts it as a wrong answer, so the cause gets fixed.
+   asked to say it another way, and the test counts it as a wrong answer, so the cause gets fixed. An answer cut off at
+   the longest allowed length is never read.
 6. The server makes the change object and the card from the same read as step 2, with today's `settingsChangeFor` and
    card code, and answers with the card.
 
 **One read for the picks and the card.** Today the browser reads the form, asks for a card, then reads the form again to
 see that nobody changed it in between, and tries up to three times. That is needed because the picks and the card come
 from two different reads. C2 moves this step to the server, where both come from one read, so the extra trips and the
-three tries go. The next card in a row and the fresh card after a conflict use the same server step.
+three tries go.
+
+**After a conflict, the card is made again from what staff asked for, not from the finished change.** A finished change
+holds whole lists. If staff add waiver A while a colleague adds B, sending it again would remove B. Today the browser
+prevents that by keeping the picks. C2 stores the picks in the log's `request`, which is free-form, so this needs no
+migration. They hold "add A", "+$10" and the choices staff saw, with the names of what they are about, so the server can
+run today's `recheckPending` and say what no longer fits. The next card in a row uses the same step.
 
 If someone changes the form while the model is thinking, the card is a second or two old. Apply then refuses it and
 staff get a fresh card, as today. The chat route writes no form. Like today's preview, it adds one row to the action log
 for a card that can be applied.
+
+**The same message sent twice** carries the same id. If its card is in the log, that card comes back without a model call.
+If the first is still being worked on, the second is told so. Only a repeated question or refusal runs again, because
+nothing was stored for it.
 
 **Why every form goes along.** Letting the model ask for the forms it needs takes two or three calls instead of one, and
 needs limits on how many forms and calls. Settings are small, about 400 tokens a form by estimate. It also lets "raise
@@ -91,8 +103,15 @@ for one sentence that asks for two things. So before it is called, the server:
 
 "Make it 50 instead" and "now open it" only make sense if the model knows the last card. The action log already has every
 card that could be applied, with its change and what became of it. So the browser sends only the ids of this visit's
-cards, and the server reads the rest from the log: this club's rows, made by this person. The browser says only which
-ones were skipped, because the log does not record that.
+cards, and the server reads the rest from the log: this club's rows, made by this person. If one still says it is waiting,
+the log is first brought up to date from the receipts, as the history does.
+
+Three things are not in the log, so the browser sends them, and the server checks them like any other picks:
+
+- which cards were **skipped**
+- a card that was **blocked**, with its picks and reason, so that "open U12", "Add a price first", "ok, $45" works
+- the cards **still to come** in a row, with their picks. If staff type something halfway, such as "skip the U10 one" or
+  "make the rest 50", the model answers with the rest of the row as it should be now, and that replaces it
 
 The words sent along are those since the last card was applied, skipped or undone. What came before is done, and its cards
 say what it led to. So there is no fixed number of messages or cards to remember.
@@ -182,24 +201,34 @@ starts at the second press and adds 0.3 seconds.
 | Where the time goes | Half within | 95% within | What makes it that fast |
 | --- | --- | --- | --- |
 | To our server and back | 0.1 s | 0.3 s | One trip. Today's picker makes three in a row for a card |
-| Who is asking, and the club's forms | 0.1 s | 0.25 s | Once the club is known, reads run side by side. The server runs in the same region as the database |
-| The model | 1.6 s | 3.0 s | One call, a short answer, and as little thinking as still passes the test |
+| Who is asking, the club's forms, earlier cards, the spend counter | 0.2 s | 0.4 s | About five steps in a row, each a few reads side by side. The server runs in the same region as the database |
+| The model | 1.5 s | 2.85 s | One call, a short answer, and as little thinking as still passes the test |
 | The card, and its row in the log | 0.1 s | 0.25 s | Made from the forms already read. Only spots taken and prices in use are looked up |
 | Drawing it | 0.1 s | 0.2 s | The card's code is already on the page |
 
-**The model is about 80% of the wait,** so that is where the work goes. Its time is a start-up, guessed at 0.6 seconds,
+The counter is corrected to the real cost after the card has been sent.
+
+**The model is about 75% of the wait,** so that is where the work goes. Its time is a start-up, guessed at 0.6 seconds,
 plus every token it writes, thinking included. [Measured by a third
 party](https://artificialanalysis.ai/models/comparisons/claude-haiku-5-5-vs-claude-sonnet-5-6), Haiku writes about 225
-tokens a second and Sonnet about 150. One second is therefore about 225 or 150 tokens. A plain change needs about 100, so
-there is little room for thinking.
+tokens a second and Sonnet about 150. So the target allows this many tokens, thinking included:
+
+| | Half of requests | 95% of requests |
+| --- | --- | --- |
+| Haiku | 200 | 500 |
+| Sonnet | 135 | 340 |
+
+A plain change needs about 100, which leaves little room for thinking.
 
 **This target is hard and may not be met.** The [same source](https://artificialanalysis.ai/providers/anthropic) has the
-first word of an answer after 5.6 seconds on Haiku, 6.0 on Sonnet and 8.5 on Opus, at the lowest thinking setting. Its
-questions are much harder than ours, so ours should be faster, but nobody has measured that. On Sonnet and Opus thinking
-cannot be turned off.
+first word of an answer after about 6 seconds on Haiku and Sonnet and 9 on Opus, at the lowest thinking setting. Its
+questions are much harder than ours, so ours should be faster, but nobody has measured that. Thinking can be [turned
+off](https://platform.claude.com/docs/en/build-with-claude/thinking/turn-off) only on Haiku, so "off" is one of the
+settings tested there.
 
 - Nothing is sent to the model before the gate and the limits have passed, however fast that would be.
 - Prompt caching may save a little, but the target has to hold without it. The first request of the day has no cache.
+- Anthropic may have to compile the answer shape again now and then. That is part of the measured time.
 - The mascot reacts at once. That is good manners, and does not count towards the target.
 
 **How we measure it:**
@@ -226,7 +255,7 @@ Claude, through Anthropic's own API and SDK, called from our server only. Prices
 | Claude Opus 5.6 | $4 | $20 | $0.050 | $1.50 | $5.00 | $15.00 |
 
 These are estimates, not measurements. One request is taken as one model call of 10,000 tokens in and 500 out, thinking
-included, with no caching discount. A club with 40 forms would send about twice as much. Voice adds about $0.15 to $0.43
+included, with no caching discount. That is high on purpose: the speed target allows far fewer out. A club with 40 forms would send about twice as much. Voice adds about $0.15 to $0.43
 per 100 requests of 15 seconds. Package C1 replaces this table with measured numbers.
 
 **Proposed: the model that understands best, not the cheapest that passes.** All three take the
@@ -260,7 +289,8 @@ trust than that. The model name and its settings are fixed in code, and changing
   person's name or a payment handle.
 - **Staff can still type a family's name.** The box says "Leave out families' names and details". Every staff message
   that would be sent, not only the newest, is checked for an email address, a phone number or a card-length number,
-  and refused with a sentence saying why before anything goes to Anthropic. Names cannot be caught this way.
+  and refused with a sentence saying why before anything goes to Anthropic. A refused message leaves the conversation, so it
+  does not block the next one. Names cannot be caught this way.
 - **Talking is different:** the speech service hears everything that is said. The check runs on the words that come
   back, so it protects what goes to Anthropic, not what the speech service heard. The microphone button carries the
   same advice.
@@ -297,8 +327,9 @@ that reason is listed [below](#limits-and-workarounds-checked).
 | --- | --- | --- |
 | All clubs together | $50 a month | Money: a bug or a stolen login could run up a bill |
 | One club | $10 a month | Money: one club cannot use up the others' share |
-| Longest answer, thinking included | 2,000 tokens | Money: stops a runaway answer. Normal ones are far shorter |
+| Longest answer, thinking included | 2,000 tokens | Money: stops a runaway answer. C1 checks that no right answer comes near it |
 | Message length | 2,000 characters | Privacy: stops a pasted list of families. A minute of talking is about 1,000 |
+| Everything still being discussed | 20,000 characters | Money: stops a script from growing one conversation forever. Staff are told to start again. Forms do not count |
 | Microphone | 60 seconds, then it stops and keeps the words | Privacy: a forgotten microphone should not keep listening |
 
 - A counter in the database takes the highest possible cost of a message before the model is called: its real size plus
@@ -313,15 +344,16 @@ that reason is listed [below](#limits-and-workarounds-checked).
   not depend on our code. When it is reached, Anthropic [answers with an
   error](https://platform.claude.com/docs/en/api/rate-limits) that is shown as a spent limit and never retried.
 - The audio does not pass our server, so for talking the counter takes a full 60 seconds for each pass. Someone who
-  tampers with their browser could talk longer. The hard stop is the speech account: Deepgram says that
-  [without a card on file](https://www.deepgram.com/pricing), requests are refused once the credit is used up.
+  tampers with their browser could talk longer. So the speech account needs a hard stop of its own, such as prepaid credit
+  with no card on file. C3 does not ship until the company confirms one.
 - Only the server can call the counter's functions, so staff cannot lower their own count.
 
 ## When the AI is down
 
-Down means an error, a refusal, a spent limit, no key set, or no answer in 10 seconds. Ten seconds is well past the
-slowest normal answer, so it marks a broken connection, not a slow one. If Anthropic turns a request away at once because
-it is busy, the server sends it once more, within the same 10 seconds.
+Down means an error, a refusal, a spent limit, no key set, or no answer before a cut-off. The cut-off is there because a
+broken connection can hang forever, not to hide slow answers. C1 sets it from what it measures: above the slowest right
+answer, and above the time the longest allowed answer takes. If Anthropic turns a request away at once because it is
+busy, the server sends it once more.
 
 **No lists, not even as a backup.** The screen says "I can't think right now. You can still change this in the form
 builder", with a link to the forms, and keeps what was typed so it can be sent again. A spent limit says so and when it
@@ -409,7 +441,8 @@ Each choice in this plan was asked one question: is this the hard, right thing, 
 | A tool to read forms, up to 5 forms and 4 model calls | Workaround for not sending the forms | One call with all forms. Both limits are gone |
 | The browser reads, asks and reads again, up to 3 times | Workaround for two separate reads | One read on the server |
 | A bad answer goes back to the model once | Hides wrong answers | No second try. It counts as a mistake in the test |
-| 20 seconds to answer; 5 and 12 seconds as pass marks | Too loose, and not worked out from anything | 2 and 4 seconds, from a budget for each step |
+| 5 and 12 seconds as pass marks | Too loose, and not worked out from anything | 2 and 4 seconds, from a budget for each step |
+| Giving up after 20 seconds | A guess | Set in C1 from measured answers, only for broken connections |
 | The last 3 cards, sent by the browser | Workaround for not reading our own log | The server reads them from the log |
 | The last 10 messages | Arbitrary | What is still being discussed |
 | At most 3 cards in a row | Arbitrary | As many as were asked for |
@@ -437,7 +470,7 @@ the translation into picks; a place for a new question in the change object; the
 the model. No route, so it cannot be reached. **If no model passes, we stop here,** having spent little and changed nothing
 for clubs.
 
-**C2. Chat.** The chat route; the step from picks to card moved to the server; the counter table and its server-only
+**C2. Chat.** The chat route; the read for all forms at once; the step from picks to card moved to the server; the counter table and its server-only
 functions, called through the app layer; the time each step takes; the new screen; the fallback; the weekday, link and
 status on the card; the lists removed. The migration only adds, so the live build is not affected. The switch `signups_assistant` is off by default, and turning it on needs a separate `go`.
 
@@ -452,6 +485,9 @@ final words.
   and an answer that does not fit the shape.
 - No part lost: two picks about one price or question, contradictions, and a part that is already that way.
 - Remembered cards: an id from another club or another person is refused, a card replaced, and a form changed since.
+- After a conflict: staff add waiver A while a colleague adds B, and the fresh card keeps both. The same for ways to pay,
+  choices, a question's place and "+$10".
+- Follow-ups: a blocked card, a message halfway through a row, and the same message sent twice, also at the same moment.
 - One read: the card and the picks come from the same revision, and a form saved while the model is thinking is refused at
   Apply and gives a fresh card.
 - One call: a message that does not get turned away leads to exactly one model call, however many forms or cards.
@@ -459,8 +495,8 @@ final words.
 - The chat route: each gate; a message with contact details never reaches the model; a limit reached; two messages
   racing for the last of a limit; a timeout; a refusal; no key.
 - A chat message never writes a form. The only row it adds to the action log is the card's, as a preview does today.
-- Architecture: `lib/assistant/chat/` cannot import the form writes, the log or a database client; the route reads the log
-  through today's log service. The SDK never reaches the browser.
+- Architecture: `lib/assistant/chat/` cannot import the form writes, the log or a database client; only
+  `lib/assistant/service.ts` reads the log, as today's boundary test demands. The SDK never reaches the browser.
 - No words from staff in logs, analytics or errors, including when the model call throws.
 - Browser run: request, question, card, Apply, Undo; six cards in a row, stopping after two; a form changed
   meanwhile; AI down; keyboard and screen reader; 390 and 1440 pixels wide.
@@ -500,6 +536,7 @@ go, and keeping a second way around is the kind of workaround this plan avoids.
   speed target can be met is not known.
 - Whether the server and the database run in the same region today. C2 checks this first; if they do not, moving the
   server is a setting that needs its own `go`.
+- Whether Deepgram refuses requests once prepaid credit is used up on the plan we would use.
 - Either speech service's accuracy on club names and noisy fields, how soon it has the final words, Deepgram's price with
   the opt-out, how long OpenAI keeps audio, and whether OpenAI can hand out a short pass like Deepgram's.
 - Recording in Safari on an iPhone, and that the speech service accepts what it records.
