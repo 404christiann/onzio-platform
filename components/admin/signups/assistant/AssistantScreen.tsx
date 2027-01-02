@@ -51,6 +51,8 @@ type CardStep = Preview & {
    */
   phase: "ready" | "applying" | "unconfirmed" | "checking" | "stuck" | "applied" | "undone";
   note: string | null;
+  /** Its Undo was refused, so it is still applied. */
+  undoRefused?: boolean;
 };
 type Step = { at: "form" } | { at: "choice" } | { at: "edit"; choice: SettingChoice } | CardStep;
 
@@ -62,29 +64,25 @@ const CARD_STATUS: Record<CardStep["phase"], CardStatus> = {
   ready: "pending", applying: "working", unconfirmed: "unconfirmed", checking: "working", stuck: "pending", applied: "applied", undone: "undone",
 };
 
-/** How the Undo of the change on screen stands, where that is not simply done or not asked. */
-type UndoTrouble = "unsure" | "failed" | null;
-
-function headline(step: Step, undoTrouble: UndoTrouble): string {
+function headline(step: Step, undoUnsure: boolean): string {
   switch (step.at) {
     case "form": return "Which form do you want to change?";
     case "choice": return "What do you want to change?";
     case "edit": return "What should it be?";
     case "card":
-      if (undoTrouble === "unsure" || step.phase === "unconfirmed" || step.phase === "checking") return "Not sure that went through.";
-      if (undoTrouble === "failed") return "That wasn't undone.";
-      if (step.phase === "applied") return "Done.";
+      if (undoUnsure || step.phase === "unconfirmed" || step.phase === "checking") return "Not sure that went through.";
+      if (step.phase === "applied") return step.undoRefused ? "That wasn't undone." : "Done.";
       if (step.phase === "undone") return "Undone.";
       if (step.phase === "stuck") return "That can't be applied.";
       return step.card.blockers.length > 0 ? "Almost. Something needs a fix first." : "Here's what will change.";
   }
 }
 
-function moodFor(step: Step, working: boolean, failed: boolean, undoTrouble: UndoTrouble): MascotMood {
+function moodFor(step: Step, working: boolean, failed: boolean, undoUnsure: boolean): MascotMood {
   if (working) return "thinking";
   if (step.at === "card") {
-    if (undoTrouble) return "unsure";
-    if (step.phase === "applied") return "happy";
+    if (undoUnsure) return "unsure";
+    if (step.phase === "applied") return step.undoRefused ? "unsure" : "happy";
     if (step.phase === "undone") return "nod";
     if (step.phase !== "ready" || step.note || step.card.blockers.length > 0) return "unsure";
   }
@@ -132,14 +130,22 @@ export function AssistantScreen({ forms, canEdit, userId, timeZone, mascot }: {
       formMoved(undone?.formId);
     },
     // Refused because the form changed again, most likely: show it, and the history, as they are now.
-    onRefused: (actionId) => formMoved(cardOf(actionId)?.formId),
+    onRefused: (actionId) => {
+      setStep((now) => (now.at === "card" && now.actionId === actionId ? { ...now, undoRefused: true } : now));
+      formMoved(cardOf(actionId)?.formId);
+    },
     // Its card goes too: only the history, read again, knows how that change stands.
     onLeft: (actionId) => {
       setLeft((now) => ({ ids: now.history === history.data ? [...now.ids, actionId] : [actionId], history: history.data }));
-      setStep((now) => (now.at === "card" && now.actionId === actionId ? { at: "choice" } : now));
+      setStep((now) => (now.at === "card" && now.actionId === actionId ? startOver() : now));
       formMoved(cardOf(actionId)?.formId);
     },
   });
+
+  /** Where to begin again: an archived form takes no more changes. */
+  function startOver(): Step {
+    return { at: data && !data.form.archived ? "choice" : "form" };
+  }
 
   function cardOf(actionId: string): AssistantCard | undefined {
     return step.at === "card" && step.actionId === actionId ? step.card : history.data?.find((item) => item.id === actionId)?.card;
@@ -294,14 +300,13 @@ export function AssistantScreen({ forms, canEdit, userId, timeZone, mascot }: {
   function startAgain() {
     undo.clear();
     setPending([]);
-    go({ at: data && !data.form.archived ? "choice" : "form" });
+    go(startOver());
   }
 
   const working = busy || (step.at === "card" && (step.phase === "applying" || step.phase === "checking")) || undo.state?.phase === "busy";
   const undoOfCard = step.at === "card" && undo.state?.actionId === step.actionId ? undo.state : null;
-  const undoTrouble: UndoTrouble = undoOfCard?.phase === "failed" ? "failed"
-    : undoOfCard?.phase === "unconfirmed" || (undoOfCard?.phase === "busy" && undoOfCard.checking) ? "unsure" : null;
-  const title = headline(step, undoTrouble);
+  const undoUnsure = undoOfCard?.phase === "unconfirmed" || (undoOfCard?.phase === "busy" && undoOfCard.checking);
+  const title = headline(step, undoUnsure);
 
   return (
     <div className={styles.screen}>
@@ -309,7 +314,7 @@ export function AssistantScreen({ forms, canEdit, userId, timeZone, mascot }: {
         <section className={styles.panel} aria-label="Onzio assistant">
           <div className={styles.hero}>
             <span className={styles.mascot} data-kind={mascot}>
-              <OnzioMascot kind={mascot} mood={moodFor(step, working, error !== null || undo.state?.phase === "failed", undoTrouble)} />
+              <OnzioMascot kind={mascot} mood={moodFor(step, working, error !== null || undo.state?.phase === "failed", undoUnsure)} />
             </span>
             <h2 key={title} tabIndex={-1} ref={started ? focusHeading : undefined}>{title}</h2>
           </div>

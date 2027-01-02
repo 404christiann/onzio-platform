@@ -217,8 +217,11 @@ test("undoing another change takes an unanswered undo's card away, and a refused
     await button(page, "Apply").click();
     await expect(heading(page, "Done.")).toBeVisible();
   };
-  const other = await newForm(page);
+  const [other, another] = [await newForm(page), await newForm(page)];
   await renameIt(other);
+  await button(page, "Make another change").click();
+  await button(page, "Change form").click();
+  await renameIt(another);
   const form = await newForm(page);
   await renameIt(form);
   (await hold(page, "undo", true))();
@@ -237,6 +240,28 @@ test("undoing another change takes an unanswered undo's card away, and a refused
   await expect(heading(page, "That wasn't undone.")).toBeVisible();
   await expect(cardStatus(page)).toHaveText("Applied");
   await expect(mascot(page)).toHaveAttribute("data-mood", "unsure");
+  // Undoing another change says nothing new about this one.
+  await page.getByRole("button", { name: `Undo the change to ${another.title}` }).click();
+  await expect(historyRow(page, another.title).locator("small")).toContainText("Undone");
+  await expect(heading(page, "That wasn't undone.")).toBeVisible();
+  await expect(mascot(page)).toHaveAttribute("data-mood", "unsure");
+});
+
+test("leaving an unanswered undo of an archived form starts at the list of forms", async ({ page }) => {
+  const other = await newForm(page);
+  await pick(page, other.title, "close sign-ups");
+  await button(page, "Apply").click();
+  await expect(heading(page, "Done.")).toBeVisible();
+  const form = await newForm(page);
+  await pick(page, form.title, "archive");
+  await button(page, "Apply").click();
+  await expect(heading(page, "Done.")).toBeVisible();
+  await expect(historyRow(page, form.title)).toBeVisible();
+  await page.route("**/undo", (route) => route.abort(), { times: 1 });
+  await button(page, "Undo").click();
+  await expect(cardStatus(page)).toHaveText("Not sure yet");
+  await page.getByRole("button", { name: `Undo the change to ${other.title}` }).click();
+  await expect(heading(page, "Which form do you want to change?")).toBeVisible();
 });
 
 test("an expired session while checking again never says the change was not applied", async ({ page }) => {
