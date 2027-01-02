@@ -132,7 +132,18 @@ async function main() {
 
 async function ask(config: ChatModelConfig, todo: TestCase[], path: string, done: Map<string, Line>) {
   // Named outright, so that no other sign-in or address on this computer is ever used or billed.
-  const client = new Anthropic({ apiKey: readKey(), authToken: null, baseURL: "https://api.anthropic.com" });
+  // Every request here is made up, so Anthropic's own sentence about a refused one can be shown. The live code never does.
+  let sentence = "";
+  const client = new Anthropic({
+    apiKey: readKey(),
+    authToken: null,
+    baseURL: "https://api.anthropic.com",
+    fetch: async (url, init) => {
+      const response = await fetch(url, init);
+      if (response.status === 400) sentence = await response.clone().text();
+      return response;
+    },
+  });
   mkdirSync(RUNS, { recursive: true });
   const budget = new Budget(join(HOME, "spent.jsonl"));
   console.log(`Spent so far: $${budget.spent.toFixed(2)} of $${CAP_USD}. Asking ${config.model} ${todo.length} cases.`);
@@ -161,7 +172,7 @@ async function ask(config: ChatModelConfig, todo: TestCase[], path: string, done
       // Turned away before any work, which costs nothing. With no answer, it may have cost something: that stays counted.
       if (result.reason !== "no_answer") budget.settle(call, 0);
       if (result.reason !== "busy" && result.reason !== "no_answer") {
-        stop = `Anthropic said no: ${result.reason} (${result.status}).`;
+        stop = `Anthropic said no: ${result.reason} (${result.status}).${result.status === 400 ? ` It said: ${sentence}` : ""}`;
         return;
       }
       if (wait === null) {
