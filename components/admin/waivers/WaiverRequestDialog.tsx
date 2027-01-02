@@ -4,6 +4,7 @@ import { useId, useState, useTransition, type FormEvent } from "react";
 
 import { createOperationTracker } from "@/components/admin/signups/forms/signups-request";
 import { ADMIN_INPUT_CLASS } from "@/components/admin/form-styles";
+import segmented from "@/components/admin/ui/segmented.module.css";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { AdminDialog, AdminDialogFooter, AdminDialogSection } from "@/components/admin/ui/AdminDialog";
@@ -331,14 +332,14 @@ export function WaiverRequestDialog({
         </p>
       )}
 
-      <div role="tablist" aria-label="Waiver records" className="mt-5 inline-flex rounded-lg border border-border p-0.5">
+      <div role="tablist" aria-label="Waiver records" className={`mt-5 w-fit ${segmented.group}`}>
         {(["requests", "signatures"] as const).map((value) => (
           <button
             key={value}
             type="button"
             role="tab"
             aria-selected={tab === value}
-            className={`admin-press rounded-md px-3 py-1.5 text-sm font-medium ${tab === value ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground"}`}
+            className={`admin-press ${segmented.option}`}
             onClick={() => setTab(value)}
           >
             {value === "requests" ? `Requests (${requests.length})` : `Signatures (${signatures.length})`}

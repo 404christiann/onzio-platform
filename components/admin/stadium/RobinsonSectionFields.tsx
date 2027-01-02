@@ -82,7 +82,7 @@ function YesNoField({ label, value, disabled, target, onChange }: { label: strin
 function ImageSlot({ api, slot, label, hint, description, altTarget }: { api: RobinsonFieldsApi; slot: RobinsonImageSlot; label: string; hint?: string; description: ReactNode; altTarget?: EditTargetId }) {
   const { draft, page, locked, uploading, change, upload } = api;
   return <EditorGroup key={slot} legend={label}>
-    <ImageFieldWithDescription label={label} description={description} previewUrl={page.images[slot].url} initials="" disabled={locked} uploading={uploading === slot}
+    <ImageFieldWithDescription label={label} hideLabel description={description} previewUrl={page.images[slot].url} initials="" disabled={locked} uploading={uploading === slot}
       {...IMAGE_RULES} onUpload={async files => { const file = files[0]; return file ? upload(slot, file) : false; }}
       onRemove={draft.images[slot].assetId ? () => change(content => setImage(content, slot, null)) : undefined} />
     <TextField label="Image description" value={draft.images[slot].alt} max={1000} disabled={locked} hint={hint} target={altTarget}

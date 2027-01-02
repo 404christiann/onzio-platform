@@ -27,6 +27,7 @@ import { ClubSettingsFrame } from "./ClubSettingsFrame";
 import { validateChangedSocialLink, brandingDirty, brandingStages, confirmBrandingStage, advanceBrandingSave, rejectBrandingSave, brandingPrewriteRejectionMessage, type BrandingDraft, type BrandingSaveProgress } from "./branding-draft";
 import styles from "./ClubSettings.module.css";
 import { PROFILE_LINK_HINT } from "@/lib/link-destination";
+import { AdminLoadError } from "@/components/admin/ui/AdminLoadError";
 
 const where = ["Website navigation", "Website footer", "Next match card", "Admin login and menu", "Players without a photo", "Browser tab icon"];
 const errorText = (error: unknown) => error instanceof Error ? error.message : "The change could not be completed.";
@@ -290,7 +291,7 @@ export function ClassicBranding() {
       </div>
     )}>
       <ShimmerRegion loading={!draft && !loadError} skeleton={<BrandingSkeleton tagline={showTagline} />} minHeight={180} loadingLabel="Loading club settings">
-      {loadError ? <div className={styles.notice}><p role="alert">{loadError}</p><button className={styles.action} type="button" onClick={() => setLoadingAttempt((value) => value + 1)}>Retry loading</button></div> : !draft ? null : (
+      {loadError ? <AdminLoadError message={loadError} actionLabel="Retry loading" onRetry={() => setLoadingAttempt((value) => value + 1)} /> : !draft ? null : (
         <form ref={form} noValidate className={styles.panels} onSubmit={(event) => { event.preventDefault(); void saveCurrent.current(); }}>
           <section className={styles.card} aria-labelledby="club-logo-heading">
             <h2 id="club-logo-heading">Club logo</h2>

@@ -122,9 +122,10 @@
 }
 
 .titleText {
+  display: -webkit-box;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 
 .card[data-hidden] .title {
@@ -179,13 +180,13 @@
 }
 
 .edit {
-  min-block-size: 32px;
+  min-block-size: 38px;
   padding: 0 12px;
   border: 1px solid hsl(var(--border));
-  border-radius: 8px;
+  border-radius: 10px;
   background: hsl(var(--secondary));
   color: hsl(var(--secondary-foreground, var(--foreground)));
-  font-size: .8125rem;
+  font-size: .875rem;
   font-weight: 500;
   cursor: pointer;
 }

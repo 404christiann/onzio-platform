@@ -232,7 +232,7 @@ export default function ClassicSeasonsPage() {
   const nextLabel = seasons.length > 0 ? nextSeasonAfter(seasons[0]).label : "";
 
   return (
-    <AdminPage className="max-w-4xl">
+    <AdminPage>
       <p className="sr-only" role="status">{saving ? "Updating seasons…" : saved ? "Season changes saved" : ""}</p>
       <AdminConfirmDialog open={showCreateConfirm} title={`Create ${nextLabel} Season?`} busy={saving}
         confirmLabel="Create Season" onCancel={() => setShowCreateConfirm(false)}
@@ -313,18 +313,17 @@ export default function ClassicSeasonsPage() {
 
                 {!season.active && (
                   <div className="flex items-center gap-3 flex-shrink-0">
-                    <button onClick={() => handleSetActive(season.id)} disabled={saving} className="min-h-11 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring px-4 py-2 rounded-xl font-body font-semibold border border-success/20 bg-success/10 text-success transition-colors hover:bg-success/20 disabled:opacity-60 disabled:cursor-not-allowed" style={{ fontSize: "0.85rem" }}>Set Active</button>
+                    <button onClick={() => handleSetActive(season.id)} disabled={saving} className="min-h-11 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring px-4 py-2 rounded-[10px] font-body text-sm font-medium border border-border bg-background text-foreground transition-colors hover:bg-accent disabled:opacity-60 disabled:cursor-not-allowed">Set Active</button>
                     <button
                       onClick={() => confirmDeleteId === season.id ? handleDelete(season.id) : setConfirmDeleteId(season.id)}
                       disabled={saving || !canDelete}
                       title={deleteState?.reason ?? "Checking whether this season can be deleted."}
                       className={cn(
-                        "min-h-11 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring px-4 py-2 rounded-xl font-body font-semibold border transition-colors disabled:opacity-40 disabled:cursor-not-allowed",
+                        "min-h-11 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring px-4 py-2 rounded-[10px] font-body text-sm font-medium border transition-colors disabled:opacity-40 disabled:cursor-not-allowed",
                         confirmDeleteId === season.id
                           ? "border-destructive/50 bg-destructive/20 text-destructive hover:bg-destructive/30"
-                          : "border-border bg-transparent text-muted-foreground hover:bg-destructive/10 hover:border-destructive/40 hover:text-destructive/80",
+                          : "border-border bg-background text-destructive hover:bg-destructive/10 hover:border-destructive/40",
                       )}
-                      style={{ fontSize: "0.85rem" }}
                     >{confirmDeleteId === season.id ? "Confirm Delete" : "Delete"}</button>
                   </div>
                 )}

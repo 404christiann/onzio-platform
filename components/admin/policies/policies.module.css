@@ -1,5 +1,5 @@
 /* Policies editor pieces that the shared list-cards and kit styles do not cover. */
-.switchRow { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+.switchRow { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-block-end: 14px; }
 .otherEdited { display: inline-flex; min-block-size: 28px; padding: 0 10px; align-items: center; border: 1px solid hsl(var(--border)); border-radius: 999px; background: hsl(var(--secondary)); color: hsl(var(--foreground)); font-size: .8125rem; font-weight: 500; }
 .section { display: grid; min-inline-size: 0; gap: 10px; margin-block-start: 12px; }
 .sectionHead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; }

@@ -65,7 +65,7 @@ export function SpotPaymentBadges({ row, timeZone }: { row: SignupListRow; timeZ
   } else if (row.payment_status === null) {
     badges.push(<Pill key="free" tone="muted">Free</Pill>);
   }
-  return <span className="flex flex-wrap gap-1.5">{badges}</span>;
+  return <span className="flex flex-wrap items-start gap-1.5 self-start">{badges}</span>;
 }
 
 function signedForNames(row: SignupListRow): string[] {
@@ -80,7 +80,7 @@ export function WaiverBadges({ row }: { row: SignupListRow }) {
   if (row.waivers_required_count === 0) return <Pill tone="muted">No waiver</Pill>;
   const names = signedForNames(row);
   return (
-    <span className="flex flex-col gap-1">
+    <span className="flex flex-col items-start gap-1 self-start">
       {row.all_waivers_signed ? (
         <Pill tone="success">✓ Signed{names.length > 0 ? ` · ${names.join(", ")}` : ""}</Pill>
       ) : (

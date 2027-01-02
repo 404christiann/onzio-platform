@@ -40,6 +40,7 @@ import { hideMatchFieldHover, matchFieldUnder, showMatchFieldHover } from "./mat
 import { matchSectionOf } from "./match-edit-targets";
 import { matchPreviewFixtures } from "./match-preview-fixtures";
 import styles from "./RoseCityScheduleEditor.module.css";
+import segmented from "@/components/admin/ui/segmented.module.css";
 
 const COLUMNS = "id, date, time, opponent, opponent_short_name, opponent_logo_url, opponent_logo_asset_id, competition, league_logo_url, league_logo_asset_id, sponsor_name, sponsor_logo_url, sponsor_logo_asset_id, sponsor_link, home, venue, address, city, state, rose_city_score, opponent_score, replay_video_url, attendance, summary, season_id, updated_at";
 const CRUMBS = [{ label: "Competition" }];
@@ -448,9 +449,9 @@ export default function RoseCityScheduleEditor() {
             <input ref={searchRef} type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder="Search opponent, venue or competition…"
               aria-label="Search matches by opponent, venue or competition" className={cn(ADMIN_INPUT_CLASS, "min-h-11 pl-9")} />
           </div>
-          <div role="group" aria-label="Filter matches" className={styles.filters}>
+          <div role="group" aria-label="Filter matches" className={segmented.group}>
             {FILTERS.map(([value, label]) => (
-              <button key={value} type="button" className={`admin-press ${styles.filter}`} aria-pressed={filter === value} data-schedule-filter={value} onClick={() => setFilter(value)}>
+              <button key={value} type="button" className={`admin-press ${segmented.option}`} aria-pressed={filter === value} data-schedule-filter={value} onClick={() => setFilter(value)}>
                 {label} <b>{counts[value]}</b>
               </button>
             ))}

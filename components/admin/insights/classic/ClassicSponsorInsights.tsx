@@ -39,7 +39,7 @@ function MonthForm({
       <label htmlFor="insights-month" className="sr-only">
         Month
       </label>
-      <div className="flex min-w-0 flex-1 items-center gap-2 sm:flex-none">
+      <div className="flex w-full min-w-0 items-center gap-2 sm:w-auto sm:flex-none">
         <div className="min-w-0 flex-1">
           <AdminSelect
             id="insights-month"
@@ -54,7 +54,7 @@ function MonthForm({
             ))}
           </AdminSelect>
         </div>
-        <button type="submit" className={buttonVariants({ variant: "outline", className: "min-h-11 px-4 text-base" })}>
+        <button type="submit" className={buttonVariants({ variant: "outline", className: "min-h-11 px-4" })}>
           Show
         </button>
       </div>
@@ -90,7 +90,7 @@ export function ClassicSponsorInsights({
   const month = spokenMonth(report, currentMonth);
   const count = summary.lines.length;
   return (
-    <AdminPage className="max-w-4xl gap-8 [-webkit-tap-highlight-color:transparent]" data-admin-insights-page="classic">
+    <AdminPage className="gap-8 [-webkit-tap-highlight-color:transparent]" data-admin-insights-page="classic">
       <AdminPageHeader
         breadcrumb="Sponsor insights"
         title={sponsorHeadline(summary, report, currentMonth)}
@@ -101,7 +101,7 @@ export function ClassicSponsorInsights({
         }
         actions={
           count === 0 ? null : (
-            <Link href={reportHref(report.month)} className={buttonVariants({ className: "min-h-11 px-4 text-base" })}>
+            <Link href={reportHref(report.month)} className={buttonVariants({ className: "min-h-11 px-4" })}>
               Printable report
             </Link>
           )
@@ -173,7 +173,7 @@ function VisitorsUnavailable({ failed }: { failed: boolean }) {
 /** The tab before there is anything to show. Rose City sees the held version until it relaunches. */
 export function ClassicInsightsEmpty({ held }: { held: boolean }) {
   return (
-    <AdminPage className="max-w-4xl gap-8 [-webkit-tap-highlight-color:transparent]" data-admin-insights-page="classic">
+    <AdminPage className="gap-8 [-webkit-tap-highlight-color:transparent]" data-admin-insights-page="classic">
       <AdminPageHeader
         breadcrumb="Sponsor insights"
         title="No visits yet"
@@ -198,7 +198,7 @@ export function ClassicInsightsEmpty({ held }: { held: boolean }) {
 /** A read failed. Plain, with a way forward. */
 export function ClassicInsightsError() {
   return (
-    <AdminPage className="max-w-4xl gap-8 [-webkit-tap-highlight-color:transparent]" data-admin-insights-page="classic">
+    <AdminPage className="gap-8 [-webkit-tap-highlight-color:transparent]" data-admin-insights-page="classic">
       <AdminPageHeader breadcrumb="Sponsor insights" title="Sponsor insights" />
       <p role="alert" className="text-base text-destructive">
         Your numbers could not be loaded. Refresh the page to try again.

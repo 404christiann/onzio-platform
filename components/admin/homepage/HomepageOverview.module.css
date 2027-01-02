@@ -3,10 +3,6 @@
 
 .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; min-block-size: 44px; }
 .hint { margin: 0; color: hsl(var(--muted-foreground)); font-size: .8125rem; line-height: 1.5; flex: 1 1 260px; min-inline-size: 0; }
-.zoom { display: inline-flex; padding: 3px; gap: 2px; border: 1px solid hsl(var(--border)); border-radius: 10px; background: hsl(var(--muted)); }
-.zoom button { min-block-size: 36px; padding: 0 12px; border: 0; border-radius: 8px; background: transparent; color: hsl(var(--muted-foreground)); font-size: .8125rem; font-weight: 500; cursor: pointer; }
-.zoom button[aria-pressed="true"] { background: hsl(var(--background)); color: hsl(var(--foreground)); box-shadow: 0 1px 2px hsl(var(--foreground) / .12); }
-.zoom button:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: 2px; }
 
 .columns { display: grid; gap: 16px; grid-template-columns: repeat(var(--columns, 2), minmax(0, 1fr)); min-inline-size: 0; }
 

@@ -12,7 +12,7 @@
 .program-editor-navigation-phone summary::-webkit-details-marker{display:none}
 .program-editor-navigation-phone summary span:last-child{font-size:12px;font-weight:500;color:hsl(var(--muted-foreground))}
 .program-editor-navigation-phone-menu{display:grid;gap:4px;max-height:50dvh;overflow:auto;padding:8px;border-top:1px solid hsl(var(--border))}
-.program-editor-navigation input{width:100%;min-height:44px;border:1px solid hsl(var(--border));border-radius:12px;padding:8px 12px;background:hsl(var(--background));color:hsl(var(--foreground));font-size:16px}
+.program-editor-navigation input{width:100%;min-height:44px;border:1px solid hsl(var(--input));border-radius:12px;padding:8px 12px;background:hsl(var(--card));color:hsl(var(--foreground));font-size:16px}
 .program-editor-navigation button{display:block;width:100%;min-height:44px;padding:10px 12px;border:0;border-radius:12px;background:transparent;color:hsl(var(--foreground));text-align:left;font-size:13px;cursor:pointer}
 .program-editor-navigation button:hover,.program-editor-navigation button[aria-current="page"]{background:hsl(var(--accent))}
 .program-editor-navigation button strong,.program-editor-navigation button span{display:block}

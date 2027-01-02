@@ -8,7 +8,7 @@
 .noticeActions { display: flex; flex-wrap: wrap; gap: 8px; }
 .srOnly { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .tools { display: flex; flex-wrap: wrap; gap: 8px; }
-.tool { display: inline-flex; min-block-size: 40px; min-inline-size: 40px; padding: 0 12px; align-items: center; justify-content: center; gap: 8px; border: 1px solid hsl(var(--border)); border-radius: 10px; background: hsl(var(--secondary)); color: hsl(var(--foreground)); font-size: .875rem; font-weight: 500; cursor: pointer; }
+.tool { display: inline-flex; min-block-size: 38px; min-inline-size: 38px; padding: 0 12px; align-items: center; justify-content: center; gap: 8px; border: 1px solid hsl(var(--border)); border-radius: 10px; background: hsl(var(--secondary)); color: hsl(var(--foreground)); font-size: .875rem; font-weight: 500; cursor: pointer; }
 .tool:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: 2px; }
 .tool:disabled { opacity: .45; cursor: default; }
 @media (max-width: 767px) { .tool { min-block-size: 44px; min-inline-size: 44px; } }

@@ -70,7 +70,7 @@ export type ImageSlotProps = {
 /** One picture: upload or replace, remove, and its description. */
 export function ImageSlot({ label, description, previewUrl, alt, hasImage, disabled, uploading, hint, altTarget, size, bare, dark, onUpload, onRemove, onAlt }: ImageSlotProps) {
   const inner = <>
-    <ImageFieldWithDescription label={label} description={description} previewUrl={previewUrl} initials="" size={size} disabled={disabled} uploading={uploading} {...IMAGE_RULES}
+    <ImageFieldWithDescription label={label} hideLabel={!bare} description={description} previewUrl={previewUrl} initials="" size={size} disabled={disabled} uploading={uploading} {...IMAGE_RULES}
       onUpload={async files => { const file = files[0]; return file ? onUpload(file) : false; }} onRemove={hasImage ? onRemove : undefined} />
     {dark && previewUrl && <div className={styles.darkTile}><NativeImage src={previewUrl} alt="" /></div>}
     <TextField label="Image description" value={alt} max={1000} disabled={disabled} hint={hint} target={altTarget} onChange={onAlt} />

@@ -386,7 +386,7 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
           </Link>
           {/* A framed page keeps the slot and its content but invisible (no box, no landmark, no focus), so the search box and
               theme button never move when the page registers its frame after first paint. */}
-          <div className={topTrail === "none" ? "invisible hidden min-w-0 xl:block" : "hidden min-w-0 xl:block"} aria-hidden={topTrail === "none" || undefined}>
+          <div className={topTrail === "none" ? "invisible hidden min-w-0 flex-1 xl:block" : "hidden min-w-0 flex-1 xl:block"} aria-hidden={topTrail === "none" || undefined}>
             {slotTrail === "breadcrumb" && breadcrumb ? (
               <nav aria-label="Breadcrumb">
                 <ol className="flex items-center gap-1.5 truncate text-sm text-muted-foreground">

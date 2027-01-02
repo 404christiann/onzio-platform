@@ -24,7 +24,7 @@ describe("shell top bar trail", () => {
   it("keeps the slot and its content in the framed case, invisible, so the top bar never shifts", () => {
     expect(source).toContain("shellTopTrail(breadcrumb, pageHasFrame)");
     expect(source).toContain("shellTopTrail(breadcrumb, false)");
-    expect(source).toContain('"invisible hidden min-w-0 xl:block" : "hidden min-w-0 xl:block"');
+    expect(source).toContain('"invisible hidden min-w-0 flex-1 xl:block" : "hidden min-w-0 flex-1 xl:block"');
     expect(source).toContain('aria-hidden={topTrail === "none" || undefined}');
     expect(source).not.toContain("data-admin-top-trail");
     // The unframed breadcrumb and label are the ones that shipped before this package.

@@ -19,7 +19,7 @@
 .livePreview[data-tall] :global(.hp-preview-frame) { block-size: 760px; }
 .openLink { display: inline-flex; min-block-size: 44px; align-items: center; gap: 6px; color: hsl(var(--primary)); font-size: .875rem; text-decoration: underline; text-underline-offset: 2px; }
 .tools { display: flex; flex-wrap: wrap; gap: 8px; }
-.tool { display: inline-flex; min-block-size: 40px; min-inline-size: 40px; padding: 0 12px; align-items: center; justify-content: center; gap: 8px; border: 1px solid hsl(var(--border)); border-radius: 10px; background: hsl(var(--secondary)); color: hsl(var(--foreground)); font-size: .875rem; font-weight: 500; cursor: pointer; }
+.tool { display: inline-flex; min-block-size: 38px; min-inline-size: 38px; padding: 0 12px; align-items: center; justify-content: center; gap: 8px; border: 1px solid hsl(var(--border)); border-radius: 10px; background: hsl(var(--secondary)); color: hsl(var(--foreground)); font-size: .875rem; font-weight: 500; cursor: pointer; }
 .tool:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: 2px; }
 .tool:disabled { opacity: .45; cursor: default; }
 .tool[data-danger] { color: hsl(var(--destructive)); }

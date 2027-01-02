@@ -808,11 +808,11 @@ function PlayerFormFields({
         </div>
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <PlayerField id="player-position" label="Position" required>
-            <div id="player-position" role="group" aria-label="Player position" className="flex flex-wrap gap-1 rounded-lg bg-secondary p-1">
+            <div id="player-position" role="group" aria-label="Player position" className="flex flex-wrap gap-0.5 rounded-xl bg-secondary p-[3px]">
               {POSITIONS.map(position => (
                 <button key={position} type="button" aria-pressed={form.position === position}
                   onClick={() => set("position", position)}
-                  className={cn("admin-press min-h-11 flex-1 rounded-md px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", form.position === position ? "bg-card text-foreground shadow-sm" : "text-muted-foreground")}>
+                  className={cn("admin-press min-h-[38px] flex-1 rounded-[9px] px-3 text-sm max-md:min-h-11 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", form.position === position ? "bg-card text-foreground shadow-sm" : "text-muted-foreground")}>
                   {POSITION_ABBR[position]}
                 </button>
               ))}

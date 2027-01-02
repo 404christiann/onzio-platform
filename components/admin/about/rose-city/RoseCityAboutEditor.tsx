@@ -30,6 +30,7 @@ import {
   firstErrorSection, pageFingerprint, pageOfSection, sectionChip, sectionSlice, sectionSummary,
   type AboutDraft, type AboutDrafts, type AboutErrors, type AboutPageId, type LogoDraft, type SectionId,
 } from "./about-sections";
+import segmented from "@/components/admin/ui/segmented.module.css";
 
 const PAGES: readonly AboutPageId[] = ["about", "logo"];
 const CRUMBS = [{ label: "Website" }, { label: "Pages", href: "/admin/website-pages" as const }];
@@ -352,8 +353,8 @@ export default function RoseCityAboutEditor() {
         onSave={() => { void saveAction.save().catch(() => undefined); }}
         onConflict={() => keepRef.current?.focus()} onDiscard={requestDiscard} notice={notice}>
         <div className={styles.pages}>
-          <div className={styles.switch} role="group" aria-label="Public page">
-            {PAGES.map(id => <button key={id} type="button" aria-pressed={page === id} disabled={busy || uploading} onClick={() => switchPage(id)}>
+          <div className={segmented.group} role="group" aria-label="Public page">
+            {PAGES.map(id => <button key={id} type="button" className={segmented.option} aria-pressed={page === id} disabled={busy || uploading} onClick={() => switchPage(id)}>
               {PAGE_LABELS[id]}
               {unsaved(id) && <><span className={styles.dot} aria-hidden="true" data-unsaved-dot="" /><span className={styles.srOnly}> (unsaved edits)</span></>}
             </button>)}

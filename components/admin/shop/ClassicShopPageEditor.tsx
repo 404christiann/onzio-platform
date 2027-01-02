@@ -35,6 +35,7 @@ import { draftFromShopSnapshot, rebaseShopDraft, publicKit, publicPhotoRow, publ
 import { confirmShopDraft, currentShopPhotos, kitNeedsPhoto, photoKey } from "./classic-shop-state";
 import styles from "./ClassicShopPageEditor.module.css";
 import { LINK_DESTINATION_HINT, linkDestinationProblem } from "@/lib/link-destination";
+import segmented from "@/components/admin/ui/segmented.module.css";
 
 const KITS: ShopVariant[] = ["home", "away", "third"];
 const LABELS: Record<ShopVariant, string> = { home: "Home kit", away: "Away kit", third: "Third kit" };
@@ -343,9 +344,11 @@ function ShopEditor({ setToastHost }: { setToastHost: (host: HTMLElement | null)
     <AdminPageHeader eyebrow="Public website" title="Shop" description="Choose a kit, then tap what you want to edit."
       actions={<AdminSaveActions state={saving || working ? "saving" : saveAction.state} onSave={saveFromPage} stackOnMobile />} />
     {!club.storeEnabled && <p className={styles.banner}>{SHOP_OFF_BANNER} You can still prepare and save your kits here.</p>}
-    {homeFeature && <div className={styles.surfaces} role="group" aria-label="Public page">
-      <Button variant={surface === "shop" ? "default" : "outline"} aria-pressed={surface === "shop"} onClick={() => { setSurfaceChoice("shop"); setTarget(null); }}>Shop page{shopDraftDirty(store.drafts.shop) ? " •" : ""}</Button>
-      <Button variant={surface === "home" ? "default" : "outline"} aria-pressed={surface === "home"} onClick={() => { setSurfaceChoice("home"); setTarget(null); }}>Homepage shop feature{shopDraftDirty(store.drafts.home) ? " •" : ""}</Button>
+    {homeFeature && <div className={styles.surfaces}>
+      <div className={segmented.group} role="group" aria-label="Public page">
+      <button type="button" className={`admin-press ${segmented.option}`} aria-pressed={surface === "shop"} onClick={() => { setSurfaceChoice("shop"); setTarget(null); }}>Shop page{shopDraftDirty(store.drafts.shop) ? " •" : ""}</button>
+      <button type="button" className={`admin-press ${segmented.option}`} aria-pressed={surface === "home"} onClick={() => { setSurfaceChoice("home"); setTarget(null); }}>Homepage shop feature{shopDraftDirty(store.drafts.home) ? " •" : ""}</button>
+      </div>
       {extras && <Button variant="outline" data-shop-photo-row-action="" onClick={(event) => openEditor("photoRows", event.currentTarget)}>Edit photo row</Button>}
     </div>}
     {presentation.sharedWithHomepage && <p className={styles.note}>Kit changes on this Shop page also update the homepage store teaser.</p>}

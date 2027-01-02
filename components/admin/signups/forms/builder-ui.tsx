@@ -99,4 +99,4 @@ export function InlineNotice({ tone = "info", children }: { tone?: "info" | "war
 }
 
 export const ICON_BUTTON_CLASS =
-  "inline-flex size-11 items-center justify-center rounded-lg border border-border bg-background text-sm text-foreground transition-colors hover:bg-accent disabled:cursor-not-allowed disabled:opacity-40";
+  "inline-flex size-11 items-center justify-center rounded-[10px] border border-border bg-background text-sm text-foreground transition-colors hover:bg-accent disabled:cursor-not-allowed disabled:opacity-40";

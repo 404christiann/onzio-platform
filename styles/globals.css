@@ -281,7 +281,7 @@ main.dark {
 
 @media (prefers-reduced-motion: no-preference) {
   :where(.admin-portal) .admin-press:not(.admin-press-row) {
-    transition: all 150ms cubic-bezier(.4,0,.2,1), transform var(--admin-motion-press) var(--admin-motion-ease-out);
+    transition: color 150ms cubic-bezier(.4,0,.2,1), background-color 150ms cubic-bezier(.4,0,.2,1), border-color 150ms cubic-bezier(.4,0,.2,1), box-shadow 150ms cubic-bezier(.4,0,.2,1), opacity 150ms cubic-bezier(.4,0,.2,1), transform var(--admin-motion-press) var(--admin-motion-ease-out);
   }
 
   :where(.admin-portal) .admin-press:active:not(.admin-press-row, :disabled, [aria-disabled="true"]) {

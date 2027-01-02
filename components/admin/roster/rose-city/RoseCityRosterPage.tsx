@@ -23,6 +23,7 @@ import {
 } from "./rose-city-roster-model";
 import { setPlayerVisibility } from "./rose-city-roster-save";
 import styles from "./rose-city-roster.module.css";
+import segmented from "@/components/admin/ui/segmented.module.css";
 
 const TABS = [{ id: "players", label: "Players" }, { id: "staff", label: "Staff" }];
 const CRUMBS = [{ label: "Competition" }];
@@ -158,16 +159,16 @@ export default function RoseCityRosterPage({ StaffComponent }: { StaffComponent:
         <span className="text-sm text-muted-foreground"><span className={classic.count}>{activeCount}</span> shown · <span className={classic.count}>{players.length - activeCount}</span> hidden</span>
       </div>
       <div className={classic.filters}>
-        <div className={classic.segment} role="group" aria-label="Filter players by position">
+        <div className={segmented.group} role="group" aria-label="Filter players by position">
           {(["All", ...ROSTER_POSITIONS] as const).map(position => (
-            <button type="button" key={position} className="admin-press" aria-pressed={filters.position === position} onClick={() => setFilters(current => ({ ...current, position }))}>
+            <button type="button" key={position} className={`admin-press ${segmented.option}`} aria-pressed={filters.position === position} onClick={() => setFilters(current => ({ ...current, position }))}>
               {position === "All" ? "All" : ROSTER_POSITION_ABBR[position]} <b className={classic.count}>{position === "All" ? players.length : counts[position]}</b>
             </button>
           ))}
         </div>
-        <div className={classic.segment} role="group" aria-label="Filter players by status">
+        <div className={segmented.group} role="group" aria-label="Filter players by status">
           {([["all", "All"], ["active", "Shown"], ["hidden", "Hidden"]] as const).map(([value, label]) => (
-            <button type="button" key={value} className="admin-press" aria-pressed={filters.status === value} onClick={() => setFilters(current => ({ ...current, status: value }))}>{label}</button>
+            <button type="button" key={value} className={`admin-press ${segmented.option}`} aria-pressed={filters.status === value} onClick={() => setFilters(current => ({ ...current, status: value }))}>{label}</button>
           ))}
         </div>
       </div>

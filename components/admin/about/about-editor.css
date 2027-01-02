@@ -23,9 +23,6 @@
 .aep-inspector-save button,.aep-mobile-save button { min-height:44px; width:100%; border-radius:1rem; background:hsl(var(--primary)); color:hsl(var(--primary-foreground)); padding:.6rem 1rem; font-size:.875rem; font-weight:600; }
 .aep-inspector-save button:disabled,.aep-mobile-save button:disabled { opacity:.48; cursor:not-allowed; }
 .aep-mobile-save { display:none; }
-.aep-load-error { display:grid; justify-items:start; gap:1rem; padding:1.25rem; }
-.aep-load-error p { margin:0; color:hsl(var(--destructive)); font-size:.9rem; }
-.aep-load-error button { min-height:44px; border-radius:1rem; background:hsl(var(--primary)); color:hsl(var(--primary-foreground)); padding:.6rem 1rem; font-weight:500; }
 .aep-destination-error { display:flex; flex-wrap:wrap; align-items:center; gap:.5rem; margin-top:.5rem; color:hsl(var(--destructive)); font-size:.875rem; }
 .aep-destination-error p { margin:0; }
 .aep-destination-error button { min-height:44px; border:1px solid hsl(var(--destructive)); border-radius:1rem; padding:.45rem .7rem; font-weight:500; }

@@ -45,7 +45,7 @@
 
 .input {
   inline-size: 100%;
-  min-block-size: 40px;
+  min-block-size: 44px;
   padding: 8px 12px;
   border: 1px solid hsl(var(--input));
   border-radius: 10px;
@@ -97,8 +97,8 @@ textarea.input {
 }
 
 .remove {
-  inline-size: 40px;
-  min-block-size: 40px;
+  inline-size: 44px;
+  min-block-size: 44px;
   color: hsl(var(--muted-foreground));
 }
 
@@ -116,17 +116,8 @@ textarea.input {
 }
 
 @media (max-width: 767px) {
-  .input {
+  .add {
     min-block-size: 44px;
-  }
-
-  .add,
-  .remove {
-    min-block-size: 44px;
-  }
-
-  .remove {
-    inline-size: 44px;
   }
 }
 

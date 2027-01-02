@@ -66,7 +66,7 @@ export function CombinedStatsPage() {
     selectedMatchId, onSelectedMatchChange: setSelectedMatchId,
     onViewChange: changeView, controlsRef: controls, onSavingChange: setSaving, onSaveStateChange: setSaveState,
   };
-  return <AdminPage className="max-w-6xl">
+  return <AdminPage>
     <AdminPageHeader title="Stats" description="Choose one match or enter the season’s totals."
       actions={<><SeasonSelect seasons={seasonState.seasons} loading={seasonState.loading}
         value={seasonState.selectedSeasonId} onChange={id => controls.current?.changeSeason(id)}

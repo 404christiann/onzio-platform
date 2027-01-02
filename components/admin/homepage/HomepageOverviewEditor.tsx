@@ -29,6 +29,7 @@ import { resolveEditTarget, type EditTargetId } from "@/lib/admin-edit-targets";
 import styles from "./HomepageOverview.module.css";
 import "./homepage-editor.css";
 import { DISCARD_CONFIRM } from "../editor-copy";
+import segmented from "@/components/admin/ui/segmented.module.css";
 
 /** Registers the unsaved guard the classic admin shell asks before it follows a sidebar link. */
 function ClassicGuard({ dirty, onSave, onDiscard, retention }: { dirty: boolean; onSave: () => Promise<boolean>; onDiscard: () => Promise<void>; retention: () => string | null }) {
@@ -182,9 +183,9 @@ export default function HomepageOverviewEditor() {
     >
       <div className={styles.root}>
         <div className={styles.toolbar}>
-          <div className={styles.zoom} role="group" aria-label="Preview size">
-            <button type="button" aria-pressed={!actual} onClick={() => setActual(false)}>Whole page</button>
-            <button type="button" aria-pressed={actual} onClick={() => setActual(true)}>Actual size</button>
+          <div className={segmented.group} role="group" aria-label="Preview size">
+            <button type="button" className={segmented.option} aria-pressed={!actual} onClick={() => setActual(false)}>Whole page</button>
+            <button type="button" className={segmented.option} aria-pressed={actual} onClick={() => setActual(true)}>Actual size</button>
           </div>
           <p className={styles.hint}>Your homepage at half size. Click a numbered part to edit it. Changes appear on your website after you save.</p>
         </div>

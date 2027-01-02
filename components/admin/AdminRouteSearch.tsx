@@ -87,7 +87,7 @@ export function AdminRouteSearch({ routes }: { routes: readonly AdminSearchRoute
   }
 
   return (
-    <div className="relative min-w-0 flex-1 sm:max-w-md">
+    <div className="relative mr-auto min-w-0 flex-1 sm:max-w-md xl:mr-0 xl:w-80 xl:flex-none">
       <button
         ref={triggerRef}
         type="button"

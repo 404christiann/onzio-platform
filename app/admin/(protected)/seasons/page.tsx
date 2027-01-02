@@ -30,7 +30,7 @@ export default async function SeasonsPage() {
   const list = await loadSeasonsList(supabase, club.id);
   if (list.status !== "ready") {
     return (
-      <p role="alert" className="mx-auto max-w-[1120px] text-sm text-destructive">
+      <p role="alert" className="mx-auto max-w-7xl text-sm text-destructive">
         Your seasons could not be loaded. Refresh the page to try again.
       </p>
     );

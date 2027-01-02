@@ -31,7 +31,7 @@ export default function SeasonSelect({
           </span>
         )}
         <AdminSkeletonRegion label="Loading seasons" className={className}>
-          <Skeleton className="h-11 w-full min-w-36 rounded-xl" />
+          <Skeleton className="h-11 w-full min-w-[156px] rounded-xl" />
         </AdminSkeletonRegion>
       </div>
     );

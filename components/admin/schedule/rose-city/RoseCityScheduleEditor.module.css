@@ -2,19 +2,13 @@
 .toolbarSkeleton { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; }
 .search { position: relative; min-inline-size: 0; flex: 1 1 220px; max-inline-size: 360px; }
 .searchIcon { position: absolute; inset-inline-start: 12px; inset-block-start: 50%; translate: 0 -50%; color: hsl(var(--muted-foreground)); pointer-events: none; }
-.filters { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px; border-radius: 10px; background: hsl(var(--muted) / .6); }
-.filter { display: inline-flex; min-block-size: 36px; padding: 0 12px; align-items: center; gap: 6px; border: 0; border-radius: 8px; background: transparent; color: hsl(var(--muted-foreground)); font-size: .8125rem; font-weight: 500; cursor: pointer; }
-.filter[aria-pressed="true"] { background: hsl(var(--card)); color: hsl(var(--primary)); box-shadow: 0 1px 2px rgb(0 0 0 / 8%); }
-.filter:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: 2px; }
-.filter b { display: inline-block; min-inline-size: 2ch; font-weight: 500; text-align: end; font-variant-numeric: tabular-nums; }
 .addButton { margin-inline-start: auto; }
 @media (max-width: 767px) {
   .search { max-inline-size: none; flex-basis: 100%; }
-  .filter { min-block-size: 44px; }
   .addButton { margin-inline-start: 0; inline-size: 100%; min-block-size: 44px; }
 }
 
-.months { display: grid; gap: 24px; }
+.months { display: grid; gap: 24px; margin-block-start: 18px; }
 .month { display: grid; gap: 10px; }
 .monthHead { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
 .monthHead h2 { margin: 0; font-size: 1rem; font-weight: 600; }
@@ -35,7 +29,7 @@
 .tag { display: inline-flex; min-block-size: 22px; padding: 0 8px; align-items: center; border-radius: 999px; background: hsl(var(--warning) / .16); color: hsl(var(--warning-ink)); font-size: .75rem; font-weight: 600; white-space: nowrap; }
 .tagNew { background: hsl(var(--primary) / .12); color: hsl(var(--primary)); }
 .actions { display: flex; flex: none; align-items: center; gap: 8px; }
-.smallButton { display: inline-flex; min-block-size: 32px; padding: 0 12px; align-items: center; justify-content: center; gap: 6px; border: 1px solid hsl(var(--border)); border-radius: 8px; background: hsl(var(--secondary)); color: hsl(var(--foreground)); font-size: .8125rem; font-weight: 500; cursor: pointer; }
+.smallButton { display: inline-flex; min-block-size: 38px; padding: 0 12px; align-items: center; justify-content: center; gap: 6px; border: 1px solid hsl(var(--border)); border-radius: 10px; background: hsl(var(--secondary)); color: hsl(var(--foreground)); font-size: .875rem; font-weight: 500; cursor: pointer; }
 .smallButton:disabled { opacity: .5; cursor: default; }
 .smallButton:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: 2px; }
 .smallPrimary { border-color: transparent; background: hsl(var(--primary)); color: hsl(var(--primary-foreground)); }
@@ -43,7 +37,7 @@
 @media (max-width: 767px) { .smallButton { min-block-size: 44px; padding: 0 16px; } }
 .quick { display: grid; gap: 6px; padding-block-start: 2px; }
 .quickFields { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.quickFields input { inline-size: 64px; min-block-size: 36px; padding: 0 8px; border: 1px solid hsl(var(--border)); border-radius: 8px; background: hsl(var(--background)); color: inherit; font-size: 1rem; text-align: center; }
+.quickFields input { inline-size: 64px; min-block-size: 38px; padding: 0 8px; border: 1px solid hsl(var(--input)); border-radius: 10px; background: hsl(var(--card)); color: inherit; font-size: 1rem; text-align: center; }
 .quickFields input:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: 1px; }
 .quickFields input[aria-invalid="true"] { border-color: hsl(var(--destructive)); }
 @media (max-width: 767px) { .quickFields input { min-block-size: 44px; font-size: 16px; } }

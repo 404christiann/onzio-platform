@@ -40,7 +40,7 @@ function FormRow({ form, publicOrigin, timeZone }: { form: FormSummary; publicOr
       </Link>
       {isPublicFormLinkLive(form) && (
         <div className="shrink-0 px-4 pb-3 sm:py-3 sm:pl-0">
-          <PublicFormLinkActions url={publicSignupFormUrl(publicOrigin, form.slug)} showUrl={false} compact />
+          <PublicFormLinkActions url={publicSignupFormUrl(publicOrigin, form.slug)} showUrl={false} />
         </div>
       )}
     </li>

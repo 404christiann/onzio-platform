@@ -56,6 +56,7 @@ import {
 } from "@/lib/sponsor-content";
 import { createClient } from "@/lib/admin-client";
 import { useUnsavedGuard } from "@/components/admin/ui/useUnsavedGuard";
+import { cn } from "@/lib/utils";
 
 const PLACEMENT_ORDER: SponsorLogoPlacement[] = ["carousel", "footer"];
 
@@ -450,10 +451,10 @@ export function ClassicSponsorsPage() {
                       type="button"
                       onClick={() => void removeLogo(index)}
                       disabled={saving || uploading || loading}
-                      className="admin-press absolute right-1 top-1 flex size-11 items-center justify-center rounded-full bg-destructive text-destructive-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      className="admin-press absolute right-0 top-0 flex size-11 items-center justify-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       aria-label={`Remove sponsor logo ${index + 1}`}
                     >
-                      <X width="12" height="12" />
+                      <span className="flex size-7 items-center justify-center rounded-full bg-destructive text-destructive-foreground shadow-sm"><X width="12" height="12" aria-hidden="true" /></span>
                     </button>
                   </div>
                   <input
@@ -466,8 +467,9 @@ export function ClassicSponsorsPage() {
                     aria-invalid={missingName || undefined}
                     className={`mt-2 ${ADMIN_INPUT_CLASS}`}
                   />
-                  <div className="mt-1 flex gap-1">
+                  <div className="mt-2 flex flex-wrap gap-2">
                     <OrderButton
+                      className="max-sm:basis-full"
                       label={`Replace sponsor logo ${index + 1}`}
                       disabled={uploading || saving || loading}
                       onClick={() => {
@@ -571,10 +573,12 @@ function OrderButton({
   label,
   disabled,
   onClick,
+  className,
   children,
 }: {
   label: string;
   disabled: boolean;
+  className?: string;
   onClick: () => void;
   children: ReactNode;
 }) {
@@ -584,7 +588,7 @@ function OrderButton({
       aria-label={label}
       disabled={disabled}
       onClick={onClick}
-      className="admin-press flex min-h-11 flex-1 items-center justify-center rounded-md bg-muted text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40"
+      className={cn("admin-press flex min-h-11 flex-1 items-center justify-center rounded-[10px] border border-border bg-background text-sm font-medium text-foreground transition-colors hover:bg-accent disabled:cursor-not-allowed disabled:opacity-40", className)}
     >
       {children}
     </button>
@@ -611,7 +615,7 @@ function SponsorsSkeleton({ placement, count }: { placement: SponsorLogoPlacemen
           {placeholders.map((logo) => <div key={logo.id} className="min-w-0">
             <Shimmer className="aspect-[16/9] rounded-lg" />
             <Shimmer className="mt-2"><input aria-hidden="true" tabIndex={-1} disabled className={ADMIN_INPUT_CLASS} style={{ visibility: "hidden" }} /></Shimmer>
-            <div className="mt-1 flex gap-1"><Shimmer className="h-11 flex-1" /><Shimmer className="h-11 flex-1" /><Shimmer className="h-11 flex-1" /></div>
+            <div className="mt-2 flex flex-wrap gap-2"><Shimmer className="h-11 flex-1 max-sm:basis-full" /><Shimmer className="h-11 flex-1" /><Shimmer className="h-11 flex-1" /></div>
           </div>)}
           <Shimmer className="col-span-2 rounded-xl sm:col-span-3"><div style={{ visibility: "hidden" }}><FileUpload label="Add sponsor logos" accept={GRAPHIC_UPLOAD_ACCEPT} maxBytes={GRAPHIC_UPLOAD_MAX_BYTES} hint={`${GRAPHIC_UPLOAD_TYPES_LABEL}, up to ${GRAPHIC_UPLOAD_MAX_SIZE_LABEL}`} multiple onUpload={() => {}} disabled /></div></Shimmer>
         </div>
