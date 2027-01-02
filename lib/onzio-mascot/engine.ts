@@ -68,20 +68,25 @@ class Body {
     this.launch = Math.sqrt(2 * this.p.g * height * this.p.hopScale);
     this.q.t = this.p.crouch;
   }
-  step(dt: number, now: number) {
+  get airborne(): boolean {
+    return this.y > 0 || this.vy > 0;
+  }
+  /** Returns how fast it hit the ground in this step, or 0. */
+  step(dt: number, now: number): number {
     const p = this.p;
+    let impact = 0;
     if (this.launch && now >= this.crouchUntil) {
       this.vy = this.launch;
       this.launch = 0;
       this.q.t = 1;
       this.q.v += p.launchKick;
     }
-    if (this.y > 0 || this.vy > 0) {
+    if (this.airborne) {
       this.vy -= p.g * dt;
       this.y += this.vy * dt;
       if (!this.launch) this.q.t = 1 + Math.min(p.maxStretch, Math.abs(this.vy) * p.stretchPerSpeed);
       if (this.y <= 0) {
-        const impact = -this.vy;
+        impact = -this.vy;
         this.y = 0;
         this.q.t = 1;
         this.q.v -= impact * p.squashPerImpact;
@@ -89,6 +94,7 @@ class Body {
       }
     }
     this.q.step(dt);
+    return impact;
   }
 }
 
@@ -121,6 +127,8 @@ export type MascotModel = {
   place: (pose: { y: number; q: number; shade: number; tip: number; size: number }) => void;
   /** Extra motion while it thinks, on top of the eyes. Called every frame. */
   think?: (thinking: boolean, now: number, size: number, face: MascotFace) => void;
+  /** How long until it looks like itself again once it stops thinking now, in ms. */
+  settlesIn?: (now: number) => number;
   /** It can tip onto the corner of its base and rock back. */
   rocks?: boolean;
 };
@@ -137,19 +145,20 @@ export type MascotFace = {
   rock: (degrees: number) => void;
   /** Fade the ground shadow: 0 when the body is not standing on anything. */
   ground: (presence: number) => void;
-  /** Returns whether it was thinking before. */
-  setThinking: (thinking: boolean) => boolean;
+  /** Returns how long, in ms, until other moves can start: after thinking, the ball first grows back from a dot. */
+  setThinking: (thinking: boolean) => number;
 };
 
-/** Gravity's pull back over the corner it stands on, the speed each knock keeps, drag, and when it counts as still. */
-const ROCK = { torque: 10, keep: 0.6, drag: 0.8, still: 0.15 };
+/** Gravity's pull back over the corner it stands on, the speed each knock keeps, drag, when it counts as still, and how
+    hard landing on a corner slaps it back towards level. */
+const ROCK = { torque: 10, keep: 0.6, drag: 0.8, still: 0.15, slap: 0.0005 };
 
 /** Starts one mascot inside `root` (the markup of components/onzio-mascot/OnzioMascot.tsx). Call `stop` to end it. */
 export function startMascot(root: HTMLElement, model: MascotModel): { face: MascotFace; stop: () => void } {
   const parts = ([0, 1] as const).map((index) => ({
     group: root.querySelector<SVGGElement>(`[data-eye="${index}"]`)!,
     lid: root.querySelector<SVGPathElement>(`[data-lid="${index}"]`)!,
-    pill: root.querySelector<SVGRectElement>(`[data-pill="${index}"]`)!,
+    pills: root.querySelectorAll<SVGRectElement>(`[data-pill="${index}"]`),
   }));
   const reduced = prefersReducedMotion();
   const body = new Body(model.phys);
@@ -175,14 +184,16 @@ export function startMascot(root: HTMLElement, model: MascotModel): { face: Masc
     // Moving eyes stretch a little along their path.
     const stretch = 1 + Math.min(0.07, Math.hypot(lon.v, lat.v) / 6000);
     const path = (Math.atan2(-lat.v, lon.v) * 180) / Math.PI;
-    parts.forEach(({ group, lid, pill }, index) => {
+    parts.forEach(({ group, lid, pills }, index) => {
       const { x, y, w, h, tilt } = model.eye(index as 0 | 1, lon.x, lat.x);
       group.setAttribute("transform", `translate(${x.toFixed(2)} ${y.toFixed(2)}) rotate(${path.toFixed(1)}) scale(${stretch.toFixed(3)} ${(1 / stretch).toFixed(3)}) rotate(${(-path).toFixed(1)}) rotate(${tilt.toFixed(2)})`);
-      pill.setAttribute("x", (-w / 2).toFixed(2));
-      pill.setAttribute("y", (-h / 2).toFixed(2));
-      pill.setAttribute("width", w.toFixed(2));
-      pill.setAttribute("height", h.toFixed(2));
-      pill.setAttribute("rx", (w / 2).toFixed(2));
+      for (const pill of pills) {
+        pill.setAttribute("x", (-w / 2).toFixed(2));
+        pill.setAttribute("y", (-h / 2).toFixed(2));
+        pill.setAttribute("width", w.toFixed(2));
+        pill.setAttribute("height", h.toFixed(2));
+        pill.setAttribute("rx", (w / 2).toFixed(2));
+      }
       // The top lid drops for a blink; the lower lid rises in an arch for the smile. An open eye is never touched.
       const happy = Math.max(0, smile.x);
       const edge = w / 2 + 6;
@@ -194,8 +205,15 @@ export function startMascot(root: HTMLElement, model: MascotModel): { face: Masc
     });
   }
 
-  function rockStep(dt: number) {
-    if (!model.rocks || (Math.abs(tip) < 1e-5 && Math.abs(tipSpeed) < 1e-4)) return;
+  function rockStep(dt: number, impact: number) {
+    if (!model.rocks) return;
+    if (impact && Math.abs(tip) > 0.005) tipSpeed = tipSpeed * 0.5 - Math.sign(tip) * impact * ROCK.slap;
+    // In the air nothing pulls it back.
+    if (body.airborne) {
+      tip += tipSpeed * dt;
+      return;
+    }
+    if (Math.abs(tip) < 1e-5 && Math.abs(tipSpeed) < 1e-4) return;
     const before = tip;
     tipSpeed += (-Math.sign(tip || tipSpeed) * ROCK.torque - ROCK.drag * tipSpeed) * dt;
     tip += tipSpeed * dt;
@@ -214,15 +232,14 @@ export function startMascot(root: HTMLElement, model: MascotModel): { face: Masc
       const dt = Math.min(0.004, left);
       left -= dt;
       for (const spring of [lon, lat, smile, shade]) spring.step(dt);
-      body.step(dt, now);
-      rockStep(dt);
+      rockStep(dt, body.step(dt, now));
     }
     model.think?.(thinking, now, root.clientWidth, face);
     draw(now);
     frame = requestAnimationFrame(tick);
   }
 
-  /** With reduced motion nothing moves: a change shows at once, and there is no loop. */
+  /** With reduced motion nothing moves and there is no loop: only the smile shows, at once. */
   function still() {
     if (!reduced) return;
     for (const spring of [lon, lat, smile, shade]) spring.snap();
@@ -231,6 +248,8 @@ export function startMascot(root: HTMLElement, model: MascotModel): { face: Masc
 
   const face: MascotFace = {
     look(toLon, toLat, mode = "dart") {
+      // A jump to a new spot is motion too, so with reduced motion the eyes stay where they are.
+      if (reduced) return;
       const [x, y] = model.clamp(toLon, toLat);
       if (mode === "instant") {
         lon.snap(x);
@@ -240,7 +259,6 @@ export function startMascot(root: HTMLElement, model: MascotModel): { face: Masc
         lon.t = x;
         lat.t = y;
       }
-      still();
     },
     blink({ twice = false, slow = false, open = false } = {}) {
       if (reduced) return;
@@ -264,9 +282,8 @@ export function startMascot(root: HTMLElement, model: MascotModel): { face: Masc
       shade.t = presence;
     },
     setThinking(on) {
-      const before = thinking;
       thinking = on;
-      return before;
+      return on || reduced ? 0 : (model.settlesIn?.(performance.now()) ?? 0);
     },
   };
 

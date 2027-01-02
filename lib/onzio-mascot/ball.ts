@@ -26,14 +26,22 @@ const TIMES = { look: 400, shrink: 800, fade: 450, grow: 900, cycle: 950, lag: 0
  * While it thinks, the ball shrinks into the middle of three dots that bob in a wave; afterwards it grows back and
  * opens its eyes. A small state machine, so thinking can start or stop at any moment without a jump.
  */
-function thinkingDots(ball: HTMLElement, dots: readonly HTMLElement[]): NonNullable<MascotModel["think"]> {
+function thinkingDots(ball: HTMLElement, dots: readonly HTMLElement[]): Required<Pick<MascotModel, "think" | "settlesIn">> {
   let phase: "rest" | "look" | "shrink" | "wave" | "fade" | "grow" = "rest";
   let since = 0;
   let waveAt = 0;
   let small = 0;
   let out = 0;
   let strength = 0;
-  return (thinking, now, size, face) => {
+  let fadeFrom = 1;
+  /** What is left of the way in, then the way back. */
+  const settlesIn = (now: number) => {
+    const left = { look: TIMES.look + TIMES.shrink, shrink: TIMES.shrink, wave: 0, fade: 0, grow: -TIMES.fade };
+    if (phase === "rest") return 0;
+    const at = phase === "wave" ? 0 : now - since;
+    return Math.max(0, left[phase] + TIMES.fade + TIMES.grow - at);
+  };
+  const think: NonNullable<MascotModel["think"]> = (thinking, now, size, face) => {
     if (phase === "rest" && !thinking) return;
     const go = (next: typeof phase) => {
       phase = next;
@@ -57,9 +65,13 @@ function thinkingDots(ball: HTMLElement, dots: readonly HTMLElement[]): NonNulla
       }
     } else if (phase === "wave") {
       strength = smooth((now - waveAt) / TIMES.fade);
-      if (!thinking) go("fade");
+      if (!thinking) {
+        // From wherever the wave had got to, so a short think ends without a jolt.
+        fadeFrom = strength;
+        go("fade");
+      }
     } else if (phase === "fade") {
-      strength = 1 - smooth(at / TIMES.fade);
+      strength = fadeFrom * (1 - smooth(at / TIMES.fade));
       if (at >= TIMES.fade) {
         go("grow");
         face.look(0, 0, "instant");
@@ -75,6 +87,10 @@ function thinkingDots(ball: HTMLElement, dots: readonly HTMLElement[]): NonNulla
       }
     }
     const wave = (index: number) => Math.sin(((Math.PI * 2) / TIMES.cycle) * (now - waveAt) - index * TIMES.lag);
+    // Its eyes sway with the wave.
+    if (phase === "wave" || phase === "fade") {
+      face.look(-20 * strength * Math.cos(((Math.PI * 2) / TIMES.cycle) * (now - waveAt) - TIMES.lag), -6, "drift");
+    }
     const lift = (index: number) => -dot * 0.55 * strength * wave(index);
     const scale = 1 + (dot / ((BALL.r / 372) * size) - 1) * small;
     ball.style.transform = small > 0 ? `translateY(${lift(1).toFixed(2)}px) scale(${scale.toFixed(4)})` : "";
@@ -86,6 +102,7 @@ function thinkingDots(ball: HTMLElement, dots: readonly HTMLElement[]): NonNulla
       element.style.background = `linear-gradient(135deg, ${mix(SOFT[0], STRONG[0], level)}, ${mix(SOFT[1], STRONG[1], level)})`;
     });
   };
+  return { think, settlesIn };
 }
 
 export function ballModel(root: HTMLElement): MascotModel {
@@ -118,6 +135,6 @@ export function ballModel(root: HTMLElement): MascotModel {
       shadow.style.transform = `scale(${(spread / (1 + lift * 0.7)).toFixed(4)}, ${(1 / (1 + lift * 0.7)).toFixed(4)})`;
       shadow.style.opacity = (shade / (1 + lift * 1.4)).toFixed(3);
     },
-    think: thinkingDots(stage, [...root.querySelectorAll<HTMLElement>("[data-dot]")]),
+    ...thinkingDots(stage, [...root.querySelectorAll<HTMLElement>("[data-dot]")]),
   };
 }

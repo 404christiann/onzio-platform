@@ -12,6 +12,10 @@ const slope = (y: number) => 2 * -0.000663087 * (y - CUP.y) - 0.186097;
 const CONTACT = { x: 626.5, y: 1184 };
 const CORNER = 252;
 const BOX = 1254;
+/** While it thinks, it tips onto one corner and then the other, this far apart. */
+const ROCK_EVERY_MS = 1300;
+/** A rock is over by then. A hop waits for it, or the trophy would keep turning in the air. */
+const ROCK_LASTS_MS = 500;
 
 export function trophyModel(root: HTMLElement): MascotModel {
   const body = root.querySelector<HTMLElement>("[data-body]")!;
@@ -19,6 +23,7 @@ export function trophyModel(root: HTMLElement): MascotModel {
   const shadow = root.querySelector<HTMLElement>("[data-shadow]")!;
   let wasThinking = false;
   let rockAt = 0;
+  let levelAt = 0;
   let side = 1;
   return {
     phys: {
@@ -26,6 +31,7 @@ export function trophyModel(root: HTMLElement): MascotModel {
       maxStretch: 0.05, squashPerImpact: 0.00315, restitution: 0.18, reboundAbove: 1080, hopScale: 1130 / 245,
     },
     rocks: true,
+    settlesIn: (now) => Math.max(0, levelAt - now),
     clamp: clampTrophyGaze,
     eye(index, gazeLon, gazeLat) {
       const way = index === 0 ? -1 : 1;
@@ -62,11 +68,12 @@ export function trophyModel(root: HTMLElement): MascotModel {
       if (thinking && !wasThinking) {
         face.look(12, 28, "drift");
         face.blink({ slow: true });
-        rockAt = now + 600;
+        rockAt = now + ROCK_EVERY_MS;
       } else if (thinking && now >= rockAt) {
         face.rock(3 * side);
         side = -side;
-        rockAt = now + 1300;
+        levelAt = now + ROCK_LASTS_MS;
+        rockAt = now + ROCK_EVERY_MS;
       }
       wasThinking = thinking;
     },

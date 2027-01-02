@@ -23,6 +23,6 @@ export function useOnzioMascot(root: RefObject<HTMLElement | null>, kind: Mascot
 
   useEffect(() => {
     if (!face.current) return;
-    return playMood(face.current, mood);
+    return playMood(face.current, kind, mood);
   }, [kind, mood]);
 }

@@ -13,15 +13,33 @@ import trophyPicture from "./trophy.webp";
 import trophyAmbient from "./trophy-ambient.webp";
 import trophyContact from "./trophy-contact.webp";
 
+/** The trophy's eyes, from top to bottom, and the slight shade down both sides. */
+const TROPHY_INK = [[0, "#333333"], [0.25, "#303030"], [0.5, "#2a2a2a"], [0.75, "#212121"], [1, "#181818"]] as const;
+const TROPHY_SIDES = [[0, 0.14], [0.2, 0.04], [0.5, 0], [0.8, 0.04], [1, 0.14]] as const;
+
 /** The eyes, drawn over the picture. The engine sets every shape before the first paint it makes. */
-function Eyes({ box, ink }: { box: number; ink: string }) {
+function Eyes({ kind }: { kind: MascotKind }) {
   const id = useId().replace(/:/g, "");
+  const box = kind === "trophy" ? 1254 : 372;
   return (
     <svg className={styles.layer} viewBox={`0 0 ${box} ${box}`}>
+      {kind === "trophy" && (
+        <defs>
+          <linearGradient id={`${id}-ink`} x1="0" y1="0" x2="0" y2="1">
+            {TROPHY_INK.map(([offset, color]) => <stop key={offset} offset={offset} stopColor={color} />)}
+          </linearGradient>
+          <linearGradient id={`${id}-sides`}>
+            {TROPHY_SIDES.map(([offset, opacity]) => <stop key={offset} offset={offset} stopColor="#000" stopOpacity={opacity} />)}
+          </linearGradient>
+        </defs>
+      )}
       {[0, 1].map((index) => (
         <g key={index} data-eye={index}>
           <clipPath id={`${id}-lid-${index}`}><path data-lid={index} /></clipPath>
-          <rect data-pill={index} fill={ink} clipPath={`url(#${id}-lid-${index})`} />
+          <g clipPath={`url(#${id}-lid-${index})`}>
+            <rect data-pill={index} fill={kind === "trophy" ? `url(#${id}-ink)` : "#1b1b1b"} />
+            {kind === "trophy" && <rect data-pill={index} fill={`url(#${id}-sides)`} />}
+          </g>
         </g>
       ))}
     </svg>
@@ -46,18 +64,18 @@ export function OnzioMascot({ kind, mood }: { kind: MascotKind; mood: MascotMood
           {picture(trophyContact, styles.trophyContact, { "data-contact": "" })}
           <span className={`${styles.layer} ${styles.trophyBody}`} data-body="">
             {picture(trophyPicture, "")}
-            <Eyes box={1254} ink="#262626" />
+            <Eyes kind="trophy" />
           </span>
         </>
       ) : (
         <>
-          {picture(ballShadow, styles.ballShadow, { "data-shadow": "" })}
           <span className={styles.dot} data-dot="" />
           <span className={styles.dot} data-dot="" />
           <span className={styles.layer} data-stage="" style={{ transformOrigin: `${(BALL.x / 3.72).toFixed(2)}% ${(BALL.y / 3.72).toFixed(2)}%` }}>
+            {picture(ballShadow, styles.ballShadow, { "data-shadow": "" })}
             <span className={`${styles.layer} ${styles.ballBody}`} data-body="">
               {picture(ballPicture, "")}
-              <Eyes box={372} ink="#1b1b1b" />
+              <Eyes kind="ball" />
             </span>
           </span>
         </>
