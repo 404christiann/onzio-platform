@@ -213,7 +213,7 @@ export function startMascot(root: HTMLElement, model: MascotModel): { face: Masc
       tip += tipSpeed * dt;
       return;
     }
-    if ( Math.abs(tip) < 1e-5 && Math.abs(tipSpeed) < 1e-4) return;
+    if (Math.abs(tip) < 1e-5 && Math.abs(tipSpeed) < 1e-4) return;
     const before = tip;
     tipSpeed += (-Math.sign(tip || tipSpeed) * ROCK.torque - ROCK.drag * tipSpeed) * dt;
     tip += tipSpeed * dt;
@@ -239,7 +239,7 @@ export function startMascot(root: HTMLElement, model: MascotModel): { face: Masc
     frame = requestAnimationFrame(tick);
   }
 
-  /** With reduced motion nothing moves: a change shows at once, and there is no loop. */
+  /** With reduced motion nothing moves and there is no loop: only the smile shows, at once. */
   function still() {
     if (!reduced) return;
     for (const spring of [lon, lat, smile, shade]) spring.snap();
@@ -248,6 +248,8 @@ export function startMascot(root: HTMLElement, model: MascotModel): { face: Masc
 
   const face: MascotFace = {
     look(toLon, toLat, mode = "dart") {
+      // A jump to a new spot is motion too, so with reduced motion the eyes stay where they are.
+      if (reduced) return;
       const [x, y] = model.clamp(toLon, toLat);
       if (mode === "instant") {
         lon.snap(x);
@@ -257,7 +259,6 @@ export function startMascot(root: HTMLElement, model: MascotModel): { face: Masc
         lon.t = x;
         lat.t = y;
       }
-      still();
     },
     blink({ twice = false, slow = false, open = false } = {}) {
       if (reduced) return;

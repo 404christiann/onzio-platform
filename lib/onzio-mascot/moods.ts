@@ -29,7 +29,8 @@ const ONCE: Record<"happy" | "nod" | "unsure", readonly Beat[]> = {
 
 /** Spots the eyes visit when idle, in degrees from rest. */
 const SPOTS: readonly (readonly [lon: number, lat: number])[] = [[0, 0], [24, 10], [-26, 6], [12, -20], [-16, -14], [30, -4], [0, 16]];
-const DART_MS = [2000, 4000] as const;
+/** The website's ball looks around a little slower than its trophy. */
+const DART_MS = { ball: [2600, 5200], trophy: [2000, 4000] } as const;
 const BLINK_MS = [3200, 6000] as const;
 const between = ([least, most]: readonly [number, number]) => least + Math.random() * (most - least);
 
@@ -64,10 +65,10 @@ export function playMood(face: MascotFace, kind: MascotKind, mood: MascotMood): 
       if (Math.hypot(next[0] - at[0], next[1] - at[1]) > 30 && Math.random() < 0.5) face.blink();
       face.look(next[0], next[1]);
       at = next;
-      later(dart, between(DART_MS));
+      later(dart, between(DART_MS[kind]));
     };
     later(blink, BLINK_MS[0] * 0.6);
-    later(dart, DART_MS[0]);
+    later(dart, DART_MS[kind][0]);
   }
 
   const wait = face.setThinking(false);
