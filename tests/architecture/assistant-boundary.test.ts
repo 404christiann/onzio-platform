@@ -6,7 +6,8 @@ import { describe, expect, it } from "vitest";
 // database. Form writes go through lib/signups/form-mutations.ts, the log through lib/signups/assistant-log-service.ts.
 
 const ROOT = resolve(import.meta.dirname, "../..");
-const DIRS = ["lib/assistant", "app/api/admin/signups/assistant"];
+const SCREENS = "components/admin/signups/assistant";
+const DIRS = ["lib/assistant", "app/api/admin/signups/assistant", "app/admin/(protected)/signups/(builder)/assistant", SCREENS];
 const files = DIRS.flatMap((dir) =>
   (readdirSync(resolve(ROOT, dir), { recursive: true, withFileTypes: true }))
     .filter((entry) => entry.isFile() && /\.tsx?$/.test(entry.name) && !entry.parentPath.includes("__tests__"))
@@ -27,6 +28,18 @@ describe("the assistant never reaches the database directly", () => {
     expect(text, "calls the database").not.toMatch(/\.(?:rpc|from|schema)\s*\(/);
     // forms-service.ts also holds the raw RPC wrappers. Its reads are fine.
     expect(text, "calls a form RPC wrapper").not.toMatch(/\b(?:saveForm|changeFormLifecycle|restoreFormSnapshot)\b/);
+  });
+
+  it("gives the screens the engine's types and nothing that runs", () => {
+    const screens = files.filter((path) => path.startsWith(SCREENS));
+    expect(screens.length).toBeGreaterThan(5);
+    for (const path of screens) {
+      for (const line of code(path).match(/^import .*assistant\/service.*$|^import .*forms-service.*$/gm) ?? []) {
+        expect(line, path).toMatch(/^import type /);
+      }
+      // Every request goes through signupsRequest, which reaches /api/admin/signups/** only.
+      expect(code(path), path).not.toMatch(/\bfetch\s*\(/);
+    }
   });
 
   it("keeps the routes on the engine alone: every form and log call is in lib/assistant/service.ts", () => {

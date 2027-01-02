@@ -656,6 +656,16 @@ export function canSeeSignupsV2(
   return isProtectedAdminRole(context.role) && context.adminFlags?.[SIGNUPS_V2_FLAG] === true;
 }
 
+/** Who sees the Onzio assistant's screens: everyone who sees Sign-ups, in a club with both switches on. */
+export function canSeeSignupsAssistant(
+  context: Pick<AdminRouteAccessContext, "role" | "adminFlags">,
+): boolean {
+  return canSeeSignupsV2(context) && context.adminFlags?.[SIGNUPS_ASSISTANT_FLAG] === true;
+}
+
+/** The admin_flags key for a club that is a league, which gets the trophy mascot instead of the soccer ball. Off by default. */
+export const LEAGUE_FLAG = "league";
+
 export function isAdminRouteVisible(
   route: AdminRouteDefinition,
   context: AdminRouteAccessContext,

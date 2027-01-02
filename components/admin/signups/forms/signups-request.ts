@@ -6,9 +6,10 @@ import { signupsErrorMessage } from "@/lib/signups/rpc-errors";
 
 export type SignupsIssue = { path: string; message: string };
 
+/** `body` is the whole answer of a failed request, for the few that carry more than an error. */
 export type SignupsRequestResult<T> =
   | { ok: true; status: number; data: T }
-  | { ok: false; status: number; code: string; message: string; issues: SignupsIssue[] };
+  | { ok: false; status: number; code: string; message: string; issues: SignupsIssue[]; body?: unknown };
 
 export async function signupsRequest<T>(
   path: `/api/admin/signups/${string}`,
@@ -43,6 +44,7 @@ export async function signupsRequest<T>(
     code,
     message: typeof error?.message === "string" ? error.message : signupsErrorMessage(code),
     issues: Array.isArray(error?.issues) ? (error.issues as SignupsIssue[]) : [],
+    body: payload,
   };
 }
 

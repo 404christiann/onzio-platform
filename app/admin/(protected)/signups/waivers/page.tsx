@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { SignupsShell } from "@/components/admin/signups/SignupsShell";
 import { WaiversManagerClient } from "@/components/admin/waivers/WaiversManagerClient";
 import { readAdminPortal } from "@/lib/admin-portal";
-import { SIGNUPS_V2_FLAG } from "@/lib/admin-route-manifest";
+import { canSeeSignupsAssistant, SIGNUPS_V2_FLAG } from "@/lib/admin-route-manifest";
 import { canMutateClubContent } from "@/lib/admin-tab-page";
 import { requireFreshClubSession } from "@/lib/auth-session";
 import { getClubContext } from "@/lib/club-context";
@@ -43,7 +43,10 @@ export default async function WaiversAdminPage() {
 
   if (portal.flags[SIGNUPS_V2_FLAG] === true) {
     return (
-      <SignupsShell readOnly={!canMutateClubContent(club)}>
+      <SignupsShell
+        readOnly={!canMutateClubContent(club)}
+        showAssistant={canSeeSignupsAssistant({ role: club.role, adminFlags: portal.flags })}
+      >
         <WaiversManagerClient
           embedded
           clubName={club.name}
