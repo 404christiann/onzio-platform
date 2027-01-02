@@ -15,6 +15,12 @@
 # unit-tests.yml; tests/contracts/ci-local-script.test.ts fails if they drift.
 set -uo pipefail
 
+# macOS ships bash 3.2, which has no associative arrays. Say so instead of failing halfway.
+if ((BASH_VERSINFO[0] < 4)); then
+  echo "ci-local: bash 4 or newer is required (found $BASH_VERSION); on macOS: brew install bash" >&2
+  exit 69
+fi
+
 # db.yml jobs.db `run:` steps, in order, except the multi-line export step (CI_DB_ENV).
 CI_DB_RUN=(
   "npm ci"
@@ -264,15 +270,31 @@ cleanup() {
   exit "$rc"
 }
 
-# The command tables and the step names must line up, or a workflow step could be left unrun.
+# The command tables and the step names must line up, or a workflow step could be left unrun. Each
+# step name must belong to one command: a reused name would let a later PASS overwrite a FAIL.
 check_tables() {
-  local n ok=1
+  local n i cmd ok=1
+  # names main() sets itself, outside the two command tables
+  local -A owner=([preflight]=- [export-env]=- [typecheck]=- [lint]=- [cleanup]=-)
   [[ ${#CI_DB_RUN[@]} -eq ${#CI_DB_STEPS[@]} && ${#CI_DB_RUN[@]} -eq ${#CI_DB_MODE[@]} \
     && ${#CI_UNIT_RUN[@]} -eq ${#CI_UNIT_STEPS[@]} ]] || ok=0
   for n in "${CI_DB_STEPS[@]}" "${CI_UNIT_STEPS[@]}"; do
     [[ " ${STEPS[*]} " == *" $n "* ]] || ok=0
   done
-  [[ $ok -eq 1 ]] || { echo "ci-local: internal error: CI_*_RUN, CI_*_STEPS and CI_DB_MODE are out of sync; refusing to run" >&2; return 70; }
+  if [[ $ok -eq 1 ]]; then
+    for i in "${!CI_DB_STEPS[@]}"; do
+      n="${CI_DB_STEPS[$i]}"
+      [[ -z "${owner[$n]:-}" ]] || ok=0
+      owner[$n]="${CI_DB_RUN[$i]}"
+    done
+    for i in "${!CI_UNIT_STEPS[@]}"; do
+      n="${CI_UNIT_STEPS[$i]}"; cmd="${CI_UNIT_RUN[$i]}"
+      # only a command the db job already ran (npm ci) may share that job's step
+      [[ -z "${owner[$n]:-}" || "${owner[$n]}" == "$cmd" ]] || ok=0
+      owner[$n]="$cmd"
+    done
+  fi
+  [[ $ok -eq 1 ]] || { echo "ci-local: internal error: CI_*_RUN, CI_*_STEPS and CI_DB_MODE are out of sync or reuse a step name; refusing to run" >&2; return 70; }
 }
 
 export_env() {

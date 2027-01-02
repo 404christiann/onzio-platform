@@ -317,12 +317,29 @@ describe("ci-local.sh end to end against stubbed commands", () => {
     const h = makeHarness("added", (s) =>
       s
         .replace('  "npm run test:unit"\n)', '  "npm run test:unit"\n  "npm run extra-step"\n)')
-        .replace("CI_UNIT_STEPS=(npm-ci test-unit)", "CI_UNIT_STEPS=(npm-ci test-unit lint)"),
+        .replace("CI_UNIT_STEPS=(npm-ci test-unit)", "CI_UNIT_STEPS=(npm-ci test-unit extra)")
+        .replace(" test-unit typecheck lint cleanup)", " test-unit extra typecheck lint cleanup)"),
     );
     const r = runHarness(h);
     expect(h.calls()).toContain("npm run extra-step");
     expect(r.status, r.out).toBe(0);
   });
+
+  it.each(["lint", "cleanup", "test-db", "test-unit"])(
+    "refuses a new command that reuses the step name %s, which could hide its failure",
+    (name) => {
+      const h = makeHarness(`reuse-${name}`, (s) =>
+        s
+          .replace('  "npm run test:unit"\n)', '  "npm run test:unit"\n  "npm run extra-step"\n)')
+          .replace("CI_UNIT_STEPS=(npm-ci test-unit)", `CI_UNIT_STEPS=(npm-ci test-unit ${name})`),
+      );
+      const r = runHarness(h);
+      expect(r.status, r.out).toBe(70);
+      expect(r.stderr).toMatch(/reuse a step name/);
+      expect(h.calls()).toEqual([]);
+      expect(readdirSync(r.tmp)).toEqual([]);
+    },
+  );
 
   it("exits non-zero and never prints CLEAN when stopping the stack fails", () => {
     const h = makeHarness("stopfail");

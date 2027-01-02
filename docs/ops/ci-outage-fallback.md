@@ -23,6 +23,8 @@ jobs stuck queued with no runner). If Actions is up, re-run CI instead.
 - Supabase CLI **2.109.1** (the version `db.yml` pins). A different version
   gets a warning, and `db:types:check` may then give a different result than CI.
 - Node 22.
+- Bash 4 or newer first on `PATH`. macOS ships 3.2, so run `brew install bash`.
+  The script refuses to start on an older one.
 - No other local Supabase stack, running or stopped, and no saved local
   database volume for this repo. `supabase/config.toml` fixes the
   `project_id`, so every checkout shares one stack. The script refuses rather
