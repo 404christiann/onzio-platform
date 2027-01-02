@@ -292,7 +292,8 @@ describe("loadLinkedSignupForms", () => {
     const open = { id: FORM_FREE, slug: "spring-camp", amountsCents: [], full: false };
     for (const [opens_at, closes_at, shown] of [
       [past, future, open],
-      [future, null, { id: FORM_FREE, state: "scheduled", opensAt: future }],
+      // With what the page shows once it opens, because a cached page can outlive that moment.
+      [future, null, { id: FORM_FREE, state: "scheduled", opensAt: future, onceOpen: open }],
       [null, past, { id: FORM_FREE, state: "closed" }],
     ] as const) {
       Object.assign(free, { opens_at, closes_at });

@@ -92,6 +92,7 @@ import {
   compareTryoutsByDate,
   formPriceText,
   linkedFormInput,
+  linkedFormOnceOpen,
   linkedFormOpensAt,
   openLinkedForm,
   programSignUp,
@@ -247,6 +248,8 @@ export type ProgramContent = {
   signUpsClosed: boolean;
   /** When the linked form starts taking sign-ups, while that is the only way to sign up. */
   signUpsOpenAt?: string | null;
+  /** What changes at signUpsOpenAt. */
+  onceOpen?: Pick<ProgramContent, "signupForm"> | null;
   /** "They contact you": a mailto to the club's public email, when there is no form or link. */
   contactCta: { label: string; href: string } | null;
   /** Admin-editable registration band copy, resolved against template defaults. */
@@ -299,6 +302,8 @@ export type TryoutContent = {
   signupForm: SignupFormAction | null;
   /** When the linked form starts taking sign-ups, while that is the only way to sign up. */
   signUpsOpenAt?: string | null;
+  /** What changes at signUpsOpenAt. */
+  onceOpen?: Pick<TryoutContent, "status" | "costText" | "signupForm"> | null;
 };
 
 type HydratedProgram = DBProgram & {
@@ -348,6 +353,7 @@ function mapProgram(
     hasLink: Boolean(href && label),
     byContact: row.sign_up_by_contact === true,
   });
+  const waiting = linkedFormOnceOpen(linkedForm);
   // A full form keeps its place on the page and says so there.
   const closed = signUp.state === "closed" && !signUp.full;
   return {
@@ -367,6 +373,7 @@ function mapProgram(
     signupForm: !closed && form ? signupFormAction(form, label) : null,
     signUpsClosed: closed,
     signUpsOpenAt: signUp.state === "not-yet" ? linkedFormOpensAt(linkedForm) : null,
+    onceOpen: signUp.state === "not-yet" && waiting ? { signupForm: signupFormAction(waiting, label) } : null,
     contactCta: !closed && signUp.way === "contact" && contact
       ? { label: "Contact the club", href: contact }
       : null,
@@ -508,6 +515,8 @@ export function mapTryout(
           }
         : null;
   const shownForm = open || signUp.full ? form : undefined;
+  const waiting = signUp.state === "not-yet" ? linkedFormOnceOpen(linkedForm) : null;
+  const onceOpen = waiting && mapTryout(row, email, waiting, today);
 
   return {
     id: row.id,
@@ -529,6 +538,7 @@ export function mapTryout(
     action,
     signupForm: shownForm ? signupFormAction(shownForm, registrationLabel) : null,
     signUpsOpenAt: signUp.state === "not-yet" ? linkedFormOpensAt(linkedForm) : null,
+    onceOpen: onceOpen ? { status: onceOpen.status, costText: onceOpen.costText, signupForm: onceOpen.signupForm } : null,
   };
 }
 

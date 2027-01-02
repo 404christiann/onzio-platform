@@ -325,6 +325,8 @@ form is due to close, with the existing `closed_at`, when it was really closed.
   two apart, the programs and tryouts part of `form_accepting` becomes its own function, `form_links_accepting`.
 - Program and tryout pages must read the dates too. They are cached, so a "Register" button can linger for a
   while; the form page behind it already says closed.
+  On the open date it goes the other way: the cached page carries both versions, and the visitor's browser
+  switches to the button once the moment has passed (`components/sites/OnceOpen.tsx`).
 - Unpaid sign-ups can still pay after the close date, as they can after a manual close today.
 - Snapshots include the dates. Restoring an older snapshot clears them, which is right: that version had none.
 

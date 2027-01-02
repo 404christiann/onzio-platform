@@ -25,9 +25,10 @@ export type LinkedSignupForm = Readonly<{
 
 /**
  * A linked form that takes no sign-ups now: one that is published but waiting for its open date, or one that is
- * closed by hand, past its close date or archived. A draft is not reported at all.
+ * closed by hand, past its close date or archived. A draft is not reported at all. A waiting form comes with what
+ * the pages show once it opens, because a cached page can outlive that moment.
  */
-export type LinkedFormNotOpen = Readonly<{ id: string; state: "scheduled"; opensAt: string } | { id: string; state: "closed" }>;
+export type LinkedFormNotOpen = Readonly<{ id: string; state: "scheduled"; opensAt: string; onceOpen: LinkedSignupForm } | { id: string; state: "closed" }>;
 
 export type LinkedForm = LinkedSignupForm | LinkedFormNotOpen;
 
@@ -45,6 +46,11 @@ export function linkedFormInput(form: LinkedForm | null | undefined) {
 /** When a linked form starts taking sign-ups, or null when that is not what families are waiting for. */
 export function linkedFormOpensAt(form: LinkedForm | null | undefined): string | null {
   return form && "state" in form && form.state === "scheduled" ? form.opensAt : null;
+}
+
+/** The linked form as it will be once it opens, while it waits for its open date. */
+export function linkedFormOnceOpen(form: LinkedForm | null | undefined): LinkedSignupForm | null {
+  return form && "state" in form && form.state === "scheduled" ? form.onceOpen : null;
 }
 
 /** The button that opens a linked form's page. A full form shows "Full" instead of a button. */

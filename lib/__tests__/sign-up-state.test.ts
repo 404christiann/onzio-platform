@@ -72,7 +72,10 @@ describe("tryoutSignUp", () => {
 
 describe("a linked form that is not open", () => {
   const closed = linkedFormInput({ id: "form-1", state: "closed" });
-  const scheduled = { id: "form-1", state: "scheduled", opensAt: "2027-04-01T04:00:00.000Z" } as const;
+  const scheduled = {
+    id: "form-1", state: "scheduled", opensAt: "2027-04-01T04:00:00.000Z",
+    onceOpen: { id: "form-1", slug: "spring", amountsCents: [], full: false },
+  } as const;
 
   it("closes the tryout and the program when there is no other way to sign up", () => {
     expect(publicTryoutStatus(tryoutSignUp({ ...tryout, ...closed }, "2026-03-01").state)).toBe("closed");

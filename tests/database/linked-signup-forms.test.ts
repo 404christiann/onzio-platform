@@ -196,7 +196,15 @@ describe("linked sign-up forms on the public pages", () => {
     await must(clients.service.from("forms").update({ opens_at: opensAt, closes_at: null }).eq("id", formId));
     for (const page of [await tryout(), await program()]) expect(Date.parse(page!.signUpsOpenAt!)).toBe(Date.parse(opensAt));
     expect(await tryout()).toMatchObject({ status: "upcoming", signupForm: null });
+    // What both pages change to at that moment is what they show once the form is open.
+    const onceOpen = { tryout: (await tryout())!.onceOpen, program: (await program())!.onceOpen };
     expect((await program())?.signUpsClosed).toBe(false);
+    await must(clients.service.from("forms").update({ opens_at: at(-1) }).eq("id", formId));
+    const open = await tryout();
+    expect(onceOpen.tryout).toEqual({ status: "open", costText: open!.costText, signupForm: open!.signupForm });
+    expect(open!.signupForm).toMatchObject({ full: false });
+    expect(onceOpen.program).toEqual({ signupForm: (await program())!.signupForm });
+    expect((await program())!.onceOpen).toBeNull();
   });
 
   it("lists the club's forms for its own staff and nobody else", async () => {

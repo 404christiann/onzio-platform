@@ -1,4 +1,5 @@
 import ResilientImage from "@/components/ResilientImage";
+import OnceOpen from "@/components/sites/OnceOpen";
 import { DEFAULT_CLUB_TIME_ZONE } from "@/lib/club-time";
 import type { TryoutContent } from "@/lib/queries";
 import { formatFormDate } from "@/lib/signups/form-dates";
@@ -164,77 +165,14 @@ export default function AcademyTryoutsPage({
                       schema and any stored values round-trip untouched through
                       the admin editor -- only the UI is gone. */}
                   <div className="p-7 sm:p-10">
-                    <div className="flex flex-wrap items-start justify-between gap-3">
-                      <h2 className="font-display text-[clamp(1.9rem,4vw,3.1rem)] font-black uppercase italic leading-[.95] text-[#1E3653]">
-                        {tryout.headline || "Tryout opportunity"}
-                      </h2>
-                      <span className="bg-[#1E3653] px-3 py-1 font-display text-xs font-bold uppercase tracking-[0.14em] text-white">
-                        {tryout.signupForm?.full ? "Full" : tryout.status}
-                      </span>
-                    </div>
-                    <dl className="mt-8 grid gap-px overflow-hidden bg-[#1E3653]/15 sm:grid-cols-3">
-                      {[
-                        ["Date", eventDate(tryout.eventDate)],
-                        ["Location", tryout.location || "TBA"],
-                        ["Cost", tryout.costText || "TBA"],
-                      ].map(([label, value]) => (
-                        <div key={label} className="bg-[#F9FAFD] p-5">
-                          <dt className="font-display text-xs font-bold uppercase text-[#FF1616]">
-                            {label}
-                          </dt>
-                          <dd className="mt-2 font-display font-bold uppercase text-[#1E3653]">
-                            {value}
-                          </dd>
-                        </div>
-                      ))}
-                    </dl>
-                    {tryout.status === "closed" && !tryout.signupForm?.full && tryout.closedMessage ? (
-                      <p className="mt-7 border border-[#1E3653]/15 bg-[#EDF2F7] p-5 font-body font-semibold text-[#1E3653]">
-                        {tryout.closedMessage}
-                      </p>
-                    ) : null}
-                    {tryout.signUpsOpenAt ? (
-                      <p className="mt-7 font-body font-semibold text-[#1E3653]">
-                        Sign-ups open on {formatFormDate(tryout.signUpsOpenAt, "open", timeZone)}.
-                      </p>
-                    ) : null}
-                    {tryout.signupForm?.full ? (
-                      <p className="mt-8 font-body font-semibold text-[#1E3653]">
-                        This tryout is full.
-                      </p>
-                    ) : tryout.signupForm ? (
-                      <div className="mt-8">
-                        <a
-                          href={tryout.signupForm.href}
-                          className="inline-block bg-[#FF1616] px-7 py-4 font-display text-sm font-bold uppercase text-white transition-colors hover:bg-[#D70000]"
-                        >
-                          {tryout.signupForm.label}
-                        </a>
-                      </div>
-                    ) : tryout.action ? (
-                      <div className="mt-8">
-                        <a
-                          href={tryout.action.href}
-                          {...(tryout.action.kind === "registration"
-                            ? { target: "_blank", rel: "noopener noreferrer" }
-                            : {})}
-                          className="inline-block bg-[#FF1616] px-7 py-4 font-display text-sm font-bold uppercase text-white transition-colors hover:bg-[#D70000]"
-                        >
-                          {tryout.action.label}
-                        </a>
-                        {tryout.action.kind === "registration" ? (
-                          <p className="mt-3 font-body text-xs text-[#51667E]">
-                            Third-party registration opens in a new tab. Onzio
-                            does not collect registration data.
-                          </p>
-                        ) : null}
-                      </div>
-                    ) : tryout.signUpsOpenAt ? null : (
-                      <p className="mt-8 font-body font-semibold text-[#1E3653]/55">
-                        {tryout.status === "closed"
-                          ? "Sign-ups are closed."
-                          : "Registration is currently unavailable."}
-                      </p>
+                    {tryout.signUpsOpenAt && tryout.onceOpen ? (
+                      <OnceOpen
+                        opensAt={tryout.signUpsOpenAt}
+                        before={<TryoutDetails tryout={tryout} timeZone={timeZone} />}
+                        after={<TryoutDetails tryout={{ ...tryout, ...tryout.onceOpen, signUpsOpenAt: null }} timeZone={timeZone} />}
+                      />
+                    ) : (
+                      <TryoutDetails tryout={tryout} timeZone={timeZone} />
                     )}
                   </div>
                 </div>
@@ -244,6 +182,85 @@ export default function AcademyTryoutsPage({
         </section>
       )}
     </div>
+  );
+}
+
+function TryoutDetails({ tryout, timeZone }: { tryout: TryoutContent; timeZone: string }) {
+  return (
+    <>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <h2 className="font-display text-[clamp(1.9rem,4vw,3.1rem)] font-black uppercase italic leading-[.95] text-[#1E3653]">
+          {tryout.headline || "Tryout opportunity"}
+        </h2>
+        <span className="bg-[#1E3653] px-3 py-1 font-display text-xs font-bold uppercase tracking-[0.14em] text-white">
+          {tryout.signupForm?.full ? "Full" : tryout.status}
+        </span>
+      </div>
+      <dl className="mt-8 grid gap-px overflow-hidden bg-[#1E3653]/15 sm:grid-cols-3">
+        {[
+          ["Date", eventDate(tryout.eventDate)],
+          ["Location", tryout.location || "TBA"],
+          ["Cost", tryout.costText || "TBA"],
+        ].map(([label, value]) => (
+          <div key={label} className="bg-[#F9FAFD] p-5">
+            <dt className="font-display text-xs font-bold uppercase text-[#FF1616]">
+              {label}
+            </dt>
+            <dd className="mt-2 font-display font-bold uppercase text-[#1E3653]">
+              {value}
+            </dd>
+          </div>
+        ))}
+      </dl>
+      {tryout.status === "closed" && !tryout.signupForm?.full && tryout.closedMessage ? (
+        <p className="mt-7 border border-[#1E3653]/15 bg-[#EDF2F7] p-5 font-body font-semibold text-[#1E3653]">
+          {tryout.closedMessage}
+        </p>
+      ) : null}
+      {tryout.signUpsOpenAt ? (
+        <p className="mt-7 font-body font-semibold text-[#1E3653]">
+          Sign-ups open on {formatFormDate(tryout.signUpsOpenAt, "open", timeZone)}.
+        </p>
+      ) : null}
+      {tryout.signupForm?.full ? (
+        <p className="mt-8 font-body font-semibold text-[#1E3653]">
+          This tryout is full.
+        </p>
+      ) : tryout.signupForm ? (
+        <div className="mt-8">
+          <a
+            href={tryout.signupForm.href}
+            className="inline-block bg-[#FF1616] px-7 py-4 font-display text-sm font-bold uppercase text-white transition-colors hover:bg-[#D70000]"
+          >
+            {tryout.signupForm.label}
+          </a>
+        </div>
+      ) : tryout.action ? (
+        <div className="mt-8">
+          <a
+            href={tryout.action.href}
+            {...(tryout.action.kind === "registration"
+              ? { target: "_blank", rel: "noopener noreferrer" }
+              : {})}
+            className="inline-block bg-[#FF1616] px-7 py-4 font-display text-sm font-bold uppercase text-white transition-colors hover:bg-[#D70000]"
+          >
+            {tryout.action.label}
+          </a>
+          {tryout.action.kind === "registration" ? (
+            <p className="mt-3 font-body text-xs text-[#51667E]">
+              Third-party registration opens in a new tab. Onzio
+              does not collect registration data.
+            </p>
+          ) : null}
+        </div>
+      ) : tryout.signUpsOpenAt ? null : (
+        <p className="mt-8 font-body font-semibold text-[#1E3653]/55">
+          {tryout.status === "closed"
+            ? "Sign-ups are closed."
+            : "Registration is currently unavailable."}
+        </p>
+      )}
+    </>
   );
 }
 

@@ -3,6 +3,7 @@ import AcademyProgramRegistrationSlideshow, {
   type RegistrationSlide,
 } from "@/components/sites/diverse-city/AcademyProgramRegistrationSlideshow";
 import ResilientImage from "@/components/ResilientImage";
+import OnceOpen from "@/components/sites/OnceOpen";
 import { DEFAULT_CLUB_TIME_ZONE } from "@/lib/club-time";
 import type { ProgramContent } from "@/lib/queries";
 import { formatFormDate } from "@/lib/signups/form-dates";
@@ -72,9 +73,6 @@ export default function AcademyProgramDetailPage({
     program.contactCta !== null ||
     program.signUpsClosed ||
     Boolean(program.signUpsOpenAt);
-  const opensOn = program.signUpsOpenAt
-    ? `Sign-ups open on ${formatFormDate(program.signUpsOpenAt, "open", timeZone)}`
-    : null;
 
   return (
     <div className="bg-[#F9FAFD]">
@@ -133,58 +131,14 @@ export default function AcademyProgramDetailPage({
                 {registration.headline}
               </h2>
               <div className="mt-7 h-px w-16 bg-[#B9E3F6]" />
-              <p className="mt-6 max-w-md font-body text-base leading-8 text-[#1E3653]/70 md:text-lg">
-                {program.signUpsClosed
-                  ? "Sign-ups for this program are closed."
-                  : program.signupForm?.full
-                    ? "This program is full."
-                    : program.signupForm || program.externalCta || program.contactCta
-                      ? registration.body
-                      : opensOn
-                        ? "This program is not taking sign-ups yet."
-                        : registration.pendingBody}
-              </p>
-              {program.signupForm?.full ? (
-                <p className="mt-7 inline-flex min-h-12 items-center justify-center border border-[#1E3653]/25 bg-[#1E3653]/5 px-6 text-center font-display text-xs font-bold uppercase text-[#51667E]">
-                  Full
-                </p>
-              ) : program.signupForm ? (
-                <a
-                  href={program.signupForm.href}
-                  className="mt-7 inline-flex min-h-12 items-center justify-center bg-[#FF1616] px-6 text-center font-display text-xs font-bold uppercase text-white transition-[background-color,transform] hover:-translate-y-0.5 hover:bg-[#D70000] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#1E3653]"
-                >
-                  {program.signupForm.label}
-                </a>
-              ) : program.externalCta ? (
-                <a
-                  href={program.externalCta.href}
-                  {...(isExternal(program.externalCta.href)
-                    ? { target: "_blank", rel: "noopener noreferrer" }
-                    : {})}
-                  className="mt-7 inline-flex min-h-12 items-center justify-center bg-[#FF1616] px-6 text-center font-display text-xs font-bold uppercase text-white transition-[background-color,transform] hover:-translate-y-0.5 hover:bg-[#D70000] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#1E3653]"
-                >
-                  {program.externalCta.label}
-                </a>
-              ) : program.contactCta ? (
-                <a
-                  href={program.contactCta.href}
-                  className="mt-7 inline-flex min-h-12 items-center justify-center bg-[#FF1616] px-6 text-center font-display text-xs font-bold uppercase text-white transition-[background-color,transform] hover:-translate-y-0.5 hover:bg-[#D70000] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#1E3653]"
-                >
-                  {program.contactCta.label}
-                </a>
-              ) : program.signUpsClosed ? (
-                <p className="mt-7 inline-flex min-h-12 items-center justify-center border border-[#1E3653]/25 bg-[#1E3653]/5 px-6 text-center font-display text-xs font-bold uppercase text-[#51667E]">
-                  Sign-ups are closed
-                </p>
+              {program.signUpsOpenAt && program.onceOpen ? (
+                <OnceOpen
+                  opensAt={program.signUpsOpenAt}
+                  before={<ProgramSignUp program={program} timeZone={timeZone} />}
+                  after={<ProgramSignUp program={{ ...program, ...program.onceOpen, signUpsOpenAt: null }} timeZone={timeZone} />}
+                />
               ) : (
-                // DCFC-D102 TBA state: no placeholder destination exists yet,
-                // so this is deliberately not a link — a disabled-style block
-                // that reads honestly until admin publishes a real
-                // `external_cta_href`, which switches the branch above on
-                // its own.
-                <p className="mt-7 inline-flex min-h-12 items-center justify-center border border-[#1E3653]/25 bg-[#1E3653]/5 px-6 text-center font-display text-xs font-bold uppercase text-[#51667E]">
-                  {opensOn ?? registration.pendingLabel}
-                </p>
+                <ProgramSignUp program={program} timeZone={timeZone} />
               )}
             </div>
             {usesRegistrationSlideshow ? (
@@ -348,5 +302,70 @@ export default function AcademyProgramDetailPage({
         </div>
       </section>
     </div>
+  );
+}
+
+/** The band's sentence and its button. */
+function ProgramSignUp({ program, timeZone }: { program: ProgramContent; timeZone: string }) {
+  const registration = program.registration;
+  const opensOn = program.signUpsOpenAt
+    ? `Sign-ups open on ${formatFormDate(program.signUpsOpenAt, "open", timeZone)}`
+    : null;
+  return (
+    <>
+      <p className="mt-6 max-w-md font-body text-base leading-8 text-[#1E3653]/70 md:text-lg">
+        {program.signUpsClosed
+          ? "Sign-ups for this program are closed."
+          : program.signupForm?.full
+            ? "This program is full."
+            : program.signupForm || program.externalCta || program.contactCta
+              ? registration.body
+              : opensOn
+                ? "This program is not taking sign-ups yet."
+                : registration.pendingBody}
+      </p>
+      {program.signupForm?.full ? (
+        <p className="mt-7 inline-flex min-h-12 items-center justify-center border border-[#1E3653]/25 bg-[#1E3653]/5 px-6 text-center font-display text-xs font-bold uppercase text-[#51667E]">
+          Full
+        </p>
+      ) : program.signupForm ? (
+        <a
+          href={program.signupForm.href}
+          className="mt-7 inline-flex min-h-12 items-center justify-center bg-[#FF1616] px-6 text-center font-display text-xs font-bold uppercase text-white transition-[background-color,transform] hover:-translate-y-0.5 hover:bg-[#D70000] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#1E3653]"
+        >
+          {program.signupForm.label}
+        </a>
+      ) : program.externalCta ? (
+        <a
+          href={program.externalCta.href}
+          {...(isExternal(program.externalCta.href)
+            ? { target: "_blank", rel: "noopener noreferrer" }
+            : {})}
+          className="mt-7 inline-flex min-h-12 items-center justify-center bg-[#FF1616] px-6 text-center font-display text-xs font-bold uppercase text-white transition-[background-color,transform] hover:-translate-y-0.5 hover:bg-[#D70000] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#1E3653]"
+        >
+          {program.externalCta.label}
+        </a>
+      ) : program.contactCta ? (
+        <a
+          href={program.contactCta.href}
+          className="mt-7 inline-flex min-h-12 items-center justify-center bg-[#FF1616] px-6 text-center font-display text-xs font-bold uppercase text-white transition-[background-color,transform] hover:-translate-y-0.5 hover:bg-[#D70000] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#1E3653]"
+        >
+          {program.contactCta.label}
+        </a>
+      ) : program.signUpsClosed ? (
+        <p className="mt-7 inline-flex min-h-12 items-center justify-center border border-[#1E3653]/25 bg-[#1E3653]/5 px-6 text-center font-display text-xs font-bold uppercase text-[#51667E]">
+          Sign-ups are closed
+        </p>
+      ) : (
+        // DCFC-D102 TBA state: no placeholder destination exists yet,
+        // so this is deliberately not a link — a disabled-style block
+        // that reads honestly until admin publishes a real
+        // `external_cta_href`, which switches the branch above on
+        // its own.
+        <p className="mt-7 inline-flex min-h-12 items-center justify-center border border-[#1E3653]/25 bg-[#1E3653]/5 px-6 text-center font-display text-xs font-bold uppercase text-[#51667E]">
+          {opensOn ?? registration.pendingLabel}
+        </p>
+      )}
+    </>
   );
 }

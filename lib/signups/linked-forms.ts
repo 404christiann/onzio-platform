@@ -54,8 +54,9 @@ export async function countSpotsTaken(onzio: Onzio, clubId: string, formId: stri
 }
 
 async function summarize(onzio: Onzio, clubId: string, forms: readonly FormRow[]): Promise<Map<string, LinkedForm>> {
-  const open = forms.filter((form) => availabilityOf(form) === "open");
-  const paid = open.filter((form) => form.collect_payment).map((form) => form.id);
+  const availability = new Map(forms.map((form) => [form.id, availabilityOf(form)]));
+  const shown = forms.filter((form) => ["open", "scheduled"].includes(availability.get(form.id)!));
+  const paid = shown.filter((form) => form.collect_payment).map((form) => form.id);
   const [prices, taken] = await Promise.all([
     paid.length === 0
       ? []
@@ -66,30 +67,28 @@ async function summarize(onzio: Onzio, clubId: string, forms: readonly FormRow[]
           .in("form_id", paid)
           .eq("active", true)
           .then((result) => rows<{ form_id: string; amount_cents: number }>(result as QueryResult)),
-    Promise.all(open.map((form) => (form.capacity === null ? 0 : countSpotsTaken(onzio, clubId, form.id)))),
+    Promise.all(shown.map((form) => (form.capacity === null ? 0 : countSpotsTaken(onzio, clubId, form.id)))),
   ]);
-  const linked = new Map<string, LinkedForm>(
-    open.map((form, index) => [
-      form.id,
-      {
-        id: form.id,
-        slug: form.slug,
-        amountsCents: prices.filter((price) => price.form_id === form.id).map((price) => price.amount_cents),
-        full: form.capacity !== null && taken[index] >= form.capacity,
-      },
-    ]),
-  );
+  const linked = new Map<string, LinkedForm>();
+  shown.forEach((form, index) => {
+    const open: LinkedSignupForm = {
+      id: form.id,
+      slug: form.slug,
+      amountsCents: prices.filter((price) => price.form_id === form.id).map((price) => price.amount_cents),
+      full: form.capacity !== null && taken[index] >= form.capacity,
+    };
+    const waits = availability.get(form.id) === "scheduled" && form.opens_at;
+    linked.set(form.id, waits ? { id: form.id, state: "scheduled", opensAt: waits, onceOpen: open } : open);
+  });
   for (const form of forms) {
-    const availability = availabilityOf(form);
-    if (availability === "scheduled" && form.opens_at) linked.set(form.id, { id: form.id, state: "scheduled", opensAt: form.opens_at });
-    else if (availability !== "open" && availability !== "draft") linked.set(form.id, { id: form.id, state: "closed" });
+    if (!linked.has(form.id) && availability.get(form.id) !== "draft") linked.set(form.id, { id: form.id, state: "closed" });
   }
   return linked;
 }
 
 /**
- * What the pages need to know about the forms among `formIds`: the open ones in full, and for the rest only that
- * they are closed or when they open. A draft or another club's form is left out.
+ * What the pages need to know about the forms among `formIds`: the open ones in full, the ones waiting for
+ * their open date with that date, and for the rest only that they are closed. A draft or another club's form is left out.
  */
 export async function readLinkedSignupForms(
   onzio: Onzio,
