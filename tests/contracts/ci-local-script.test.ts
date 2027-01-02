@@ -266,7 +266,7 @@ function makeHarness(label: string, edit: (script: string) => string = (s) => s)
     `echo "$name $*" >> ${record}/calls.log`,
     `{ echo "__CMD__=$name $*"; env; } > ${record}/$$.env`,
     `[[ "$name $1" == "npm ci" && -e ${base}/appear-during-npm-ci ]] && echo c1 > ${base}/containers`,
-    `[[ "$name $1" == "supabase start" && -e ${base}/slow-start ]] && sleep 20`,
+    `[[ "$name $1" == "supabase start" && -e ${base}/slow-start ]] && { : > ${base}/start-ready; exec sleep 20; }`,
     `[[ -e ${base}/fail && "$name $*" == "$(cat ${base}/fail)" ]] && exit 1`,
     `[[ "$name $1" == "supabase start" ]] && ls -l supabase/config.toml > ${base}/mode`,
     'case "$name $1" in',
@@ -484,10 +484,12 @@ describe("ci-local.sh leaves things it did not create alone", () => {
       stdio: "ignore",
     });
     const exited = once(child, "exit");
-    const called = (prefix: string) => expect.poll(() => h.calls().some((c) => c.startsWith(prefix)), { timeout: 15_000 }).toBe(true);
-    await called("supabase start");
+    const ready = (name: string) => expect.poll(() => existsSync(join(h.base, name)), { timeout: 15_000 }).toBe(true);
+    // Not when the call is logged: the stub still runs `env` then, and bash ignores a Ctrl-C whose child ended normally,
+    // so the stub would go on and sleep for its full 20 seconds.
+    await ready("start-ready");
     process.kill(-child.pid!, "SIGINT");
-    await expect.poll(() => existsSync(join(h.base, "stop-ready")), { timeout: 15_000 }).toBe(true);
+    await ready("stop-ready");
     process.kill(-child.pid!, "SIGINT");
     const [code] = await exited;
     expect(code).toBe(130);
