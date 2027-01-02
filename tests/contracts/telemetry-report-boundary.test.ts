@@ -113,7 +113,13 @@ describe("monthly sponsor report service-role and raw-events boundary", () => {
     expect(imports.filter((entry) => entry.from.startsWith("@supabase/"))).toEqual([
       { typeOnly: true, from: "@supabase/supabase-js" },
     ]);
-    expect(imports.map((entry) => entry.from).sort()).toEqual(["@/lib/club-branding", "@/lib/club-time", "@supabase/supabase-js"]);
+    expect(imports.map((entry) => entry.from).sort()).toEqual([
+      "@/lib/club-branding",
+      "@/lib/club-time",
+      // Pure, no I/O: the shared sponsor click-rate rule.
+      "@/lib/telemetry/insights-math",
+      "@supabase/supabase-js",
+    ]);
     expect(source).not.toMatch(/next\/headers|server-only|process\.env\.SUPABASE/);
   });
 });

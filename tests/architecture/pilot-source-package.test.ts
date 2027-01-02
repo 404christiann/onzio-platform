@@ -18,13 +18,9 @@ const hash = (bytes: string | Buffer) => createHash("sha256").update(bytes).dige
 const additionalRoots = [
   "AcademyAboutPage", "AcademyContactPage", "AcademyProgramsPage", "AcademyProgramDetailPage",
   "AcademyRosterPage", "AcademySchedulePage", "AcademyShopPage", "AcademySponsorsPage",
-  "AcademyTryoutsPage", "AcademyRegistrationPage", "AcademyRegistrationConfirmationPage",
+  "AcademyTryoutsPage",
 ].map(name => `components/sites/diverse-city/${name}.tsx`).concat("components/ClubLogoPageClient.tsx");
-const sharedServices = [
-  "components/registration/RegistrationCtaButton.tsx", "components/registration/RegisterModal.tsx",
-  "components/registration/SignatureInput.tsx", "components/registration/RegistrationConfirmation.tsx",
-  "lib/registration-public.ts", "lib/roster-images.ts", "lib/flags.ts",
-];
+const sharedServices = ["lib/roster-images.ts", "lib/flags.ts"];
 let packageDigest: string;
 function cli(root: string, args: string[]) {
   return spawnSync(process.execPath, ["--import", loader, join(project, "scripts/package-pilot-local.ts"), ...args], {
@@ -73,8 +69,9 @@ beforeAll(() => {
   const roots = academySourceRoots;
   for (const path of roots) put(source, path, path.endsWith(".css") ? "body { color: navy; }" : "export {};");
   for (const path of sharedServices) put(source, path, 'export const authority = "Current platform service";');
-  put(source, "components/sites/diverse-city/AcademyRegistrationPage.tsx", sharedServices.map(path => `import "@/${path.replace(/\.tsx?$/, "")}";`).join("\n"));
-  put(source, "components/sites/diverse-city/AcademyTryoutsPage.tsx", 'export { copy } from "@/lib/tryouts-page-content";');
+  put(source, "components/sites/diverse-city/AcademyTryoutsPage.tsx", [
+    ...sharedServices.map(path => `import "@/${path.replace(/\.tsx?$/, "")}";`), 'export { copy } from "@/lib/tryouts-page-content";',
+  ].join("\n"));
   put(source, "lib/tryouts-page-content.ts", 'export const copy = "Retained tryouts A";');
   put(source, roots[0], 'import "@/components/ClubContextProvider"; export const child = () => import("./Child"); export type ChildType = typeof import("./TypeChild"); import Alias = require("./AliasChild");');
   put(source, "components/sites/diverse-city/TypeChild.ts", 'export const typeChild = "Retained type child";');
@@ -122,7 +119,7 @@ describe("retained pilot source boundary", () => {
     expect(() => reconstructPilotSource({ root: source, directory: damaged, expectedDigest: accepted, output })).toThrow();
     expect(existsSync(output)).toBe(false);
   });
-  it("keeps shared registration and media behavior current while restoring visual copy", () => {
+  it("keeps shared flag and media behavior current while restoring visual copy", () => {
     const current = join(directory, "current-shared-services");
     cpSync(source, current, { recursive: true });
     for (const path of sharedServices) put(current, path, 'export const authority = "Current service B";');

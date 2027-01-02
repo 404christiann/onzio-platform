@@ -42,7 +42,8 @@ export async function POST(request: Request) {
       return NextResponse.json({ version, waivers }, { status: 201 });
     }
 
-    await archiveClubWaiver(supabase, club.id, parsed.data.waiverId);
+    const { action: _action, ...input } = parsed.data;
+    await archiveClubWaiver(supabase, club.id, input);
     revalidateClub(club.id);
     return NextResponse.json({ waivers: await listClubWaivers(supabase, club.id) });
   } catch (error) {

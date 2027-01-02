@@ -1,5 +1,6 @@
 import { createClient } from "@/lib/supabase-server";
 import { createServiceRoleClient } from "@/lib/supabase-service-role";
+import { formAvailability, type FormAvailability } from "@/lib/signups/form-dates";
 import {
   FIELD_TYPES,
   FORM_KINDS,
@@ -32,6 +33,10 @@ export type FormSummary = {
   title: string;
   kind: FormKind;
   status: FormStatus;
+  opensAt: string | null;
+  closesAt: string | null;
+  /** Status and dates read together, as of the load. */
+  availability: FormAvailability;
   capacity: number | null;
   collectPayment: boolean;
   archived: boolean;
@@ -45,6 +50,12 @@ export type FormDetail = {
   status: FormStatus;
   archived: boolean;
   closedAt: string | null;
+  opensAt: string | null;
+  closesAt: string | null;
+  /** Status and dates read together, as of the load. */
+  availability: FormAvailability;
+  /** The stored close date is behind us, as of the load: publishing is refused until it is moved or cleared. */
+  closeDatePassed: boolean;
   draft: FormDraft;
   /** Price ids at least one sign-up points at; removing one deactivates it instead. */
   referencedPriceIds: string[];
@@ -61,7 +72,7 @@ export type FormSnapshotSummary = {
   priceCount: number;
 };
 
-const FORM_COLUMNS = "id, slug, title, description, kind, participant_mode, status, closed_at, archived_at, capacity, collect_payment, revision, updated_at";
+const FORM_COLUMNS = "id, slug, title, description, kind, participant_mode, status, closed_at, archived_at, opens_at, closes_at, capacity, collect_payment, revision, updated_at";
 
 function oneOf<T extends string>(values: readonly T[], value: unknown, fallback: T): T {
   return values.includes(value as T) ? (value as T) : fallback;
@@ -76,16 +87,26 @@ function stringOrNull(value: unknown): string | null {
   return typeof value === "string" ? value : null;
 }
 
+/** The parts of a form row that say whether families can sign up. */
+function availabilityFromRow(row: Record<string, unknown>) {
+  const state = {
+    status: oneOf(FORM_STATUSES, row.status, "draft"),
+    archived: row.archived_at !== null && row.archived_at !== undefined,
+    opensAt: stringOrNull(row.opens_at),
+    closesAt: stringOrNull(row.closes_at),
+  };
+  return { ...state, availability: formAvailability(state) };
+}
+
 function summaryFromRow(row: Record<string, unknown>): FormSummary {
   return {
     id: String(row.id),
     slug: String(row.slug ?? ""),
     title: String(row.title ?? ""),
     kind: oneOf(FORM_KINDS, row.kind, "registration"),
-    status: oneOf(FORM_STATUSES, row.status, "draft"),
+    ...availabilityFromRow(row),
     capacity: typeof row.capacity === "number" ? row.capacity : null,
     collectPayment: row.collect_payment === true,
-    archived: row.archived_at !== null && row.archived_at !== undefined,
     revision: revisionOf(row.revision),
     updatedAt: stringOrNull(row.updated_at),
   };
@@ -116,7 +137,7 @@ export async function listForms(supabase: UserClient, clubId: string): Promise<F
   const { data, error } = await supabase
     .schema("onzio")
     .from("forms")
-    .select("id, slug, title, kind, status, capacity, collect_payment, archived_at, revision, updated_at")
+    .select("id, slug, title, kind, status, capacity, collect_payment, archived_at, opens_at, closes_at, revision, updated_at")
     .eq("club_id", clubId)
     .order("updated_at", { ascending: false });
   if (error) throw new SignupsReadError("forms");
@@ -178,9 +199,9 @@ export async function loadFormDetail(supabase: UserClient, clubId: string, formI
   return {
     id: String(form.id),
     revision: revisionOf(form.revision),
-    status: oneOf(FORM_STATUSES, form.status, "draft"),
-    archived: form.archived_at !== null && form.archived_at !== undefined,
+    ...availabilityFromRow(form),
     closedAt: stringOrNull(form.closed_at),
+    closeDatePassed: typeof form.closes_at === "string" && Date.parse(form.closes_at) <= Date.now(),
     draft: {
       slug: String(form.slug ?? ""),
       title: String(form.title ?? ""),
@@ -220,7 +241,8 @@ function summarizeSnapshot(row: Record<string, unknown>): FormSnapshotSummary {
   const form = (snapshot.form && typeof snapshot.form === "object" ? snapshot.form : {}) as Record<string, unknown>;
   return {
     revision: revisionOf(row.revision),
-    reason: String(row.reason ?? "save"),
+    // Only the daily cron closes a form with nobody behind it.
+    reason: row.reason === "close" && row.actor_id === null ? "close_by_date" : String(row.reason ?? "save"),
     createdAt: String(row.created_at ?? ""),
     title: String(form.title ?? ""),
     status: String(form.status ?? ""),

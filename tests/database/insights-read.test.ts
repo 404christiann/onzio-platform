@@ -87,8 +87,8 @@ describe("sponsor insights read through RLS", () => {
           [club, date, views[index] * scale, 5 * scale],
         );
         await db.query(
-          `insert into onzio.sponsor_daily_rollups (club_id, local_date, sponsor_id, logo_views, logo_viewers, clicks)
-           values ($1, $2, $3, $4, $5, $6)`,
+          `insert into onzio.sponsor_daily_rollups (club_id, local_date, sponsor_id, logo_views, logo_viewers, clicks, rule_version)
+           values ($1, $2, $3, $4, $5, $6, 2)`,
           [club, date, SPONSOR_ID, 100 * scale, 40 * scale, 3 * scale],
         );
       }

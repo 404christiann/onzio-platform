@@ -181,13 +181,12 @@ describe("Sign-ups v2 navigation gate", () => {
     }
   });
 
-  it("shows Sign-ups where Registrations was for an owner or admin of a flagged club", () => {
+  it("shows Sign-ups between Competition and Analytics for an owner or admin of a flagged club", () => {
     for (const role of ["owner", "admin"] as const) {
       const context = { ...base, role, adminFlags: { signups_v2: true } };
       expect(canSeeSignupsV2(context)).toBe(true);
       const nav = navIds(context);
-      expect(nav).not.toContain("registrations");
-      expect(nav.indexOf("signups")).toBe(navIds({ ...base, role, adminFlags: {} }).indexOf("registrations"));
+      expect(nav.slice(nav.indexOf("signups") - 1, nav.indexOf("signups") + 2)).toEqual(["standings", "signups", "analytics"]);
       expect(getVisibleAdminRoutes(context).find((route) => route.id === "signups")?.searchKeywords).toContain("ways to pay");
     }
   });
@@ -198,15 +197,12 @@ describe("Sign-ups v2 navigation gate", () => {
     expect(ids(context)).toEqual([]);
   });
 
-  // SIGNUPS P8 (M2 switch): turning the flag on swaps legacy Registrations for Sign-ups and nothing else.
-  it("replaces Registrations with Sign-ups and leaves every other route unchanged when the flag turns on", () => {
+  it("adds Sign-ups and leaves every other route unchanged when the flag turns on", () => {
     const without = navIds({ ...base, adminFlags: {} });
     const withFlag = navIds({ ...base, adminFlags: { signups_v2: true } });
-    expect(without).toContain("registrations");
     expect(without).not.toContain("signups");
     expect(withFlag).toContain("signups");
-    expect(withFlag).not.toContain("registrations");
-    expect(withFlag.filter((id) => id !== "signups")).toEqual(without.filter((id) => id !== "registrations"));
+    expect(withFlag.filter((id) => id !== "signups")).toEqual(without);
     expect(getVisibleAdminRoutes({ ...base, adminFlags: { signups_v2: true } }).find((route) => route.id === "signups")?.href).toBe(
       "/admin/signups",
     );

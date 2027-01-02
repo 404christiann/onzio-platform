@@ -12,10 +12,6 @@ describe("ADMIN-POSTHOG replay masking", () => {
   it.each([
     ["members Team access (add form and admin list)", "app/admin/(protected)/members/page.tsx", /<section className=\{cn\("ph-no-capture", styles\.card\)\} aria-labelledby="team-access-heading"/g, 2],
     ["members remove-access confirm (shows the email)", "app/admin/(protected)/members/page.tsx", /<p className="ph-no-capture">\{removing\?\.email\}/g, 1],
-    ["registrants list", "components/admin/registrations/RegistrationRegistrants.tsx", /className="ph-no-capture flex flex-col gap-4"/g, 1],
-    ["registrant detail summary", "components/admin/registrations/ClassicRegistrationsEditor.tsx", /<p className="ph-no-capture">\{formatRegistrationUsd\(detail\.amount_cents\)\}/g, 1],
-    ["registrant detail fields", "components/admin/registrations/ClassicRegistrationsEditor.tsx", /<dl className="ph-no-capture registration-detail">/g, 1],
-    ["Stripe Connect payment account", "components/admin/registrations/RegistrationPaymentAccount.tsx", /<AdminPanel className="ph-no-capture /g, 1],
     ["payments panels", "components/admin/payments/PaymentStatusCard.tsx", /<div className=\{cn\("ph-no-capture", styles\.layout/g, 1],
     ["account-menu email", "components/admin/AdminAccountMenu.tsx", /className="ph-no-capture [^"]*"/g, 2],
     ["dialog titles (can hold a registrant's or member's name)", "components/admin/ui/AdminDialog.tsx", /<h2 id=\{titleId\} className=\{`\$\{styles\.title\} ph-no-capture`\}/g, 1],

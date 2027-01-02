@@ -3,8 +3,12 @@ import { notFound } from "next/navigation";
 import { PublicSignupFormClient } from "@/components/signups/PublicSignupFormClient";
 import { isPublicSiteOpen } from "@/lib/club-access";
 import { getClubContext } from "@/lib/club-context";
+import { DEFAULT_CLUB_TIME_ZONE } from "@/lib/club-time";
 import { ContractError } from "@/lib/contract-error";
+import { failOpen } from "@/lib/fail-open";
+import { readPublicClubTimeZone } from "@/lib/public-club-time-zone";
 import { loadPublicSignupForm } from "@/lib/signup-public-service";
+import { formatFormDate } from "@/lib/signups/form-dates";
 import { signupFormSlugSchema } from "@/lib/signups/public-contracts";
 
 // Per-visitor form with live capacity: never cached, never indexed.
@@ -48,6 +52,15 @@ export default async function SignupFormPage({
   switch (state.status) {
     case "open":
       return <PublicSignupFormClient clubName={club.name} form={state.form} />;
+    case "scheduled": {
+      const timeZone = await failOpen("time zone", () => readPublicClubTimeZone(club.id), DEFAULT_CLUB_TIME_ZONE);
+      const opens = formatFormDate(state.form.opensAt, "open", timeZone);
+      return (
+        <StateMessage clubName={club.name} title={`Sign-ups open on ${opens}`}>
+          {`${state.form.title} is not taking sign-ups yet. Come back on ${opens} to sign up.`}
+        </StateMessage>
+      );
+    }
     case "closed":
       return (
         <StateMessage clubName={club.name} title="Sign-ups closed">

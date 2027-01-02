@@ -126,6 +126,8 @@ export type PublicSignupFormState =
   | { status: "not_found" }
   | { status: "unavailable"; form: { title: string } }
   | { status: "closed"; form: { title: string } }
+  /** Published, but its open date is still to come. */
+  | { status: "scheduled"; form: { title: string; opensAt: string } }
   | { status: "open"; form: PublicSignupFormView };
 
 // ---- Submit result ----------------------------------------------------------------------------

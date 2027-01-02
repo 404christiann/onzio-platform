@@ -6,14 +6,14 @@ vi.mock("@/lib/media-cleanup", () => ({ cleanupAbandonedStagingMedia: vi.fn() })
 vi.mock("@/lib/media-orphan-sweep", () => ({ runMediaOrphanSweep: vi.fn() }));
 vi.mock("@/lib/telemetry/retention", () => ({ runTelemetryRetention: vi.fn() }));
 vi.mock("@/lib/hero-video-swap", () => ({ runHeroVideoBackstop: vi.fn() }));
-vi.mock("@/lib/registration-service", () => ({ expirePendingRegistrations: vi.fn() }));
 vi.mock("@/lib/telemetry/rollup", () => ({ runTelemetryRollup: vi.fn() }));
+vi.mock("@/lib/signups/close-due-forms", () => ({ closeDueForms: vi.fn() }));
 vi.mock("@/lib/signups/stripe-reconcile", () => ({ reconcileSignupPaymentAttempts: vi.fn() }));
 
 import { GET as heroVideoGET } from "@/app/api/cron/hero-video/route";
 import { GET as mediaCleanupGET } from "@/app/api/cron/media-cleanup/route";
 import { GET as orphanSweepGET } from "@/app/api/cron/media-orphan-sweep/route";
-import { GET as registrationExpiryGET } from "@/app/api/cron/registration-expiry/route";
+import { GET as signupFormsCloseGET } from "@/app/api/cron/signup-forms-close/route";
 import { GET as signupPaymentReconcileGET } from "@/app/api/cron/signup-payment-reconcile/route";
 import { GET as rollupGET } from "@/app/api/cron/telemetry-rollup/route";
 import { GET as retentionGET } from "@/app/api/cron/telemetry-retention/route";
@@ -21,7 +21,7 @@ import { signalCronHeartbeat } from "@/lib/cron-heartbeat";
 import { runHeroVideoBackstop } from "@/lib/hero-video-swap";
 import { cleanupAbandonedStagingMedia } from "@/lib/media-cleanup";
 import { runMediaOrphanSweep } from "@/lib/media-orphan-sweep";
-import { expirePendingRegistrations } from "@/lib/registration-service";
+import { closeDueForms } from "@/lib/signups/close-due-forms";
 import { reconcileSignupPaymentAttempts } from "@/lib/signups/stripe-reconcile";
 import { runTelemetryRetention } from "@/lib/telemetry/retention";
 import { runTelemetryRollup } from "@/lib/telemetry/rollup";
@@ -259,9 +259,9 @@ describe("each heartbeat cron route pings its own monitor", () => {
     "MEDIA_ORPHAN_SWEEP_CRON_HEARTBEAT_URL",
     "TELEMETRY_ROLLUP_CRON_HEARTBEAT_URL",
     "TELEMETRY_RETENTION_CRON_HEARTBEAT_URL",
-    "REGISTRATION_EXPIRY_CRON_HEARTBEAT_URL",
     "MEDIA_CLEANUP_CRON_HEARTBEAT_URL",
     "SIGNUP_PAYMENT_RECONCILE_CRON_HEARTBEAT_URL",
+    "SIGNUP_FORMS_CLOSE_CRON_HEARTBEAT_URL",
   ] as const;
   const DECOY = "https://hc-ping.example.test/99999999-9999-4999-8999-999999999999";
 
@@ -290,19 +290,6 @@ describe("each heartbeat cron route pings its own monitor", () => {
       },
     },
     {
-      path: "registration-expiry",
-      GET: registrationExpiryGET,
-      runner: vi.mocked(expirePendingRegistrations),
-      envVar: "REGISTRATION_EXPIRY_CRON_HEARTBEAT_URL",
-      clean: { inspected: 0, expired: 0, failed: 0 },
-      incomplete: { inspected: 1, expired: 0, failed: 1 },
-      details: {
-        clean: "REGISTRATION_EXPIRY_CLEAN",
-        incomplete: "REGISTRATION_EXPIRY_INCOMPLETE",
-        failed: "REGISTRATION_EXPIRY_FAILED",
-      },
-    },
-    {
       path: "signup-payment-reconcile",
       GET: signupPaymentReconcileGET,
       runner: vi.mocked(reconcileSignupPaymentAttempts),
@@ -314,6 +301,14 @@ describe("each heartbeat cron route pings its own monitor", () => {
         incomplete: "SIGNUP_PAYMENT_RECONCILE_INCOMPLETE",
         failed: "SIGNUP_PAYMENT_RECONCILE_FAILED",
       },
+    },
+    {
+      path: "signup-forms-close",
+      GET: signupFormsCloseGET,
+      runner: vi.mocked(closeDueForms),
+      envVar: "SIGNUP_FORMS_CLOSE_CRON_HEARTBEAT_URL",
+      clean: { closed: 0, clubIds: [] },
+      details: { clean: "SIGNUP_FORMS_CLOSE_CLEAN", failed: "SIGNUP_FORMS_CLOSE_FAILED" },
     },
     {
       path: "telemetry-rollup",
@@ -467,9 +462,9 @@ describe("every scheduled cron reports to a heartbeat", () => {
         "MEDIA_ORPHAN_SWEEP_CRON_HEARTBEAT_URL",
         "TELEMETRY_ROLLUP_CRON_HEARTBEAT_URL",
         "TELEMETRY_RETENTION_CRON_HEARTBEAT_URL",
-        "REGISTRATION_EXPIRY_CRON_HEARTBEAT_URL",
         "MEDIA_CLEANUP_CRON_HEARTBEAT_URL",
         "SIGNUP_PAYMENT_RECONCILE_CRON_HEARTBEAT_URL",
+        "SIGNUP_FORMS_CLOSE_CRON_HEARTBEAT_URL",
       ]),
     );
   });

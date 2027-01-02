@@ -16,8 +16,6 @@ const CLUBS_ROOT = "app/%5Fclubs";
 
 // Stay dynamic on purpose (they read per-visitor state); asserted below to keep force-dynamic.
 const EXCEPTIONS = [
-  "app/%5Fclubs/[slug]/register/[formSlug]/page.tsx",
-  "app/%5Fclubs/[slug]/register/[formSlug]/confirmation/page.tsx",
   "app/%5Fclubs/[slug]/r/[sponsor]/route.ts",
   "app/%5Fclubs/[slug]/waiver/[token]/page.tsx",
   "app/%5Fclubs/[slug]/signup/[formSlug]/page.tsx",

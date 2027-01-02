@@ -95,6 +95,7 @@ function seed() {
         id: WAIVER,
         club_id: CLUB,
         title: "Season waiver",
+        revision: 1,
         current_version_id: VERSION,
         archived_at: null,
         created_at: "2026-12-01T00:00:00.000Z",
@@ -141,7 +142,7 @@ beforeEach(() => {
 describe("admin waiver routes: RBAC", () => {
   const endpoints = [
     ["GET /api/admin/waivers", () => listWaivers(adminRequest("/api/admin/waivers"))],
-    ["POST /api/admin/waivers", () => mutateWaivers(adminRequest("/api/admin/waivers", { method: "POST", body: { action: "archive", waiverId: WAIVER } }))],
+    ["POST /api/admin/waivers", () => mutateWaivers(adminRequest("/api/admin/waivers", { method: "POST", body: { action: "archive", waiverId: WAIVER, expectedRevision: 1, operationId: OPERATION } }))],
     ["GET versions", () => listVersions(adminRequest(`/api/admin/waivers/${WAIVER}/versions`), params())],
     ["GET requests", () => listRequests(adminRequest(`/api/admin/waivers/${WAIVER}/requests`), params())],
     ["POST requests", () => createRequest(adminRequest(`/api/admin/waivers/${WAIVER}/requests`, { method: "POST", body: { recipientEmail: "parent@example.com", operationId: OPERATION } }), params())],
@@ -164,9 +165,13 @@ describe("admin waiver routes: RBAC", () => {
 
   it.each([
     ["publish with club_id", { action: "publish", title: "T", body: "B", operationId: OPERATION, club_id: OTHER_CLUB }],
-    ["archive with clubId", { action: "archive", waiverId: WAIVER, clubId: OTHER_CLUB }],
+    ["archive with clubId", { action: "archive", waiverId: WAIVER, expectedRevision: 1, operationId: OPERATION, clubId: OTHER_CLUB }],
     ["unknown action", { action: "delete", waiverId: WAIVER }],
     ["publish without operationId", { action: "publish", title: "T", body: "B" }],
+    ["publish of a new version without expectedRevision", { action: "publish", waiverId: WAIVER, title: "T", body: "B", operationId: OPERATION }],
+    ["publish of a new waiver with expectedRevision", { action: "publish", title: "T", body: "B", expectedRevision: 1, operationId: OPERATION }],
+    ["archive without expectedRevision", { action: "archive", waiverId: WAIVER, operationId: OPERATION }],
+    ["archive without operationId", { action: "archive", waiverId: WAIVER, expectedRevision: 1 }],
     ["blank body", { action: "publish", title: "T", body: "   ", operationId: OPERATION }],
   ])("POST /api/admin/waivers rejects %s", async (_label, body) => {
     const response = await mutateWaivers(adminRequest("/api/admin/waivers", { method: "POST", body }));
@@ -227,17 +232,18 @@ describe("POST /api/admin/waivers", () => {
       p_title: "Season waiver",
       p_body: BODY,
       p_operation_id: OPERATION,
+      p_expected_revision: null,
     });
 
     const next = await mutateWaivers(adminRequest("/api/admin/waivers", {
       method: "POST",
-      body: { action: "publish", waiverId: WAIVER, title: "Season waiver", body: `${BODY} v2`, operationId: OPERATION },
+      body: { action: "publish", waiverId: WAIVER, expectedRevision: 1, title: "Season waiver", body: `${BODY} v2`, operationId: OPERATION },
     }));
     expect(next.status).toBe(201);
     const payload = await next.json();
     expect(payload.version.versionNumber).toBe(2);
-    expect(payload.waivers[0]).toMatchObject({ id: WAIVER, versionCount: 1, currentVersion: { versionNumber: 1 } });
-    expect(mocks.rpc).toHaveBeenLastCalledWith("publish_waiver_version", expect.objectContaining({ p_waiver_id: WAIVER, p_club_id: CLUB }));
+    expect(payload.waivers[0]).toMatchObject({ id: WAIVER, revision: 1, versionCount: 1, currentVersion: { versionNumber: 1 } });
+    expect(mocks.rpc).toHaveBeenLastCalledWith("publish_waiver_version", expect.objectContaining({ p_waiver_id: WAIVER, p_club_id: CLUB, p_expected_revision: 1 }));
     expect(mocks.revalidateClub).toHaveBeenCalledWith(CLUB);
   });
 
@@ -248,7 +254,7 @@ describe("POST /api/admin/waivers", () => {
     });
     const response = await mutateWaivers(adminRequest("/api/admin/waivers", {
       method: "POST",
-      body: { action: "publish", waiverId: WAIVER, title: "Season waiver", body: BODY, operationId: OPERATION },
+      body: { action: "publish", waiverId: WAIVER, expectedRevision: 1, title: "Season waiver", body: BODY, operationId: OPERATION },
     }));
     expect(response.status).toBe(409);
     expect(await response.json()).toMatchObject({ error: { code: "WAIVER_CONTENT_HASH_MISMATCH" } });
@@ -256,12 +262,14 @@ describe("POST /api/admin/waivers", () => {
 
   it.each([
     ["WAIVER_ARCHIVED", 409],
+    ["REVISION_CONFLICT", 409],
+    ["IDEMPOTENCY_CONFLICT", 409],
     ["WAIVER_NOT_FOUND", 404],
   ] as const)("maps publish RPC error %s to %i", async (code, status) => {
     mocks.rpc.mockResolvedValue({ data: null, error: { code: "P0002", message: code } });
     const response = await mutateWaivers(adminRequest("/api/admin/waivers", {
       method: "POST",
-      body: { action: "publish", waiverId: WAIVER, title: "Season waiver", body: BODY, operationId: OPERATION },
+      body: { action: "publish", waiverId: WAIVER, expectedRevision: 1, title: "Season waiver", body: BODY, operationId: OPERATION },
     }));
     expect(response.status).toBe(status);
     expect(await response.json()).toMatchObject({ error: { code } });
@@ -276,24 +284,21 @@ describe("POST /api/admin/waivers", () => {
     expect(response.status).toBe(403);
   });
 
-  it("archives with a tenant-scoped UPDATE of archived_at, never DELETE", async () => {
-    const response = await mutateWaivers(adminRequest("/api/admin/waivers", {
-      method: "POST",
-      body: { action: "archive", waiverId: WAIVER },
-    }));
+  it("archives through archive_waiver with the revision the staff member saw, never a table write", async () => {
+    const body = { action: "archive", waiverId: WAIVER, expectedRevision: 1, operationId: OPERATION };
+    mocks.rpc.mockResolvedValue({ data: { waiver_id: WAIVER, revision: 2 }, error: null });
+    const response = await mutateWaivers(adminRequest("/api/admin/waivers", { method: "POST", body }));
     expect(response.status).toBe(200);
-    expect(mocks.updates).toHaveLength(1);
-    expect(mocks.updates[0]).toMatchObject({
-      table: "waivers",
-      values: { archived_at: expect.any(String) },
-      filters: expect.arrayContaining([["club_id", CLUB], ["id", WAIVER], ["archived_at", null]]),
+    expect(mocks.rpc).toHaveBeenCalledExactlyOnceWith("archive_waiver", {
+      p_club_id: CLUB,
+      p_waiver_id: WAIVER,
+      p_expected_revision: 1,
+      p_operation_id: OPERATION,
     });
-    expect((await response.json()).waivers[0].archivedAt).toEqual(expect.any(String));
+    expect(mocks.updates).toEqual([]);
 
-    const again = await mutateWaivers(adminRequest("/api/admin/waivers", {
-      method: "POST",
-      body: { action: "archive", waiverId: WAIVER },
-    }));
+    mocks.rpc.mockResolvedValue({ data: null, error: { code: "55000", message: "WAIVER_ARCHIVED" } });
+    const again = await mutateWaivers(adminRequest("/api/admin/waivers", { method: "POST", body }));
     expect(again.status).toBe(409);
     expect(await again.json()).toMatchObject({ error: { code: "WAIVER_ARCHIVED" } });
   });
@@ -516,6 +521,13 @@ describe("POST /api/waivers/sign", () => {
       input: expect.objectContaining({ token: TOKEN, consentAccepted: true }),
       auditContext: { ipAddress: "203.0.113.9", userAgent: "WaiverTest/1.0" },
     });
+  });
+
+  // The waiver page sends Referrer-Policy: no-referrer, under which a non-CORS POST carries Origin: null.
+  it("signs with Origin: null and no Referer", async () => {
+    mocks.submitSignature.mockResolvedValue({ alreadySigned: false, receipt });
+    const response = await sign(body(), "alpha-onzio.vercel.app", { origin: "null" });
+    expect(response.status).toBe(201);
   });
 
   it("returns 200 with alreadySigned for an idempotent repeat", async () => {

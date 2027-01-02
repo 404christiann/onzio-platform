@@ -35,8 +35,6 @@ function offenders(needle: string | RegExp) {
 // original native confirm inside one named function; each entry allows exactly that call, in that function, in that file.
 // Anything else in the same file, or a second copy of the call, still fails.
 const REIMAGINED_CONFIRM_ALLOWLIST: { file: string; within: string; call: string; why: string }[] = [
-  { file: "app/admin/(protected)/tryouts/page.tsx", within: "function selectTryout(", call: 'window.confirm("Discard unsaved tryout changes?")', why: "LegacyAdminTryoutsPage (not rendered; kept because contract tests read its text)" },
-  { file: "app/admin/(protected)/tryouts/page.tsx", within: "function startCreate(", call: 'window.confirm("Discard unsaved tryout changes?")', why: "LegacyAdminTryoutsPage (not rendered; kept because contract tests read its text)" },
 ];
 
 /** Source without comments, so prose that mentions confirm() is not a call. */

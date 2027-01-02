@@ -26,7 +26,7 @@ export const NOT_CONNECTED: StripeConnectStatus = Object.freeze({
   payoutsEnabled: false,
 });
 
-const METHOD_COLUMNS = "id, kind, provider, label, instructions, link_url, enabled, position";
+const METHOD_COLUMNS = "id, revision, kind, provider, label, instructions, link_url, enabled, position";
 
 export class SignupsReadError extends Error {
   constructor(readonly source: string) {
@@ -38,6 +38,7 @@ export class SignupsReadError extends Error {
 export function parsePaymentMethodRow(row: Record<string, unknown>): ClubPaymentMethod {
   return {
     id: String(row.id),
+    revision: Number(row.revision),
     kind: row.kind === "provider" ? "provider" : "manual",
     provider: row.provider === "stripe" || row.provider === "square" || row.provider === "paypal" ? row.provider : null,
     label: String(row.label ?? ""),

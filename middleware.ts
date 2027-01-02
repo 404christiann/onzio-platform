@@ -7,6 +7,7 @@ import { CINEMATIC_PLACEHOLDER_ROUTES } from "@/lib/cinematic-routes";
 import { parsePresentationDocument, templateKey } from "@/packages/presentation";
 import { isPublicTenantPath } from "@/lib/public-tenant-paths";
 import { SITE_INDEXABLE_HEADER, applyRobotsHeader, siteIndexable } from "@/lib/robots";
+import { isTokenPagePath } from "@/lib/analytics-redaction";
 import { readCachedTenant, writeCachedTenant } from "@/lib/public-tenant-cache";
 
 export { isPublicTenantPath };
@@ -31,7 +32,6 @@ function isInternalClubPath(pathname: string, slug: string): boolean {
 function isHeldPublicSiteRequest(pathname: string, method: string, slug: string): boolean {
   return isPublicTenantPath(pathname) ||
     isInternalClubPath(pathname, slug) ||
-    (pathname === "/api/register" && method === "POST") ||
     (pathname === "/api/waivers/sign" && method === "POST") ||
     (pathname === "/api/signups/submit" && method === "POST") ||
     (pathname === "/api/signups/checkout" && method === "POST");
@@ -69,7 +69,6 @@ export function requiresTenantFallback(pathname: string): boolean {
     pathname === "/api/stripe/portal" ||
     pathname === "/api/stripe/connect" ||
     pathname === "/api/stripe/billing-admin" ||
-    pathname.startsWith("/api/admin/registrations/") ||
     pathname.startsWith("/api/admin/waivers");
 }
 
@@ -145,6 +144,9 @@ export async function middleware(request: NextRequest) {
   // 404 and redirect, gets its robots header from the state the handler resolves.
   const robotsState: RobotsState = { publicAccess: undefined, host: null, isPrimaryDomain: false };
   const response = await handleTenantRequest(request, robotsState);
+  // The signup status and waiver addresses carry a private token, so no response for them (404s and
+  // redirects included) lets the browser pass the address on as a referrer.
+  if (isTokenPagePath(request.nextUrl.pathname)) response.headers.set("Referrer-Policy", "no-referrer");
   return applyRobotsHeader(response, {
     vercelEnv: process.env.VERCEL_ENV,
     host: robotsState.host,

@@ -47,6 +47,14 @@ describe("operator script: scripts/set-club-admin-portal.ts", () => {
     expect(source).toContain("update.time_zone_set_at = new Date().toISOString();");
   });
 
+  it("reads the forms whose dates need a look before it changes the zone, so a failed read stops the change", () => {
+    const listed = source.indexOf("formDatesToCheck(forms ?? [], current.timeZone, timeZone)");
+    expect(listed).toBeGreaterThan(source.indexOf("if (timeZone !== null && timeZone !== current.timeZone) {"));
+    expect(source.indexOf("if (formsError) throw formsError;")).toBeLessThan(listed);
+    expect(source.indexOf('.from("clubs").update(update)')).toBeGreaterThan(listed);
+    expect(source).toMatch(/needsUpdate,\s+signupFormDatesToCheck,/);
+  });
+
   it("writes through the service-role client, audits, and reconciles", () => {
     expect(source).toContain('.schema("onzio")');
     expect(source).toContain('operation: "manual.club_admin_portal_set"');

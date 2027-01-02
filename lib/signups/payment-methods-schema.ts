@@ -20,6 +20,7 @@ export const PAYMENT_METHOD_LIMITS = {
 
 export type ClubPaymentMethod = {
   id: string;
+  revision: number;
   kind: PaymentMethodKind;
   provider: PaymentProvider | null;
   label: string;
@@ -32,6 +33,8 @@ export type ClubPaymentMethod = {
 export type PaymentMethodDraft = {
   /** Null creates a new way to pay. */
   id: string | null;
+  /** The revision being changed. Null only for a new way to pay. */
+  expected_revision: number | null;
   kind: PaymentMethodKind;
   provider: PaymentProvider | null;
   label: string;
@@ -70,6 +73,7 @@ export const paymentMethodDraftSchema = z
       .transform((value) => value.toLowerCase())
       .nullable()
       .default(null),
+    expected_revision: z.number().int().min(1).nullable().default(null),
     kind: z.enum(PAYMENT_METHOD_KINDS),
     provider: z.enum(PAYMENT_PROVIDERS).nullable().default(null),
     label: z.string().trim().min(1).max(PAYMENT_METHOD_LIMITS.label),
@@ -81,6 +85,9 @@ export const paymentMethodDraftSchema = z
     position: z.number().int().min(0).max(PAYMENT_METHOD_LIMITS.maxPosition).default(0),
   })
   .superRefine((draft, context) => {
+    if ((draft.id === null) !== (draft.expected_revision === null)) {
+      context.addIssue({ code: "custom", path: ["expected_revision"], message: "Reload the page and try again." });
+    }
     // club_payment_methods_kind_provider_check: (kind = 'provider') = (provider is not null).
     if (draft.kind === "provider" && draft.provider === null) {
       context.addIssue({ code: "custom", path: ["provider"], message: "Choose the payment provider." });
@@ -104,11 +111,12 @@ export function validatePaymentMethodDraft(input: unknown): PaymentMethodValidat
 }
 
 export const SAVE_PAYMENT_METHOD_REQUEST_KEYS = [
-  "id", "kind", "provider", "label", "instructions", "link_url", "enabled", "position",
+  "id", "expected_revision", "kind", "provider", "label", "instructions", "link_url", "enabled", "position",
 ] as const;
 
 export type SavePaymentMethodRequest = {
   id?: string;
+  expected_revision?: number | null;
   kind: PaymentMethodKind;
   provider: PaymentProvider | null;
   label: string;
@@ -121,7 +129,7 @@ export type SavePaymentMethodRequest = {
 /** The exact save_club_payment_method request for a validated draft. A new method sends no id. */
 export function buildSavePaymentMethodRequest(draft: PaymentMethodDraft): SavePaymentMethodRequest {
   return {
-    ...(draft.id ? { id: draft.id } : {}),
+    ...(draft.id ? { id: draft.id, expected_revision: draft.expected_revision } : {}),
     kind: draft.kind,
     provider: draft.kind === "provider" ? draft.provider : null,
     label: draft.label,
@@ -151,6 +159,7 @@ export const MANUAL_METHOD_PRESETS: readonly ManualMethodPreset[] = [
 export function stripeProviderDraft(position: number): PaymentMethodDraft {
   return {
     id: null,
+    expected_revision: null,
     kind: "provider",
     provider: "stripe",
     label: "Card (Stripe)",
@@ -164,6 +173,7 @@ export function stripeProviderDraft(position: number): PaymentMethodDraft {
 export function draftFromMethod(method: ClubPaymentMethod): PaymentMethodDraft {
   return {
     id: method.id,
+    expected_revision: method.revision,
     kind: method.kind,
     provider: method.provider,
     label: method.label,

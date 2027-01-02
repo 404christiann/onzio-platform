@@ -737,10 +737,6 @@ describe("charge.refunded", () => {
     expect(store.findPaymentByProviderId).toHaveBeenCalledWith(CLUB, "pi_plain");
     store.findPaymentByProviderId.mockResolvedValue({ id: PAYMENT });
     expect(await isSignupRefundCharge(plain, CLUB, { store: s })).toBe(true);
-    store.findPaymentByProviderId.mockClear();
-    const isRegistrationPayment = vi.fn().mockResolvedValue(true);
-    expect(await isSignupRefundCharge(plain, CLUB, { store: s, isRegistrationPayment })).toBe(false);
-    expect(store.findPaymentByProviderId).not.toHaveBeenCalled();
     expect(await isSignupRefundCharge(charge({ payment_intent: null }), CLUB, { store: s })).toBe(false);
   });
 });
@@ -748,9 +744,9 @@ describe("charge.refunded", () => {
 describe("routing predicate", () => {
   it("routes payment_intent events and flagged checkout sessions to sign-ups", () => {
     const flagged = { type: "checkout.session.completed", data: { object: { metadata: metadata() } } };
-    const legacy = { type: "checkout.session.completed", data: { object: { metadata: { registration_id: "r" } } } };
+    const other = { type: "checkout.session.completed", data: { object: { metadata: { order_id: "o" } } } };
     expect(isSignupConnectEvent(flagged as never)).toBe(true);
-    expect(isSignupConnectEvent(legacy as never)).toBe(false);
+    expect(isSignupConnectEvent(other as never)).toBe(false);
     expect(isSignupConnectEvent({ type: "payment_intent.succeeded", data: { object: {} } } as never)).toBe(true);
     expect(isSignupConnectEvent({ type: "payment_intent.canceled", data: { object: {} } } as never)).toBe(true);
     expect(isSignupConnectEvent({ type: "charge.refunded", data: { object: { metadata: metadata() } } } as never)).toBe(false);

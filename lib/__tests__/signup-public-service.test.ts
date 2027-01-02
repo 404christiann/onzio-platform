@@ -16,6 +16,8 @@ const db = vi.hoisted(() => ({
   rpc: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
   // onzio.form_accepting: false once every program or tryout using the form stopped taking sign-ups.
   formAccepting: vi.fn<(args: unknown) => Promise<boolean>>(),
+  // onzio.form_links_accepting: the programs and tryouts part of that answer on its own.
+  linksAccepting: vi.fn<(args: unknown) => Promise<boolean>>(),
   queries: [] as string[],
 }));
 
@@ -78,7 +80,11 @@ const fakeClient = {
     return {
       from: fakeFrom,
       rpc: async (...args: unknown[]) =>
-        args[0] === "form_accepting" ? { data: await db.formAccepting(args[1]), error: null } : db.rpc(...args),
+        args[0] === "form_accepting"
+          ? { data: await db.formAccepting(args[1]), error: null }
+          : args[0] === "form_links_accepting"
+            ? { data: await db.linksAccepting(args[1]), error: null }
+            : db.rpc(...args),
     };
   },
 } as unknown as SignupPublicServiceClient;
@@ -277,6 +283,15 @@ describe("loadLinkedSignupForms", () => {
     });
   });
 
+  it("leaves out a form before its open date or past its close date, whatever its stored status", async () => {
+    const free = (db.tables.forms as Row[]).find((form) => form.id === FORM_FREE)!;
+    const [past, future] = [new Date(Date.now() - 60_000).toISOString(), new Date(Date.now() + 60_000).toISOString()];
+    for (const [opens_at, closes_at, listed] of [[past, future, true], [future, null, false], [null, past, false]] as const) {
+      Object.assign(free, { opens_at, closes_at });
+      expect((await load([FORM_FREE])).has(FORM_FREE)).toBe(listed);
+    }
+  });
+
   it("is full once confirmed spots and holds reach the limit", async () => {
     (db.tables.forms as Row[]).find((form) => form.id === FORM_PAID)!.capacity = 2;
     expect((await load([FORM_PAID])).get(FORM_PAID)?.full).toBe(true);
@@ -293,6 +308,32 @@ describe("loadPublicSignupForm", () => {
     db.formAccepting.mockResolvedValue(false);
     expect(await loadForm("spring-camp")).toEqual({ status: "closed", form: { title: "Spring camp" } });
     expect(db.formAccepting).toHaveBeenCalledExactlyOnceWith({ p_club_id: CLUB_A, p_form_id: FORM_FREE });
+  });
+
+  it("says when a published form opens, unless something else keeps it closed", async () => {
+    const hours = (count: number) => new Date(Date.now() + count * 3_600_000).toISOString();
+    const free = (db.tables.forms as Row[]).find((form) => form.id === FORM_FREE)!;
+    const closed = { status: "closed", form: { title: "Spring camp" } };
+    const opens_at = hours(24);
+    db.formAccepting.mockResolvedValue(false);
+    db.linksAccepting.mockResolvedValue(true);
+
+    Object.assign(free, { opens_at, closes_at: null });
+    expect(await loadForm("spring-camp")).toEqual({ status: "scheduled", form: { title: "Spring camp", opensAt: opens_at } });
+    await expectSignupError(submit({ ...FREE_REQUEST, formSlug: "spring-camp" }), "FORM_NOT_OPEN");
+
+    // The program or tryout using it is closed.
+    db.linksAccepting.mockResolvedValue(false);
+    expect(await loadForm("spring-camp")).toEqual(closed);
+
+    // Past its close date, still stored as open.
+    db.linksAccepting.mockResolvedValue(true);
+    Object.assign(free, { opens_at: hours(-48), closes_at: hours(-24) });
+    expect(await loadForm("spring-camp")).toEqual(closed);
+
+    // Closed by hand before it ever opened.
+    Object.assign(free, { opens_at, closes_at: null, status: "closed" });
+    expect(await loadForm("spring-camp")).toEqual(closed);
   });
 
   it("returns the open form with scoped fields, active prices, enabled attached methods and signable waivers", async () => {

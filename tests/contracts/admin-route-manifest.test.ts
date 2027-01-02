@@ -55,20 +55,20 @@ function navigationIds(context: AdminRouteAccessContext) {
 
 describe("strict admin route manifest", () => {
   it("declares each protected destination exactly once", () => {
-    // The cinematic@2-only News editor (RC2027-NEWS) is the 19th; the nine other
-    // Rose City editors (CLASSIC-RC-FIX) are the 20th to 28th; All website pages
-    // (the Website hub, RC-ADMIN-01) is the 29th; Sponsor Insights in the
-    // sidebar (TELEMETRY-06) is the 30th; Sign-ups v2 (SIGNUPS P3, flag-gated) is the 31st.
-    expect(ADMIN_ROUTE_MANIFEST).toHaveLength(31);
+    // The cinematic@2-only News editor (RC2027-NEWS) is the 18th; the nine other
+    // Rose City editors (CLASSIC-RC-FIX) are the 19th to 27th; All website pages
+    // (the Website hub, RC-ADMIN-01) is the 28th; Sponsor Insights in the
+    // sidebar (TELEMETRY-06) is the 29th; Sign-ups v2 (SIGNUPS P3, flag-gated) is the 30th.
+    expect(ADMIN_ROUTE_MANIFEST).toHaveLength(30);
     expect(new Set(ADMIN_ROUTE_MANIFEST.map((route) => route.id)).size).toBe(
-      31,
+      30,
     );
     expect(new Set(ADMIN_ROUTE_MANIFEST.map((route) => route.href)).size).toBe(
-      31,
+      30,
     );
   });
 
-  it("locks the exact navigation hierarchy with Registrations before Analytics", () => {
+  it("locks the exact navigation hierarchy with Sign-ups before Analytics", () => {
     expect(ADMIN_NAVIGATION_MANIFEST).toEqual([
       { type: "link", routeId: "dashboard" },
       {
@@ -115,7 +115,6 @@ describe("strict admin route manifest", () => {
           "standings",
         ],
       },
-      { type: "link", routeId: "registrations" },
       { type: "link", routeId: "signups" },
       { type: "link", routeId: "analytics" },
       { type: "link", routeId: "insights" },
@@ -183,7 +182,7 @@ describe("strict admin route manifest", () => {
   it("keeps shared routes visible for active sites", () => {
     for (const presentationTemplateKey of ["academy@1", "clubhouse@1"] as const) {
       const ids = visibleIds({ ...OWNER_ACCESS, presentationTemplateKey });
-      expect(ids).toEqual(expect.arrayContaining(["match-stats", "analytics", "registrations"]));
+      expect(ids).toEqual(expect.arrayContaining(["match-stats", "analytics"]));
     }
   });
 
@@ -328,26 +327,6 @@ describe("strict admin route manifest", () => {
     }
   });
 
-  it.each([
-    ["owner", "academy@1"],
-    ["admin", "academy@1"],
-    ["owner", "clubhouse@1"],
-    ["admin", "clubhouse@1"],
-    ["owner", "future-template@1"],
-  ] as const)(
-    "keeps Registrations visible for the %s role on %s",
-    (role, presentationTemplateKey) => {
-      expect(
-        visibleIds({
-          ...OWNER_ACCESS,
-          role,
-          presentationTemplateKey,
-          isBillingAuthorized: role === "owner",
-        }),
-      ).toContain("registrations");
-    },
-  );
-
   it("attaches search keywords only to already-visible route objects", () => {
     for (const route of ADMIN_ROUTE_MANIFEST) {
       expect("searchKeywords" in route).toBe(false);
@@ -384,11 +363,10 @@ describe("strict admin route manifest", () => {
 
     expect(
       getVisibleAdminQuickActions(ADMIN_ACCESS).map((action) => action.id),
-    ).toEqual(["registrations", "manage-roster", "manage-schedule"]);
+    ).toEqual(["manage-roster", "manage-schedule"]);
     expect(
       getVisibleAdminQuickActions(OWNER_ACCESS).map((action) => action.id),
     ).toEqual([
-      "registrations",
       "manage-roster",
       "manage-schedule",
       "payments",

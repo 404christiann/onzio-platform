@@ -6,7 +6,7 @@ import type { DBSignupForm } from "@/lib/db-types";
 // routes that load it (lib/signups/linked-forms.ts) and the editors.
 
 export type SignupFormOption = Pick<DBSignupForm, "id" | "title"> & {
-  status: "draft" | "open" | "closed" | "archived";
+  status: "draft" | "scheduled" | "open" | "closed" | "archived";
 };
 
 export type EditorSignupForms = {

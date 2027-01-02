@@ -7,6 +7,7 @@ export const WAIVER_REQUEST_DEFAULT_EXPIRY_DAYS = 14;
 export const WAIVER_REQUEST_MAX_EXPIRY_DAYS = 90;
 
 const uuid = z.uuid();
+const revision = z.number().int().min(1);
 const email = z.string().trim().min(3).max(320).email();
 const sha256Hex = z.string().regex(/^[0-9a-f]{64}$/);
 export const waiverTokenSchema = z.string().regex(/^[A-Za-z0-9_-]{32,128}$/);
@@ -17,16 +18,24 @@ export const publishWaiverVersionSchema = z
     title: z.string().trim().min(1).max(WAIVER_TITLE_MAX),
     body: z.string().min(1).max(WAIVER_BODY_MAX).refine((value) => value.trim().length > 0),
     operationId: uuid,
+    /** The revision being replaced. Required with waiverId; a new waiver has none. */
+    expectedRevision: revision.optional(),
   })
   .strict();
 
-export const archiveWaiverSchema = z.object({ waiverId: uuid }).strict();
+export const archiveWaiverSchema = z
+  .object({ waiverId: uuid, expectedRevision: revision, operationId: uuid })
+  .strict();
 
 /** POST /api/admin/waivers: one discriminated body per action. */
-export const waiverAdminActionSchema = z.discriminatedUnion("action", [
-  publishWaiverVersionSchema.extend({ action: z.literal("publish") }).strict(),
-  archiveWaiverSchema.extend({ action: z.literal("archive") }).strict(),
-]);
+export const waiverAdminActionSchema = z
+  .discriminatedUnion("action", [
+    publishWaiverVersionSchema.extend({ action: z.literal("publish") }).strict(),
+    archiveWaiverSchema.extend({ action: z.literal("archive") }).strict(),
+  ])
+  .refine((body) => (body.waiverId === undefined) === (body.expectedRevision === undefined), {
+    path: ["expectedRevision"],
+  });
 
 export const createWaiverRequestSchema = z
   .object({
@@ -59,6 +68,7 @@ export const signWaiverRequestSchema = z
 export const waiverIdParamSchema = uuid;
 
 export type PublishWaiverVersionInput = z.infer<typeof publishWaiverVersionSchema>;
+export type ArchiveWaiverInput = z.infer<typeof archiveWaiverSchema>;
 export type WaiverAdminAction = z.infer<typeof waiverAdminActionSchema>;
 export type CreateWaiverRequestInput = z.infer<typeof createWaiverRequestSchema>;
 export type SignWaiverRequestInput = z.infer<typeof signWaiverRequestSchema>;
@@ -75,6 +85,7 @@ export type WaiverVersionSummary = {
 export type WaiverListItem = {
   id: string;
   title: string;
+  revision: number;
   archivedAt: string | null;
   createdAt: string;
   updatedAt: string;
@@ -191,6 +202,8 @@ export const WAIVER_ERROR_STATUS = {
   SIGNUP_NOT_FOUND: 404,
   WAIVER_SITE_NOT_FOUND: 404,
   WAIVER_ARCHIVED: 409,
+  REVISION_CONFLICT: 409,
+  IDEMPOTENCY_CONFLICT: 409,
   WAIVER_NOT_PUBLISHED: 409,
   WAIVER_REQUEST_MISMATCH: 409,
   WAIVER_CONTENT_HASH_MISMATCH: 409,
@@ -214,6 +227,8 @@ const ERROR_MESSAGES: Record<WaiverErrorCode, string> = {
   SIGNUP_NOT_FOUND: "This sign-up was not found.",
   WAIVER_SITE_NOT_FOUND: "This club site was not found.",
   WAIVER_ARCHIVED: "This waiver is archived.",
+  REVISION_CONFLICT: "Someone else changed this waiver. Reload the page to see the latest version, then try again.",
+  IDEMPOTENCY_CONFLICT: "This action could not be confirmed. Reload the page and try again.",
   WAIVER_NOT_PUBLISHED: "This waiver is not currently available.",
   WAIVER_REQUEST_MISMATCH: "This waiver link does not match the sign-up.",
   WAIVER_CONTENT_HASH_MISMATCH: "The waiver text changed. Reload the page and review it again.",
@@ -248,6 +263,8 @@ const RPC_CODES: WaiverErrorCode[] = [
   "WAIVER_CONTENT_HASH_MISMATCH",
   "WAIVER_NOT_FOUND",
   "WAIVER_ARCHIVED",
+  "REVISION_CONFLICT",
+  "IDEMPOTENCY_CONFLICT",
   "WAIVER_NOT_PUBLISHED",
   "SIGNUP_NOT_FOUND",
   "INVALID_WAIVER_REQUEST",

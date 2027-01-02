@@ -30,6 +30,8 @@ describe("the poster migration", () => {
     // The signups expand-schema migration (2026-12-18) also sorts after it and does not touch hero video functions.
     // The signups functions-and-view migration (2026-12-19) also sorts after it and does not touch hero video functions.
     // The signups programs-and-tryouts link migration (2026-12-23) also sorts after it and does not touch hero video functions.
+    // The sponsor click/view parity migration (2026-12-30) also sorts after it and does not touch hero video functions.
+    // The sign-ups assistant-foundation migration (2027-01-01) also sorts after it and does not touch hero video functions.
     expect(others.filter((file) => file > NAME)).toEqual([
       "20261127120000_link_destination_normalizer.sql",
       "20261201020000_club_access_decider.sql",
@@ -40,6 +42,10 @@ describe("the poster migration", () => {
       "20261222120000_signups_minor_match_and_single_checkout.sql",
       "20261223120000_signups_programs_tryouts_link.sql",
       "20261230120000_signups_revision_conflict_code.sql",
+      "20261230130000_sponsor_click_view_parity.sql",
+      "20261231120000_drop_old_registration_system.sql",
+      "20270101120000_signups_assistant_foundation.sql",
+      "20270102120000_signups_open_close_dates.sql",
     ]);
   });
 

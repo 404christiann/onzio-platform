@@ -1,13 +1,9 @@
 import { z } from "zod";
-import { validateRegistrationStatusToken } from "../lib/registration-status-token";
 import { academyHref, academyRoutes, type AcademyRouteId } from "../components/sites/diverse-city/routes";
 
 const segment = z.string().regex(/^[a-z][a-z0-9-]{0,63}$/);
 export const academyProofParametersSchema = z.object({
-  programSlug: segment, formSlug: segment, playerId: z.uuid(), fixtureId: z.uuid(),
-  confirmationToken: z.string().refine(value => {
-    try { validateRegistrationStatusToken(value); return true; } catch { return false; }
-  }, "Confirmation token must satisfy the shared registration contract"),
+  programSlug: segment, playerId: z.uuid(), fixtureId: z.uuid(),
 }).strict();
 export type AcademyProofParameters = z.infer<typeof academyProofParametersSchema>;
 
@@ -18,8 +14,6 @@ const publicCases = {
   contact: { selector: "main h1", text: "Academy proof contact" },
   programs: { selector: "main", text: "Academy proof program" },
   programDetail: { selector: "main h1", text: "Academy proof program" },
-  register: { selector: "main h1", text: "Academy proof registration" },
-  registerConfirmation: { selector: "main", text: "Registration confirmed" },
   roster: { selector: "main", text: "Proof Player" },
   rosterPlayer: { selector: "main", text: "Profile unavailable." },
   schedule: { selector: "main", text: "Proof Opponent" },
@@ -62,8 +56,6 @@ export function academyProofDocuments(input: AcademyProofParameters): readonly A
   function publicPath(route: AcademyRouteId) {
     switch (route) {
       case "programDetail": return academyHref(route, { programSlug: parameters.programSlug });
-      case "register": return academyHref(route, { formSlug: parameters.formSlug });
-      case "registerConfirmation": return `${academyHref(route, { formSlug: parameters.formSlug })}?token=${parameters.confirmationToken}`;
       case "rosterPlayer": return academyHref(route, { playerId: parameters.playerId });
       case "scheduleFixture": return academyHref(route, { fixtureId: parameters.fixtureId });
       default: return academyHref(route);

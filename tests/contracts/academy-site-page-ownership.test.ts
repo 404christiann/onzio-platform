@@ -72,4 +72,13 @@ describe("Academy site page ownership", () => {
       }
     },
   );
+
+  it("keeps the program sign-up slideshow in the site module used by the shared detail page", () => {
+    const path = "components/sites/diverse-city/AcademyProgramRegistrationSlideshow.tsx";
+    expect(source(path)).toContain("export default function AcademyProgramRegistrationSlideshow");
+    expect(existsSync(resolve(root, "components/AcademyProgramRegistrationSlideshow.tsx"))).toBe(false);
+    expect(source("components/sites/diverse-city/AcademyProgramDetailPage.tsx")).toContain(`@/${path.replace(/\.tsx$/, "")}`);
+    expect(source("components/admin/ScaledProgramPreview.tsx")).toContain("@/components/sites/diverse-city/AcademyProgramDetailPage");
+    expect(source("app/%5Fclubs/[slug]/programs/[programSlug]/page.tsx")).toContain("@/components/sites/diverse-city/AcademyProgramDetailPage");
+  });
 });

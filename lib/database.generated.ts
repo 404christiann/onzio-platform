@@ -1261,6 +1261,7 @@ export type Database = {
           link_url: string | null
           position: number
           provider: string | null
+          revision: number
           updated_at: string
         }
         Insert: {
@@ -1274,6 +1275,7 @@ export type Database = {
           link_url?: string | null
           position?: number
           provider?: string | null
+          revision?: number
           updated_at?: string
         }
         Update: {
@@ -1287,6 +1289,7 @@ export type Database = {
           link_url?: string | null
           position?: number
           provider?: string | null
+          revision?: number
           updated_at?: string
         }
         Relationships: [
@@ -1771,6 +1774,7 @@ export type Database = {
           archived_at: string | null
           capacity: number | null
           closed_at: string | null
+          closes_at: string | null
           club_id: string
           collect_payment: boolean
           created_at: string
@@ -1778,6 +1782,7 @@ export type Database = {
           description: string
           id: string
           kind: string
+          opens_at: string | null
           participant_mode: string
           revision: number
           slug: string
@@ -1789,6 +1794,7 @@ export type Database = {
           archived_at?: string | null
           capacity?: number | null
           closed_at?: string | null
+          closes_at?: string | null
           club_id: string
           collect_payment?: boolean
           created_at?: string
@@ -1796,6 +1802,7 @@ export type Database = {
           description?: string
           id?: string
           kind?: string
+          opens_at?: string | null
           participant_mode?: string
           revision?: number
           slug: string
@@ -1807,6 +1814,7 @@ export type Database = {
           archived_at?: string | null
           capacity?: number | null
           closed_at?: string | null
+          closes_at?: string | null
           club_id?: string
           collect_payment?: boolean
           created_at?: string
@@ -1814,6 +1822,7 @@ export type Database = {
           description?: string
           id?: string
           kind?: string
+          opens_at?: string | null
           participant_mode?: string
           revision?: number
           slug?: string
@@ -3602,279 +3611,6 @@ export type Database = {
           },
         ]
       }
-      registration_form_fields: {
-        Row: {
-          club_id: string
-          created_at: string
-          field_key: string
-          field_type: string
-          form_id: string
-          id: string
-          is_core: boolean
-          label: string
-          options: Json
-          participant_scope: string
-          position: number
-          required: boolean
-          updated_at: string
-        }
-        Insert: {
-          club_id: string
-          created_at?: string
-          field_key: string
-          field_type: string
-          form_id: string
-          id?: string
-          is_core?: boolean
-          label: string
-          options?: Json
-          participant_scope?: string
-          position?: number
-          required?: boolean
-          updated_at?: string
-        }
-        Update: {
-          club_id?: string
-          created_at?: string
-          field_key?: string
-          field_type?: string
-          form_id?: string
-          id?: string
-          is_core?: boolean
-          label?: string
-          options?: Json
-          participant_scope?: string
-          position?: number
-          required?: boolean
-          updated_at?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "registration_form_fields_club_id_fkey"
-            columns: ["club_id"]
-            isOneToOne: false
-            referencedRelation: "clubs"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "registration_form_fields_club_id_form_id_fkey"
-            columns: ["club_id", "form_id"]
-            isOneToOne: false
-            referencedRelation: "registration_forms"
-            referencedColumns: ["club_id", "id"]
-          },
-        ]
-      }
-      registration_forms: {
-        Row: {
-          archived_at: string | null
-          closed_at: string | null
-          club_id: string
-          created_at: string
-          description: string
-          id: string
-          participant_mode: string
-          slug: string
-          status: string
-          title: string
-          updated_at: string
-          waiver_text: string
-        }
-        Insert: {
-          archived_at?: string | null
-          closed_at?: string | null
-          club_id: string
-          created_at?: string
-          description?: string
-          id?: string
-          participant_mode?: string
-          slug: string
-          status?: string
-          title: string
-          updated_at?: string
-          waiver_text?: string
-        }
-        Update: {
-          archived_at?: string | null
-          closed_at?: string | null
-          club_id?: string
-          created_at?: string
-          description?: string
-          id?: string
-          participant_mode?: string
-          slug?: string
-          status?: string
-          title?: string
-          updated_at?: string
-          waiver_text?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "registration_forms_club_id_fkey"
-            columns: ["club_id"]
-            isOneToOne: false
-            referencedRelation: "clubs"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
-      registration_price_options: {
-        Row: {
-          active: boolean
-          amount_cents: number
-          club_id: string
-          created_at: string
-          form_id: string
-          id: string
-          label: string
-          position: number
-          updated_at: string
-        }
-        Insert: {
-          active?: boolean
-          amount_cents: number
-          club_id: string
-          created_at?: string
-          form_id: string
-          id?: string
-          label: string
-          position?: number
-          updated_at?: string
-        }
-        Update: {
-          active?: boolean
-          amount_cents?: number
-          club_id?: string
-          created_at?: string
-          form_id?: string
-          id?: string
-          label?: string
-          position?: number
-          updated_at?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "registration_price_options_club_id_fkey"
-            columns: ["club_id"]
-            isOneToOne: false
-            referencedRelation: "clubs"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "registration_price_options_club_id_form_id_fkey"
-            columns: ["club_id", "form_id"]
-            isOneToOne: false
-            referencedRelation: "registration_forms"
-            referencedColumns: ["club_id", "id"]
-          },
-        ]
-      }
-      registrations: {
-        Row: {
-          admin_email_status: string
-          amount_cents: number
-          amount_refunded_cents: number
-          answers: Json
-          club_id: string
-          email_error: string | null
-          expires_at: string
-          form_id: string
-          id: string
-          paid_at: string | null
-          participant_type: string
-          payment_recovery_detected_at: string | null
-          payment_recovery_reason: string | null
-          payment_recovery_required: boolean
-          price_label: string
-          price_option_id: string
-          refunded_at: string | null
-          registrant_email: string
-          registrant_email_status: string
-          status: string
-          status_token_hash: string
-          stripe_checkout_session_id: string | null
-          stripe_payment_intent_id: string | null
-          submitted_at: string
-          waiver_accepted_at: string
-        }
-        Insert: {
-          admin_email_status?: string
-          amount_cents: number
-          amount_refunded_cents?: number
-          answers: Json
-          club_id: string
-          email_error?: string | null
-          expires_at?: string
-          form_id: string
-          id?: string
-          paid_at?: string | null
-          participant_type: string
-          payment_recovery_detected_at?: string | null
-          payment_recovery_reason?: string | null
-          payment_recovery_required?: boolean
-          price_label: string
-          price_option_id: string
-          refunded_at?: string | null
-          registrant_email: string
-          registrant_email_status?: string
-          status?: string
-          status_token_hash: string
-          stripe_checkout_session_id?: string | null
-          stripe_payment_intent_id?: string | null
-          submitted_at?: string
-          waiver_accepted_at: string
-        }
-        Update: {
-          admin_email_status?: string
-          amount_cents?: number
-          amount_refunded_cents?: number
-          answers?: Json
-          club_id?: string
-          email_error?: string | null
-          expires_at?: string
-          form_id?: string
-          id?: string
-          paid_at?: string | null
-          participant_type?: string
-          payment_recovery_detected_at?: string | null
-          payment_recovery_reason?: string | null
-          payment_recovery_required?: boolean
-          price_label?: string
-          price_option_id?: string
-          refunded_at?: string | null
-          registrant_email?: string
-          registrant_email_status?: string
-          status?: string
-          status_token_hash?: string
-          stripe_checkout_session_id?: string | null
-          stripe_payment_intent_id?: string | null
-          submitted_at?: string
-          waiver_accepted_at?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "registrations_club_id_fkey"
-            columns: ["club_id"]
-            isOneToOne: false
-            referencedRelation: "clubs"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "registrations_club_id_form_id_fkey"
-            columns: ["club_id", "form_id"]
-            isOneToOne: false
-            referencedRelation: "registration_forms"
-            referencedColumns: ["club_id", "id"]
-          },
-          {
-            foreignKeyName: "registrations_club_id_form_id_price_option_id_fkey"
-            columns: ["club_id", "form_id", "price_option_id"]
-            isOneToOne: false
-            referencedRelation: "registration_price_options"
-            referencedColumns: ["club_id", "form_id", "id"]
-          },
-        ]
-      }
       seasons: {
         Row: {
           active: boolean
@@ -4549,6 +4285,7 @@ export type Database = {
           local_date: string
           logo_viewers: number
           logo_views: number
+          rule_version: number
           sponsor_id: string
         }
         Insert: {
@@ -4557,6 +4294,7 @@ export type Database = {
           local_date: string
           logo_viewers?: number
           logo_views?: number
+          rule_version?: number
           sponsor_id: string
         }
         Update: {
@@ -4565,6 +4303,7 @@ export type Database = {
           local_date?: string
           logo_viewers?: number
           logo_views?: number
+          rule_version?: number
           sponsor_id?: string
         }
         Relationships: [
@@ -5046,6 +4785,7 @@ export type Database = {
           created_at: string
           current_version_id: string | null
           id: string
+          revision: number
           title: string
           updated_at: string
         }
@@ -5055,6 +4795,7 @@ export type Database = {
           created_at?: string
           current_version_id?: string | null
           id?: string
+          revision?: number
           title: string
           updated_at?: string
         }
@@ -5064,6 +4805,7 @@ export type Database = {
           created_at?: string
           current_version_id?: string | null
           id?: string
+          revision?: number
           title?: string
           updated_at?: string
         }
@@ -5257,50 +4999,6 @@ export type Database = {
         }
         Returns: Json
       }
-      apply_registration_checkout_event: {
-        Args: {
-          p_amount_total: number
-          p_checkout_session_id: string
-          p_club_id: string
-          p_environment: string
-          p_event_id: string
-          p_event_type: string
-          p_payload_digest: string
-          p_payment_intent_id: string
-          p_registration_id: string
-          p_stripe_created_at: string
-        }
-        Returns: Json
-      }
-      apply_registration_connect_event: {
-        Args: {
-          p_charges_enabled: boolean
-          p_club_id: string
-          p_details_submitted: boolean
-          p_environment: string
-          p_event_id: string
-          p_event_type: string
-          p_payload_digest: string
-          p_payouts_enabled: boolean
-          p_stripe_account_id: string
-          p_stripe_created_at: string
-        }
-        Returns: Json
-      }
-      apply_registration_refund_event: {
-        Args: {
-          p_amount_refunded: number
-          p_club_id: string
-          p_environment: string
-          p_event_id: string
-          p_event_type: string
-          p_payload_digest: string
-          p_payment_intent_id: string
-          p_registration_id: string
-          p_stripe_created_at: string
-        }
-        Returns: Json
-      }
       apply_stripe_projection: {
         Args: {
           p_cancel_at_period_end: boolean
@@ -5329,6 +5027,15 @@ export type Database = {
         }
         Returns: Json
       }
+      archive_waiver: {
+        Args: {
+          p_club_id: string
+          p_expected_revision?: number
+          p_operation_id?: string
+          p_waiver_id: string
+        }
+        Returns: Json
+      }
       attach_hero_video_poster: {
         Args: {
           p_club_id: string
@@ -5342,15 +5049,6 @@ export type Database = {
           revision_before: string
         }[]
       }
-      attach_registration_checkout: {
-        Args: {
-          p_checkout_created_at: string
-          p_checkout_session_id: string
-          p_club_id: string
-          p_registration_id: string
-        }
-        Returns: undefined
-      }
       cancel_signup: {
         Args: {
           p_club_id: string
@@ -5359,6 +5057,7 @@ export type Database = {
         }
         Returns: Json
       }
+      close_due_forms: { Args: never; Returns: Json }
       close_form: {
         Args: {
           p_club_id: string
@@ -5429,20 +5128,6 @@ export type Database = {
         }
         Returns: Json
       }
-      create_pending_registration: {
-        Args: {
-          p_answers: Json
-          p_club_id: string
-          p_environment: string
-          p_form_id: string
-          p_participant_type: string
-          p_price_option_id: string
-          p_registrant_email: string
-          p_status_token_hash: string
-          p_waiver_accepted_at: string
-        }
-        Returns: string
-      }
       create_waiver_request: {
         Args: {
           p_club_id: string
@@ -5455,10 +5140,6 @@ export type Database = {
         }
         Returns: Json
       }
-      expire_registration: {
-        Args: { p_club_id: string; p_registration_id: string }
-        Returns: undefined
-      }
       finish_payment_provider_event: {
         Args: {
           p_event_id: string
@@ -5469,6 +5150,10 @@ export type Database = {
         Returns: undefined
       }
       form_accepting: {
+        Args: { p_club_id: string; p_form_id: string }
+        Returns: boolean
+      }
+      form_links_accepting: {
         Args: { p_club_id: string; p_form_id: string }
         Returns: boolean
       }
@@ -5613,10 +5298,6 @@ export type Database = {
           started_at: string
         }[]
       }
-      mark_free_registration_paid: {
-        Args: { p_club_id: string; p_registration_id: string }
-        Returns: undefined
-      }
       mark_payment_attempt_capturing: {
         Args: { p_attempt_id: string; p_club_id: string }
         Returns: Json
@@ -5658,6 +5339,7 @@ export type Database = {
         Args: {
           p_body: string
           p_club_id: string
+          p_expected_revision?: number
           p_operation_id?: string
           p_title: string
           p_waiver_id: string
@@ -5727,10 +5409,6 @@ export type Database = {
           p_stripe_created_at: string
         }
         Returns: undefined
-      }
-      registration_form_accepting: {
-        Args: { p_club_id: string; p_form_id: string }
-        Returns: boolean
       }
       release_payment_attempt: {
         Args: {

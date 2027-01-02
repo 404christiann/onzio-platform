@@ -33,7 +33,7 @@ describe("waiver starter content", () => {
     );
   });
 
-  it("keeps the database fallback and admin builder on the shared starter copy", () => {
+  it("keeps the database fallback on the shared starter copy", () => {
     const migration = readFileSync(
       new URL(
         "../../supabase/migrations/20260820041635_registrations.sql",
@@ -44,24 +44,6 @@ describe("waiver starter content", () => {
     const sqlTemplate = migration.match(
       /\$registration_waiver\$([\s\S]*?)\$registration_waiver\$/,
     )?.[1];
-    const editorModel = readFileSync(
-      new URL(
-        "../../components/admin/registrations/registration-editor-model.ts",
-        import.meta.url,
-      ),
-      "utf8",
-    );
-    const formFields = readFileSync(
-      new URL(
-        "../../components/admin/registrations/RegistrationFormFields.tsx",
-        import.meta.url,
-      ),
-      "utf8",
-    );
-
     expect(sqlTemplate).toBe(WAIVER_TEMPLATE);
-    expect(editorModel).toContain("buildDefaultWaiverText(clubName)");
-    expect(formFields).toContain("{WAIVER_LEGAL_HINT}");
-    expect(formFields).toContain('aria-describedby="registration-waiver-guidance"');
   });
 });

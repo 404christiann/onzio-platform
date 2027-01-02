@@ -50,8 +50,8 @@ describe("Stripe Connect Standard account helpers", () => {
     await expect(createConnectOnboardingLink({
       stripe: client,
       stripeAccountId: "acct_1StandardAccount",
-      refreshUrl: "https://alpha.example/admin/registrations/connect/refresh",
-      returnUrl: "https://alpha.example/admin/registrations/connect/return",
+      refreshUrl: "https://alpha.example/api/stripe/connect?action=refresh",
+      returnUrl: "https://alpha.example/api/stripe/connect?action=return",
     })).resolves.toEqual({
       url: "https://connect.stripe.com/setup/example",
       expiresAt: 1_800_000_000,

@@ -61,14 +61,19 @@ describe("signups route gating", () => {
 
   it("keeps the waivers page outside any signups_v2 gate", () => {
     // Nothing between the protected admin layout and the waivers page may gate on the flag.
-    expect(existsSync(resolve(SIGNUPS, "layout.tsx"))).toBe(false);
     expect(existsSync(resolve(SIGNUPS, "waivers/layout.tsx"))).toBe(false);
     expect(existsSync(resolve(SIGNUPS, "waivers/page.tsx"))).toBe(true);
+    // The one section-level file is the analytics privacy wrapper. It imports only types and awaits
+    // nothing, so it cannot gate the page.
     const topLevel = readdirSync(SIGNUPS, { withFileTypes: true });
-    expect(topLevel.filter((entry) => entry.isFile()).map((entry) => entry.name)).toEqual([]);
+    expect(topLevel.filter((entry) => entry.isFile()).map((entry) => entry.name)).toEqual(["layout.tsx"]);
+    const wrapper = read(resolve(SIGNUPS, "layout.tsx"));
+    expect(wrapper.match(/^import .*$/gm)).toEqual(['import type { ReactNode } from "react";']);
+    expect(wrapper).not.toMatch(/\basync\b|\bawait\b|redirect|notFound/);
 
     const gate = /loadSignupsAdminPage|canSeeSignupsV2|signups_v2|SIGNUPS_V2_FLAG/;
     const chain = [
+      resolve(SIGNUPS, "layout.tsx"),
       resolve(ROOT, "app/admin/(protected)/layout.tsx"),
       resolve(ROOT, "app/admin/layout.tsx"),
       resolve(ROOT, "app/layout.tsx"),

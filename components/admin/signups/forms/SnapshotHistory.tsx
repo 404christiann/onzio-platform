@@ -14,6 +14,7 @@ const REASON_LABELS: Record<string, string> = {
   save: "Saved",
   publish: "Published",
   close: "Closed",
+  close_by_date: "Closed by date",
   archive: "Archived",
   restore: "Restored",
 };
@@ -139,8 +140,9 @@ export function SnapshotHistory({
         onCancel={() => setTarget(null)}
         onConfirm={() => void restore()}
       >
-        The form&apos;s title, questions, prices, ways to pay, waivers and status go back to version {target?.revision}. This
-        is saved as a new version, so you can undo it the same way.
+        The form&apos;s title, questions, prices, ways to pay, waivers, open and close dates and status go back to version{" "}
+        {target?.revision}. A version whose close date has passed comes back closed. This is saved as a new version, so you can
+        undo it the same way.
       </AdminConfirmDialog>
     </>
   );

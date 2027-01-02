@@ -89,9 +89,9 @@ describe("public site visibility follows public_access only", () => {
     expectHold(await middleware(request("/")));
   });
 
-  it("preview club: POST /api/register is the hold 404", async () => {
+  it("preview club: POST /api/signups/submit is the hold 404", async () => {
     setClub({}, "preview");
-    expectHold(await middleware(request("/api/register", "POST")));
+    expectHold(await middleware(request("/api/signups/submit", "POST")));
   });
 
   it("preview club: admin login, admin payments and the billing API are not blocked", async () => {
@@ -116,8 +116,8 @@ describe("public site visibility follows public_access only", () => {
     const response = await middleware(request("/roster", "GET", "club.localhost"));
     expect(response.status).toBe(200);
     expect(response.headers.get("x-middleware-rewrite")).toContain("/_clubs/diverse-city/roster");
-    const register = await middleware(request("/api/register", "POST"));
-    expect(register.status).toBe(200);
+    const signup = await middleware(request("/api/signups/submit", "POST"));
+    expect(signup.status).toBe(200);
   });
 
   it("suspended club: public path is 404, admin is redirected to /admin/payments, login still works", async () => {

@@ -427,36 +427,45 @@ describe("cross-club isolation", () => {
     }
   });
 
-  it("refuses Alpha staff writes to Bravo's settings rows", async () => {
-    await asUser(USER_IDS.ownerAal2);
-    await expectFailure(
-      "42501",
-      "insert into onzio.forms (club_id, slug, title) values ($1, 'stolen', 'Stolen')",
-      [CLUB_IDS.bravo],
-    );
-    await expectFailure(
-      "42501",
-      "insert into onzio.club_payment_methods (club_id, kind, label) values ($1, 'manual', 'Stolen')",
-      [CLUB_IDS.bravo],
-    );
-    for (const table of SETTINGS_TABLES) {
-      const column = table === "form_payment_methods" ? "method_id" : table === "form_waivers" ? "position" : "club_id";
-      const update = await q(`update onzio.${table} set ${column} = ${column} where club_id = $1`, [CLUB_IDS.bravo]);
-      expect(update.rowCount, `${table} update`).toBe(0);
-      const remove = await q(`delete from onzio.${table} where club_id = $1`, [CLUB_IDS.bravo]);
-      expect(remove.rowCount, `${table} delete`).toBe(0);
+  // Staff change settings only through the RPCs, which check the revision, record history and are idempotent.
+  // A direct table write would skip all three, so no API role but the server's own may have one.
+  it("refuses direct writes to every settings table, even to a club's own owner", async () => {
+    const before = await Promise.all(SETTINGS_TABLES.map((table) => digest(`onzio.${table}`, alpha.club)));
+    for (const actor of [USER_IDS.ownerAal2, USER_IDS.adminAal2, BRAVO_ADMIN, USER_IDS.unaffiliated]) {
+      await asUser(actor);
+      for (const table of SETTINGS_TABLES) {
+        await expectFailure("42501", `insert into onzio.${table} (club_id) values ($1)`, [alpha.club], "permission denied");
+        await expectFailure("42501", `update onzio.${table} set club_id = club_id where club_id = $1`, [alpha.club], "permission denied");
+        await expectFailure("42501", `delete from onzio.${table} where club_id = $1`, [alpha.club], "permission denied");
+      }
     }
-    // Alpha's own rows are editable by the same session.
-    const own = await q("update onzio.forms set title = 'Renamed' where club_id = $1 and id = $2", [
-      alpha.club,
-      alpha.form,
-    ]);
-    expect(own.rowCount).toBe(1);
     await asOwner();
-    for (const table of SETTINGS_TABLES) {
-      expect(await count(`onzio.${table}`, CLUB_IDS.bravo), `${table} Bravo rows intact`).toBeGreaterThan(0);
-    }
+    expect(await Promise.all(SETTINGS_TABLES.map((table) => digest(`onzio.${table}`, alpha.club)))).toEqual(before);
   });
+
+  it("grants no write on a settings table to any API role but service_role, by table, column or policy", async () => {
+    const { rows: grants } = await q(
+      `select r.role, t.name, p.privilege
+       from unnest(array['anon', 'authenticated']) as r(role)
+       cross join unnest($1::text[]) as t(name)
+       cross join unnest(array['INSERT', 'UPDATE', 'DELETE', 'TRUNCATE', 'REFERENCES', 'TRIGGER']) as p(privilege)
+       where has_table_privilege(r.role, 'onzio.' || t.name, p.privilege)
+          or (p.privilege in ('INSERT', 'UPDATE', 'REFERENCES') and has_any_column_privilege(r.role, 'onzio.' || t.name, p.privilege))`,
+      [SETTINGS_TABLES],
+    );
+    expect(grants).toEqual([]);
+    const { rows: policies } = await q(
+      "select tablename, policyname, cmd from pg_policies where schemaname = 'onzio' and tablename = any($1::text[]) and cmd <> 'SELECT'",
+      [SETTINGS_TABLES],
+    );
+    expect(policies).toEqual([]);
+    const { rows: reads } = await q(
+      "select count(*)::int as n from unnest($1::text[]) as t(name) where has_table_privilege('authenticated', 'onzio.' || t.name, 'SELECT')",
+      [SETTINGS_TABLES],
+    );
+    expect(reads[0].n).toBe(SETTINGS_TABLES.length);
+  });
+
 
   it("rejects every composite reference to another club's row", async () => {
     const cases: Array<[string, string, unknown[]]> = [
@@ -779,38 +788,6 @@ describe("club payment methods", () => {
   const insertMethod =
     "insert into onzio.club_payment_methods (club_id, id, kind, provider, label, link_url) values ($1, $2, $3, $4, $5, $6)";
 
-  it("lets the club's owners and admins write them, and nobody else", async () => {
-    await asUser(USER_IDS.ownerAal2);
-    const ownerMethod = randomUUID();
-    await q(insertMethod, [alpha.club, ownerMethod, "provider", "stripe", "Card", null]);
-    await asUser(USER_IDS.adminAal2);
-    const adminMethod = randomUUID();
-    await q(insertMethod, [alpha.club, adminMethod, "manual", null, "Payment link", "https://pay.example.com/club"]);
-    expect((await q("update onzio.club_payment_methods set enabled = false where club_id = $1 and id = $2", [alpha.club, ownerMethod])).rowCount).toBe(1);
-    expect((await q("delete from onzio.club_payment_methods where club_id = $1 and id = $2", [alpha.club, adminMethod])).rowCount).toBe(1);
-
-    for (const userId of [USER_IDS.unaffiliated, USER_IDS.removed, BRAVO_ADMIN]) {
-      await asUser(userId);
-      await expectFailure("42501", insertMethod, [alpha.club, randomUUID(), "manual", null, "Sneaky", null]);
-      expect((await q("update onzio.club_payment_methods set label = 'Sneaky' where club_id = $1", [alpha.club])).rowCount).toBe(0);
-      expect((await q("delete from onzio.club_payment_methods where club_id = $1", [alpha.club])).rowCount).toBe(0);
-    }
-
-    // The write policies require an owner/admin role explicitly (club roles are only owner and admin
-    // today, so this pins the rule for any future role).
-    await asOwner();
-    const { rows } = await q(
-      `select cmd, coalesce(qual, '') || ' ' || coalesce(with_check, '') as rule
-       from pg_policies where schemaname = 'onzio' and tablename = 'club_payment_methods' and cmd <> 'SELECT'
-       order by cmd`,
-    );
-    expect(rows.map((row) => row.cmd)).toEqual(["DELETE", "INSERT", "UPDATE"]);
-    for (const row of rows) {
-      expect(row.rule, row.cmd).toContain("has_club_role");
-      expect(row.rule, row.cmd).toContain("can_mutate_feature");
-    }
-  });
-
   it("allows one provider method per provider per club, https links only, and a provider exactly when kind is provider", async () => {
     await q(insertMethod, [alpha.club, randomUUID(), "provider", "stripe", "Card", null]);
     await expectFailure("23505", insertMethod, [alpha.club, randomUUID(), "provider", "stripe", "Card again", null]);
@@ -908,7 +885,9 @@ describe("settings audit", () => {
     // The seed in beforeEach wrote audit rows of its own; only rows after this point are this test's.
     const { rows: last } = await q("select coalesce(max(id), 0)::bigint as id from onzio.audit_events");
     const after = last[0].id;
+    // The RPCs write as the table owner with the staff member's session, which is what the audit records.
     await asUser(USER_IDS.ownerAal2);
+    await q("reset role");
     const form = randomUUID();
     const method = randomUUID();
     const waiver = randomUUID();

@@ -203,8 +203,6 @@ describe("tenant and privileged-boundary architecture contract", () => {
       "lib/authorization.ts",
       "lib/club-access.ts",
       "lib/club-admin-route-auth.ts",
-      "lib/registration-service.ts",
-      "lib/registration-fields.ts",
       "lib/stripe-connect.ts",
       "lib/stripe-connect-accounts.ts",
       "lib/stripe-event-routing.ts",
@@ -256,7 +254,6 @@ describe("tenant and privileged-boundary architecture contract", () => {
       /^lib\/billing-lifecycle\.ts$/,
       // Daily operator drift alert: read-only comparison of customer clubs against their subscriptions.
       /^lib\/billing-drift\.ts$/,
-      /^lib\/registration-service\.ts$/,
       // P10-1: connected Stripe accounts and the stripe_events ledger; the table writes and
       // onzio.apply_connect_account_event are granted to service_role only.
       /^lib\/stripe-connect-accounts\.ts$/,
@@ -275,6 +272,8 @@ describe("tenant and privileged-boundary architecture contract", () => {
       /^lib\/signups\/stripe-payment-service\.ts$/,
       // Reconcile cron: reads stuck attempts, settles them through the same RPCs.
       /^lib\/signups\/stripe-reconcile\.ts$/,
+      // Daily cron: onzio.close_due_forms is granted to service_role only.
+      /^lib\/signups\/close-due-forms\.ts$/,
       /^lib\/supabase-service-role\.ts$/,
     ];
     const violations: string[] = [];

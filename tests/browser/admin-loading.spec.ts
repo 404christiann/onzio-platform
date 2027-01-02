@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 const routes = [
-  "about", "analytics", "contact", "homepage", "programs", "registrations",
+  "about", "analytics", "contact", "homepage", "programs",
   "schedule", "season-stats", "seasons", "shop", "sponsors", "standings", "tryouts",
 ];
 

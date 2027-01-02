@@ -1,11 +1,11 @@
 # Onzio Platform
 
 Onzio runs club websites and their admin tools in one Next.js application.
-Clubs manage their roster, schedule, programs, registrations, sponsors, and
+Clubs manage their roster, schedule, programs, sign-ups, sponsors, and
 media through a tenant-scoped admin portal.
 
 The application uses Supabase for authentication, PostgreSQL, and media storage.
-Stripe handles club subscriptions and registration payments. Verified domains
+Stripe handles club subscriptions and sign-up payments. Verified domains
 resolve each request to a club, with database row-level security enforcing
 tenant access.
 

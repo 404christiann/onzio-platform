@@ -65,6 +65,8 @@ type FormRow = {
   archived_at: string | null;
   capacity: number | null;
   collect_payment: boolean;
+  opens_at: string | null;
+  closes_at: string | null;
 };
 
 type FieldRow = {
@@ -167,7 +169,7 @@ async function loadFormBySlug(onzio: Onzio, clubId: string, formSlug: string) {
   return readOne<FormRow>(
     await onzio
       .from("forms")
-      .select("id,slug,title,description,participant_mode,status,archived_at,capacity,collect_payment")
+      .select("id,slug,title,description,participant_mode,status,archived_at,capacity,collect_payment,opens_at,closes_at")
       .eq("club_id", clubId)
       .eq("slug", formSlug)
       .maybeSingle(),
@@ -294,16 +296,33 @@ async function loadSignableWaivers(onzio: Onzio, clubId: string, formId: string)
   return signable;
 }
 
+// The database's clock refused the form; this one only picks the words, so allow for the two being a little apart.
+const CLOCK_SKEW_MS = 60_000;
+
+/** Whether the open date is the one thing in the way of a form the database just refused. */
+async function opensLater(onzio: Onzio, clubId: string, form: FormRow): Promise<boolean> {
+  const now = Date.now();
+  if (!form.opens_at || Date.parse(form.opens_at) <= now - CLOCK_SKEW_MS) return false;
+  if (form.closes_at && Date.parse(form.closes_at) <= now) return false;
+  return readOne<boolean>(
+    (await onzio.rpc("form_links_accepting", { p_club_id: clubId, p_form_id: form.id })) as QueryResult,
+  ) === true;
+}
+
 async function loadFormState(onzio: Onzio, clubId: string, formSlug: string): Promise<PublicSignupFormState> {
   const form = await loadFormBySlug(onzio, clubId, formSlug);
   // Draft and archived forms are indistinguishable from a missing one.
   if (!form || form.archived_at !== null || form.status === "draft") return { status: "not_found" };
   if (form.status !== "open") return { status: "closed", form: { title: form.title } };
-  // A form used by programs or tryouts closes with them; onzio.submit_signup applies the same rule.
+  // The form's own dates, and the programs or tryouts using it; onzio.submit_signup applies the same rule.
   const accepting = readOne<boolean>(
     (await onzio.rpc("form_accepting", { p_club_id: clubId, p_form_id: form.id })) as QueryResult,
   );
-  if (accepting !== true) return { status: "closed", form: { title: form.title } };
+  if (accepting !== true) {
+    return form.opens_at && (await opensLater(onzio, clubId, form))
+      ? { status: "scheduled", form: { title: form.title, opensAt: form.opens_at } }
+      : { status: "closed", form: { title: form.title } };
+  }
 
   const [fields, prices, paymentMethods, waivers, spotsTaken] = await Promise.all([
     loadFields(onzio, clubId, form.id),

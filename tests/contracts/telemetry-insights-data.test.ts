@@ -65,6 +65,10 @@ const total = (local_date: string, over: Row = {}): Row => ({
   club_id: CLUB, local_date, views: 10, visitors: 4, visits: 5, engaged_ms: 60_000, engaged_views: 6, dropped: 1,
   computed_at: "2026-11-21T10:00:00Z", ...over,
 });
+/** A sponsor rollup row of current data (rule_version 2) unless a test passes 1. */
+const sp = (sponsor_id: string, logo_views: number, clicks: number, local_date = "2026-11-15", rule_version = 2): Row => ({
+  club_id: CLUB, local_date, sponsor_id, logo_views, logo_viewers: Math.ceil(logo_views / 2), clicks, rule_version,
+});
 const crumb = (dimension: string, value: string, views: number, over: Row = {}): Row => ({
   club_id: CLUB, local_date: "2026-11-15", dimension, value, views, visitors: views, engaged_ms: views * 1000, ...over,
 });
@@ -91,7 +95,7 @@ describe("loadInsightsData", () => {
       const { client } = fakeClient(
         {
           page_daily_totals: [total("2026-11-15")],
-          sponsor_daily_rollups: [{ club_id: CLUB, local_date: "2026-11-15", sponsor_id: "s1", logo_views: 1, logo_viewers: 1, clicks: 0 }],
+          sponsor_daily_rollups: [sp("s1", 1, 0)],
         },
         failing,
       );
@@ -168,9 +172,6 @@ describe("loadInsightsData", () => {
   });
 
   it("names sponsors, labels removed ones, and gives a null click rate with no logo views", async () => {
-    const sp = (sponsor_id: string, logo_views: number, clicks: number, local_date = "2026-11-15"): Row => ({
-      club_id: CLUB, local_date, sponsor_id, logo_views, logo_viewers: Math.ceil(logo_views / 2), clicks,
-    });
     const { client, queries } = fakeClient({
       page_daily_totals: [total("2026-11-15")],
       sponsor_daily_rollups: [sp("s1", 100, 5), sp("s1", 100, 3, "2026-11-16"), sp("gone", 10, 1), sp("zero", 0, 0), sp("s2", 100, 0)],
@@ -183,12 +184,36 @@ describe("loadInsightsData", () => {
     });
     const result = await loadInsightsData(client, input);
     if (result.status !== "ready") throw new Error("expected ready");
+    expect(result.sponsorClickRule).toBe("current");
     expect(result.sponsors.map((s) => s.name)).toEqual(["Acme", "Beta", "Removed sponsor", "Zero Views"]);
     expect(result.sponsors[0]).toMatchObject({ sponsorId: "s1", logoViews: 200, logoViewerDays: 100, clicks: 8, clickRate: 0.04, removed: false });
     expect(result.sponsors[2]).toMatchObject({ sponsorId: "gone", removed: true, clickRate: 0.1 });
     expect(result.sponsors[3]).toMatchObject({ logoViews: 0, clickRate: null });
     const names = queries.find((q) => q.table === "site_sponsor_logos")!;
     expect(names.filters).toContainEqual({ op: "eq", column: "club_id", value: CLUB });
+  });
+
+  it("gives no click rate at all for a window with any older-rule row, and treats a missing rule_version as older", async () => {
+    const window = (rows: Row[]) =>
+      fakeClient({ page_daily_totals: [total("2026-11-15")], sponsor_daily_rollups: rows }).client;
+    const older = await loadInsightsData(window([sp("s1", 100, 5), sp("s2", 100, 4, "2026-11-16", 1)]), input);
+    if (older.status !== "ready") throw new Error("expected ready");
+    expect(older.sponsorClickRule).toBe("older");
+    expect(older.sponsors.map((s) => [s.sponsorId, s.clicks, s.clickRate])).toEqual([
+      ["s1", 5, null],
+      ["s2", 4, null],
+    ]);
+    const unlabelled = sp("s2", 100, 4);
+    delete unlabelled.rule_version;
+    const missing = await loadInsightsData(window([sp("s1", 100, 5), unlabelled]), input);
+    if (missing.status !== "ready") throw new Error("expected ready");
+    expect(missing.sponsorClickRule).toBe("older");
+    expect(missing.sponsors.every((s) => s.clickRate === null)).toBe(true);
+    // An older-rule row outside the window does not count.
+    const outside = await loadInsightsData(window([sp("s1", 100, 5), sp("s1", 100, 50, "2026-10-01", 1)]), input);
+    if (outside.status !== "ready") throw new Error("expected ready");
+    expect(outside.sponsorClickRule).toBe("current");
+    expect(outside.sponsors[0].clickRate).toBe(0.05);
   });
 
   it("pages past 1000 rows with a stable order", async () => {
@@ -222,10 +247,11 @@ describe("loadInsightsData", () => {
     expect(await loadInsightsData(endless, input)).toEqual({ status: "error" });
   });
 
-  it("lists site paths: home first, then public paths by views, no admin/api/redirect/query paths", async () => {
+  it("lists site paths: home first, then public paths by views, no admin/api/redirect/query/private paths", async () => {
     const paths: Array<[string, number]> = [
       ["/schedule", 50], ["/tickets", 80], ["/admin/insights", 999], ["/api/t", 998], ["/r/abc", 997],
       ["/shop?x=1", 996], ["/about#top", 995], ["/with\u0007bell", 994], ["no-slash", 993], ["/", 1], ["/admin", 992], ["/administrators", 3],
+      ["/waiver/[token]", 991], ["/signup/status/old-unredacted-value", 990], ["/[token]", 989],
     ];
     const { client } = fakeClient({
       page_daily_totals: [total("2026-11-15")],
@@ -249,7 +275,7 @@ describe("loadInsightsData", () => {
   it("filters every query by club_id and only reads the allowed tables", async () => {
     const { client, queries } = fakeClient({
       page_daily_totals: [total("2026-11-15")],
-      sponsor_daily_rollups: [{ club_id: CLUB, local_date: "2026-11-15", sponsor_id: "s1", logo_views: 1, logo_viewers: 1, clicks: 0 }],
+      sponsor_daily_rollups: [sp("s1", 1, 0)],
     });
     await loadInsightsData(client, input);
     expect(queries.length).toBeGreaterThanOrEqual(12);

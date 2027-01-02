@@ -1,4 +1,4 @@
-// Maps errors from the sign-ups RPCs (supabase/migrations/20261219120000_signups_rpcs_and_views.sql)
+// Maps errors from the sign-ups RPCs (supabase/migrations/20261219120000_signups_rpcs_and_views.sql on)
 // to an HTTP status and a stable contract code. The RPCs raise their contract code as the
 // Postgres message, so the message is read first; the SQLSTATE is only the fallback (for example
 // IDEMPOTENCY_CONFLICT is raised with 23505, the same SQLSTATE as a unique violation).
@@ -18,12 +18,14 @@ export type SignupsMappedError = { status: number; code: string };
  * plus the waiver-request and reminder codes the sign-ups API answers with, and its HTTP status.
  */
 export const SIGNUPS_RPC_ERROR_STATUS = {
+  EXPECTED_REVISION_REQUIRED: 400,
   REVISION_CONFLICT: 409,
   IDEMPOTENCY_CONFLICT: 409,
   FORM_NOT_FOUND: 404,
   SNAPSHOT_NOT_FOUND: 404,
   PAYMENT_METHOD_NOT_FOUND: 404,
   FORM_ARCHIVED: 422,
+  FORM_CLOSE_DATE_PASSED: 422,
   FORM_MISSING_FIELDS: 422,
   FORM_MISSING_ACTIVE_PRICE: 422,
   FORM_MISSING_PAYMENT_METHOD: 422,
@@ -60,12 +62,16 @@ export const SIGNUPS_ERROR_MESSAGES: Readonly<Record<string, string>> = {
   CONTENT_MUTATION_FORBIDDEN: "Editing is paused for this club right now.",
   SIGNUPS_V2_DISABLED: "Sign-ups are not turned on for this club.",
   INVALID_REQUEST: "Check the details and try again.",
+  EXPECTED_REVISION_REQUIRED: "Reload the latest version before saving again.",
   REVISION_CONFLICT: "Someone else changed this form. Reload the latest version before saving again.",
   IDEMPOTENCY_CONFLICT: "This action could not be confirmed. Reload the page and try again.",
   FORM_NOT_FOUND: "This form no longer exists.",
   SNAPSHOT_NOT_FOUND: "That version is no longer available.",
   PAYMENT_METHOD_NOT_FOUND: "This way to pay no longer exists.",
   FORM_ARCHIVED: "This form is archived and can no longer be changed.",
+  FORM_CLOSE_DATE_PASSED:
+    "That close date has already passed. Pick a later day or clear it. To stop sign-ups now, close the form.",
+  FORM_DATES_OUT_OF_ORDER: "The close date must be on or after the open date.",
   FORM_MISSING_FIELDS: "Add at least one question before publishing.",
   FORM_MISSING_ACTIVE_PRICE: "Add an active price before publishing a paid form.",
   FORM_MISSING_PAYMENT_METHOD: "Choose at least one enabled way to pay before publishing a paid form.",
@@ -146,6 +152,9 @@ export function mapSignupsRpcError(
     return { status: 409, code: "CONFLICT" };
   }
   if (sqlstate === "P0002") return { status: 404, code: NOT_FOUND_CODE[options.invalidCode ?? "INVALID_FORM_REQUEST"] };
+  if (sqlstate === "23514" && message.includes("forms_opens_before_closes_check")) {
+    return { status: 400, code: "FORM_DATES_OUT_OF_ORDER" };
+  }
   if (INVALID_VALUE_SQLSTATES.has(sqlstate)) {
     return { status: 400, code: options.invalidCode ?? "INVALID_REQUEST" };
   }

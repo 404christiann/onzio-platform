@@ -34,7 +34,6 @@ describe("telemetry rollup cron", () => {
     expect(config.crons).toContainEqual({ path: "/api/cron/media-orphan-sweep", schedule: "30 10 * * *" });
     expect(config.crons).toContainEqual({ path: "/api/cron/telemetry-retention", schedule: "45 10 * * *" });
     expect(config.crons).toContainEqual({ path: "/api/cron/lifecycle", schedule: "0 9 * * *" });
-    expect(config.crons).toContainEqual({ path: "/api/cron/registration-expiry", schedule: "0 11 * * *" });
     expect(config.crons).toContainEqual({ path: "/api/cron/signup-payment-reconcile", schedule: "15 11 * * *" });
     expect(config.crons).toHaveLength(8);
   });

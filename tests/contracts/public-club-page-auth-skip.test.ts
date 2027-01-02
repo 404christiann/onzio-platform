@@ -151,8 +151,8 @@ describe("public club page auth skip (middleware)", () => {
     expect(state.getUser).toHaveBeenCalledTimes(1);
   });
 
-  it("POST /api/register still calls getUser", async () => {
-    await middleware(request("/api/register", "POST"));
+  it("POST /api/signups/submit still calls getUser", async () => {
+    await middleware(request("/api/signups/submit", "POST"));
     expect(state.getUser).toHaveBeenCalledTimes(1);
   });
 
@@ -252,6 +252,6 @@ describe("shouldSkipPublicAuth", () => {
     expect(isPublicClubPageRequest("GET", "/_clubs/anything", null)).toBe(true);
     expect(isPublicClubPageRequest("POST", "/", null)).toBe(false);
     expect(isPublicClubPageRequest("GET", "/admin", null)).toBe(false);
-    expect(isPublicClubPageRequest("GET", "/api/register", null)).toBe(false);
+    expect(isPublicClubPageRequest("GET", "/api/signups/submit", null)).toBe(false);
   });
 });
