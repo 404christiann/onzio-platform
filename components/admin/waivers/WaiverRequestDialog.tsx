@@ -3,6 +3,8 @@
 import { useId, useState, useTransition, type FormEvent } from "react";
 
 import { createOperationTracker } from "@/components/admin/signups/forms/signups-request";
+import { ADMIN_INPUT_CLASS } from "@/components/admin/form-styles";
+import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { AdminDialog, AdminDialogFooter, AdminDialogSection } from "@/components/admin/ui/AdminDialog";
 import {
@@ -108,9 +110,6 @@ function EmailStatusBadge({ status }: { status: WaiverEmailStatus }) {
     </span>
   );
 }
-
-const inputClass =
-  "h-9 w-full rounded-md border border-input bg-background px-3 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50";
 
 // ---- Dialog -----------------------------------------------------------------------------------
 
@@ -253,7 +252,7 @@ export function WaiverRequestDialog({
                 autoComplete="off"
                 maxLength={320}
                 placeholder="parent@example.com"
-                className={`${inputClass} ph-no-capture`}
+                className={`${ADMIN_INPUT_CLASS} ph-no-capture`}
                 value={recipientEmail}
                 disabled={pending}
                 onChange={(event) => setRecipientEmail(event.target.value)}
@@ -269,13 +268,13 @@ export function WaiverRequestDialog({
                   max={WAIVER_REQUEST_MAX_EXPIRY_DAYS}
                   step={1}
                   required
-                  className={`${inputClass} w-28`}
+                  className={cn(ADMIN_INPUT_CLASS, "w-28")}
                   value={expiresInDays}
                   disabled={pending}
                   onChange={(event) => setExpiresInDays(event.target.value)}
                 />
               </div>
-              <label htmlFor={sendId} className="flex h-9 items-center gap-2 text-sm">
+              <label htmlFor={sendId} className="flex min-h-11 items-center gap-2 text-sm">
                 <input
                   id={sendId}
                   type="checkbox"
@@ -286,7 +285,7 @@ export function WaiverRequestDialog({
                 />
                 Send email via Resend
               </label>
-              <Button type="submit" variant="brand" disabled={pending} focusableWhenDisabled>
+              <Button type="submit" variant="brand" className="min-h-11" disabled={pending} focusableWhenDisabled>
                 {pending ? "Creating…" : "Create link"}
               </Button>
             </div>
@@ -307,11 +306,11 @@ export function WaiverRequestDialog({
                 <input
                   id={linkId}
                   readOnly
-                  className={`${inputClass} ph-no-capture min-w-0 flex-1 font-mono text-xs`}
+                  className={cn(ADMIN_INPUT_CLASS, "ph-no-capture min-w-0 flex-1 font-mono text-xs")}
                   value={created.signingUrl}
                   onFocus={(event) => event.currentTarget.select()}
                 />
-                <Button type="button" variant="outline" onClick={() => void copyLink()}>
+                <Button type="button" variant="outline" className="min-h-11" onClick={() => void copyLink()}>
                   {copyState === "copied" ? "Copied" : "Copy link"}
                 </Button>
               </div>

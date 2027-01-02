@@ -2,7 +2,7 @@
 
 import { ADMIN_INPUT_CLASS, ADMIN_LABEL_CLASS } from "@/components/admin/form-styles";
 import { Button } from "@/components/ui/button";
-import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { AdminSelect, AdminSelectOption } from "@/components/admin/AdminSelect";
 import {
   FIELD_TYPE_LABELS,
   FIELD_TYPES,
@@ -108,29 +108,27 @@ export function FieldsEditor({
               </label>
               <label>
                 <span className={ADMIN_LABEL_CLASS}>Answer type</span>
-                <NativeSelect
-                  className="min-h-11"
+                <AdminSelect
                   value={field.field_type}
                   disabled={disabled}
                   onChange={(event) => updateField(index, { field_type: event.target.value as FieldType })}
                 >
                   {FIELD_TYPES.map((type) => (
-                    <NativeSelectOption key={type} value={type}>{FIELD_TYPE_LABELS[type]}</NativeSelectOption>
+                    <AdminSelectOption key={type} value={type}>{FIELD_TYPE_LABELS[type]}</AdminSelectOption>
                   ))}
-                </NativeSelect>
+                </AdminSelect>
               </label>
               <label>
                 <span className={ADMIN_LABEL_CLASS}>Who answers</span>
-                <NativeSelect
-                  className="min-h-11"
+                <AdminSelect
                   value={field.participant_scope}
                   disabled={disabled}
                   onChange={(event) => updateField(index, { participant_scope: event.target.value as ParticipantScope })}
                 >
                   {PARTICIPANT_SCOPES.map((scope) => (
-                    <NativeSelectOption key={scope} value={scope}>{PARTICIPANT_SCOPE_LABELS[scope]}</NativeSelectOption>
+                    <AdminSelectOption key={scope} value={scope}>{PARTICIPANT_SCOPE_LABELS[scope]}</AdminSelectOption>
                   ))}
-                </NativeSelect>
+                </AdminSelect>
               </label>
               {field.field_type === "dropdown" && (
                 <label className="sm:col-span-2">

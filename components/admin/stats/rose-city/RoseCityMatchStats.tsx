@@ -1,10 +1,9 @@
 "use client";
 
 import { useEffect, useImperativeHandle, useMemo, useRef, useState, type MouseEvent } from "react";
-import { IconCaretDown as AdminSelectChevron } from "@/components/admin/icons";
 import { AdminSkeletonRegion } from "@/components/admin/AdminSkeletonRegion";
 import { ADMIN_INPUT_CLASS } from "@/components/admin/form-styles";
-import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { AdminSelect, AdminSelectOption } from "@/components/admin/AdminSelect";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useSaveState } from "@/components/admin/ui/useSaveState";
 import { useUnsavedGuard } from "@/components/admin/ui/useUnsavedGuard";
@@ -276,12 +275,12 @@ export function RoseCityMatchStats({ seasonState, selectedMatchId, onSelectedMat
       <label>
         <span>Match</span>
         {matchesLoading ? <AdminSkeletonRegion label="Loading matches"><Skeleton className="h-10 w-full" /></AdminSkeletonRegion> :
-          <NativeSelect chevronIcon={AdminSelectChevron} className={ADMIN_INPUT_CLASS} value={matchBelongsToSeason ? selectedMatch ?? "" : ""}
+          <AdminSelect value={matchBelongsToSeason ? selectedMatch ?? "" : ""}
             onChange={event => requestScope({ kind: "match", id: event.target.value || null })}
             disabled={saving || playersPending || playersLoadFailed || Boolean(matchesError) || !selectedSeasonId}>
-            <NativeSelectOption value="">— Select a match —</NativeSelectOption>
-            {seasonMatches.map(match => <NativeSelectOption key={match.id} value={match.id.toString()}>{describeMatch(match)}</NativeSelectOption>)}
-          </NativeSelect>}
+            <AdminSelectOption value="">— Select a match —</AdminSelectOption>
+            {seasonMatches.map(match => <AdminSelectOption key={match.id} value={match.id.toString()}>{describeMatch(match)}</AdminSelectOption>)}
+          </AdminSelect>}
       </label>
       <p className={styles.hint}>Statistics for one game. Save writes this match for every player listed.</p>
     </div>

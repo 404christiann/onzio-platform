@@ -205,7 +205,7 @@ export default function RoseCityRosterPage({ StaffComponent }: { StaffComponent:
         <div className={styles.page}>
           <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
             <AdminTabs items={TABS} value={tab} onChange={setTab} tabsId="classic-roster" label="Roster sections" />
-            <Button className="h-11 w-full sm:h-10 sm:w-auto" onClick={event => tab === "players" ? openPlayer(null, event) : setStaffAdd(value => value + 1)}>
+            <Button className="w-full sm:w-auto" onClick={event => tab === "players" ? openPlayer(null, event) : setStaffAdd(value => value + 1)}>
               <Plus size={16} aria-hidden="true" />{tab === "players" ? "Add player" : "Add staff"}
             </Button>
           </div>

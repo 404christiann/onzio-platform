@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
+import { ADMIN_INPUT_CLASS } from "@/components/admin/form-styles";
 import { adminImageRules } from "@/components/admin/ui/adminImageFiles";
 
 const read = (path: string) =>
@@ -140,9 +141,9 @@ describe("admin schedule match editor UX", () => {
   });
 
   it("keeps date and media actions usable as touch targets", () => {
-    expect(matchForm).toMatch(
-      /id="match-date"[\s\S]*?className="min-h-11 w-full/,
-    );
+    // The date button is drawn like the text boxes beside it, which carry the full-width 44px target.
+    expect(matchForm).toMatch(/id="match-date"[^>]*?render=\{<Button variant="outline" \/>\}\s*className=\{cn\(ADMIN_INPUT_CLASS,/);
+    expect(ADMIN_INPUT_CLASS).toMatch(/^min-h-11 w-full /);
     expect(schedule).toContain('<AdminImageField');
     expect(schedule).toContain('size={64}');
     // The logo fields take the graphic rules from lib/media-rules.ts (PNG or WebP, 5 MB), not a copy of them.

@@ -23,7 +23,7 @@ export function AdminPendingButton({
   pendingLabel,
   pending,
   variant,
-  size = "lg",
+  size = "default",
   type = "button",
   className,
   onClick,

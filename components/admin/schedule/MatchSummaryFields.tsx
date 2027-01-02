@@ -1,5 +1,6 @@
 "use client";
 
+import { AdminSelect, AdminSelectOption } from "@/components/admin/AdminSelect";
 // RC2027-MATCH-SUMMARY: Schedule editor fields for Sam's Match Summary page (cinematic@2 only).
 import { useState } from "react";
 import { ADMIN_INPUT_CLASS, ADMIN_LABEL_CLASS } from "@/components/admin/form-styles";
@@ -55,8 +56,8 @@ export default function MatchSummaryFields({ value, clubLabel, opponentLabel, on
     <Group target={groupStamp("timeline")} title="Timeline" help="Goals, cards and substitutions in match order. Goals update the scorers shown on the homepage.">
       {value.events.map((event, index) => <div key={index} className="grid grid-cols-2 gap-3 rounded-lg bg-muted/40 p-3 sm:grid-cols-4">
         <Input target={rowStamp("eventMinute", index)} label="Minute" value={event.minute} placeholder="e.g. 45′+2′" onChange={minute => setEvent(index, { minute })} />
-        <label className="block"><span className={ADMIN_LABEL_CLASS}>Team</span><select {...rowStamp("eventTeam", index)} value={event.side} onChange={e => setEvent(index, { side: e.target.value as MatchEvent["side"] })} className={ADMIN_INPUT_CLASS}><option value="club">{clubLabel}</option><option value="opponent">{opponentLabel}</option></select></label>
-        <label className="block sm:col-span-2"><span className={ADMIN_LABEL_CLASS}>Type</span><select {...rowStamp("eventType", index)} value={event.kind} onChange={e => setEvent(index, { kind: e.target.value as MatchEvent["kind"] })} className={ADMIN_INPUT_CLASS}>{Object.entries(KIND_LABELS).map(([kind, label]) => <option key={kind} value={kind}>{label}</option>)}</select></label>
+        <label className="block"><span className={ADMIN_LABEL_CLASS}>Team</span><AdminSelect {...rowStamp("eventTeam", index)} value={event.side} onChange={e => setEvent(index, { side: e.target.value as MatchEvent["side"] })}><AdminSelectOption value="club">{clubLabel}</AdminSelectOption><AdminSelectOption value="opponent">{opponentLabel}</AdminSelectOption></AdminSelect></label>
+        <label className="block sm:col-span-2"><span className={ADMIN_LABEL_CLASS}>Type</span><AdminSelect {...rowStamp("eventType", index)} value={event.kind} onChange={e => setEvent(index, { kind: e.target.value as MatchEvent["kind"] })}>{Object.entries(KIND_LABELS).map(([kind, label]) => <AdminSelectOption key={kind} value={kind}>{label}</AdminSelectOption>)}</AdminSelect></label>
         <Input target={rowStamp("eventPlayer", index)} wide label={event.kind === "sub" ? "Player on" : "Player"} value={event.player} placeholder="e.g. #8 J. Hernandez" onChange={player => setEvent(index, { player })} />
         <Input target={rowStamp("eventDetail", index)} wide label={event.kind === "sub" ? "Player off" : event.kind === "goal" ? "Assist (optional)" : "Note (optional)"} value={event.detail} placeholder={event.kind === "goal" ? "e.g. Assist: #10 G. Alfaro" : event.kind === "sub" ? "e.g. #11 R. Vega" : ""} onChange={detail => setEvent(index, { detail })} />
         <div className="col-span-2 flex flex-wrap gap-2 sm:col-span-4">

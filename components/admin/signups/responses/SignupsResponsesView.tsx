@@ -8,7 +8,7 @@ import { AdminPanel } from "@/components/admin/AdminPage";
 import { ADMIN_INPUT_CLASS } from "@/components/admin/form-styles";
 import { AdminDialog } from "@/components/admin/ui/AdminDialog";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { AdminSelect, AdminSelectOption } from "@/components/admin/AdminSelect";
 import { formatCents } from "@/lib/signups/forms-schema";
 import {
   CANCELLED_FILTERS,
@@ -119,37 +119,40 @@ export function SignupsResponsesView({
             <Button type="submit" className="min-h-11" disabled={pending}>Search</Button>
           </form>
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
-            <NativeSelect aria-label="Form" value={filters.formId ?? ""} onChange={(event) => navigate({ formId: event.target.value || null })}>
-              <NativeSelectOption value="">All forms</NativeSelectOption>
-              {forms.map((form) => <NativeSelectOption key={form.id} value={form.id}>{form.title}</NativeSelectOption>)}
-            </NativeSelect>
-            <NativeSelect
+            <AdminSelect className="text-sm" aria-label="Form" value={filters.formId ?? ""} onChange={(event) => navigate({ formId: event.target.value || null })}>
+              <AdminSelectOption value="">All forms</AdminSelectOption>
+              {forms.map((form) => <AdminSelectOption key={form.id} value={form.id}>{form.title}</AdminSelectOption>)}
+            </AdminSelect>
+            <AdminSelect
+              className="text-sm"
               aria-label="Payment status"
               value={filters.paymentStatus}
               onChange={(event) => navigate({ paymentStatus: event.target.value as SignupListFilters["paymentStatus"] })}
             >
               {PAYMENT_STATUS_FILTERS.map((value) => (
-                <NativeSelectOption key={value} value={value}>{PAYMENT_STATUS_FILTER_LABELS[value]}</NativeSelectOption>
+                <AdminSelectOption key={value} value={value}>{PAYMENT_STATUS_FILTER_LABELS[value]}</AdminSelectOption>
               ))}
-            </NativeSelect>
-            <NativeSelect
+            </AdminSelect>
+            <AdminSelect
+              className="text-sm"
               aria-label="Waiver status"
               value={filters.waiverStatus}
               onChange={(event) => navigate({ waiverStatus: event.target.value as SignupListFilters["waiverStatus"] })}
             >
               {WAIVER_STATUS_FILTERS.map((value) => (
-                <NativeSelectOption key={value} value={value}>{WAIVER_STATUS_FILTER_LABELS[value]}</NativeSelectOption>
+                <AdminSelectOption key={value} value={value}>{WAIVER_STATUS_FILTER_LABELS[value]}</AdminSelectOption>
               ))}
-            </NativeSelect>
-            <NativeSelect
+            </AdminSelect>
+            <AdminSelect
+              className="text-sm"
               aria-label="Spot status"
               value={filters.spotConfirmed}
               onChange={(event) => navigate({ spotConfirmed: event.target.value as SignupListFilters["spotConfirmed"] })}
             >
               {SPOT_FILTERS.map((value) => (
-                <NativeSelectOption key={value} value={value}>{SPOT_FILTER_LABELS[value]}</NativeSelectOption>
+                <AdminSelectOption key={value} value={value}>{SPOT_FILTER_LABELS[value]}</AdminSelectOption>
               ))}
-            </NativeSelect>
+            </AdminSelect>
           </div>
           <div role="group" aria-label="Show" className="flex flex-wrap gap-1">
             {CANCELLED_FILTERS.map((value) => (

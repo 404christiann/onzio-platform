@@ -584,6 +584,12 @@
 .field input,
 .field select {
   min-height: 44px;
+  line-height: 22px;
+}
+
+/* Room for AdminSelect's caret, so a long choice never runs underneath it. */
+.field select {
+  padding-inline-end: 40px;
 }
 
 .field textarea {
@@ -596,6 +602,12 @@
 .field select:focus-visible {
   outline: 2px solid hsl(var(--primary));
   outline-offset: 2px;
+}
+
+/* One focus sign, the same as the text boxes': the outline above, without AdminSelect's own ring. */
+.field select:focus-visible {
+  border-color: hsl(var(--input));
+  box-shadow: none;
 }
 
 .field :is(input, textarea, select):disabled {

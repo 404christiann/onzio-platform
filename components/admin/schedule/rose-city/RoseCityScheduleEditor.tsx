@@ -442,7 +442,7 @@ export default function RoseCityScheduleEditor() {
         onConflict={() => keepRef.current?.focus()}
         onDiscard={requestDiscard} notice={noticeNode}>
         <div className={styles.toolbar} data-schedule-toolbar="">
-          <SeasonSelect seasons={seasons} loading={seasonsLoading} value={selectedSeasonId} onChange={setSelectedSeasonId} label="View season" className="h-11" disabled={saving} />
+          <SeasonSelect seasons={seasons} loading={seasonsLoading} value={selectedSeasonId} onChange={setSelectedSeasonId} label="View season" disabled={saving} />
           <div className={styles.search}>
             <IconSearch size={16} className={styles.searchIcon} aria-hidden="true" />
             <input ref={searchRef} type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder="Search opponent, venue or competition…"

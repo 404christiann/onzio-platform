@@ -155,7 +155,7 @@ export default function ClassicRosterPage({ StaffComponent, PlayerFields }: Prop
   return (
     <AdminPage className="max-w-[1100px]">
       <AdminPageHeader title="Roster" description="Manage players and staff." actions={
-        <Button className="h-11 w-full sm:h-10 sm:w-auto" onClick={() => tab === "players" ? open(null) : setStaffAdd(value => value + 1)}>
+        <Button className="w-full sm:w-auto" onClick={() => tab === "players" ? open(null) : setStaffAdd(value => value + 1)}>
           <Plus size={16} aria-hidden="true" />{tab === "players" ? "Add player" : "Add staff"}
         </Button>
       } />
@@ -439,7 +439,7 @@ function PlayerEditor({ original, opener, PlayerFields, onSaved, onClose }: {
       title={persisted ? `Edit ${form.name || "player"}` : "Add player"}
       footer={<AdminDialogFooter status={error ? <span role="alert" className="text-destructive">{error}</span> : dirty ? "Unsaved changes" : undefined}
         primary={<AdminSaveButton state={photoPending || pickerPending ? "clean" : save.state} onSave={() => { void attemptSave(); }} />}>
-        <Button variant="outline" className="h-11 sm:h-10" disabled={busy} onClick={close}>Cancel</Button>
+        <Button variant="outline" disabled={busy} onClick={close}>Cancel</Button>
       </AdminDialogFooter>}>
       <fieldset ref={mediaFieldset} disabled={saving} className={styles.fields} onPointerDownCapture={noteActivity} onKeyDownCapture={noteActivity} onClickCapture={event => pickerActivity(event, true)} onChangeCapture={event => { noteActivity(); pickerActivity(event, false); }} onDropCapture={noteActivity}>
         <RosterEditorStatsContext.Provider value={setStatsChanges}>

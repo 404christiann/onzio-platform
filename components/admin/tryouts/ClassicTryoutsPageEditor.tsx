@@ -18,7 +18,7 @@ import { useDelayedLoading } from "@/components/admin/ui/useDelayedLoading";
 import { useSaveState } from "@/components/admin/ui/useSaveState";
 import { useUnsavedGuard } from "@/components/admin/ui/useUnsavedGuard";
 import { Button } from "@/components/ui/button";
-import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { AdminSelect, AdminSelectOption } from "@/components/admin/AdminSelect";
 import { Textarea } from "@/components/ui/textarea";
 import { ADMIN_INPUT_CLASS } from "@/components/admin/form-styles";
 import { createClient } from "@/lib/admin-client";
@@ -397,11 +397,11 @@ export default function ClassicTryoutsPageEditor({ policy }: { policy: { showPro
     <div className={styles.tools} aria-label="Tryouts editing tools">
       <Button variant="outline" className={styles.action} disabled={!canEdit || !confirmed} onClick={() => select("intro")}>Page introduction</Button>
       <label className={styles.eventPicker}>Edit event
-        <NativeSelect value={selectedEvent?.clientKey ?? ""} disabled={!canEdit || !confirmed || events.length === 0}
+        <AdminSelect value={selectedEvent?.clientKey ?? ""} disabled={!canEdit || !confirmed || events.length === 0}
           onChange={(event) => { if (event.target.value) select("event:" + event.target.value); }}>
-          <NativeSelectOption value="">Choose an event</NativeSelectOption>
-          {events.map((event) => <NativeSelectOption key={event.clientKey} value={event.clientKey}>{event.headline || "Untitled event"}</NativeSelectOption>)}
-        </NativeSelect>
+          <AdminSelectOption value="">Choose an event</AdminSelectOption>
+          {events.map((event) => <AdminSelectOption key={event.clientKey} value={event.clientKey}>{event.headline || "Untitled event"}</AdminSelectOption>)}
+        </AdminSelect>
       </label>
       <Button ref={addButton} variant="outline" className={styles.action} disabled={!canEdit || !confirmed} onClick={addEvent}><Plus size={16} />Add event</Button>
     </div>
@@ -439,16 +439,16 @@ export default function ClassicTryoutsPageEditor({ policy }: { policy: { showPro
             <h3>{groups.find((section) => section.id === group)?.label}</h3>
             {group === "when" && <>
               <Field label="Name" error={errorFor.headline}><input className={ADMIN_INPUT_CLASS} value={selectedEvent.headline} onChange={(event) => changeEvent("headline", event.target.value)} maxLength={80} /></Field>
-              {(policy?.showProgramAndHeroFields ?? true) && <Field label="Program association"><NativeSelect value={selectedEvent.programId ?? ""} onChange={(event) => changeEvent("programId", event.target.value || null)}><NativeSelectOption value="">General club tryout</NativeSelectOption>{programs.map((program) => <NativeSelectOption key={program.id} value={program.id}>{program.display_title}</NativeSelectOption>)}</NativeSelect></Field>}
+              {(policy?.showProgramAndHeroFields ?? true) && <Field label="Program association"><AdminSelect value={selectedEvent.programId ?? ""} onChange={(event) => changeEvent("programId", event.target.value || null)}><AdminSelectOption value="">General club tryout</AdminSelectOption>{programs.map((program) => <AdminSelectOption key={program.id} value={program.id}>{program.display_title}</AdminSelectOption>)}</AdminSelect></Field>}
               <div className={styles.twoFields}><Field label="Event date" error={errorFor.eventDate}><input type="date" className={ADMIN_INPUT_CLASS} value={selectedEvent.eventDate} onChange={(event) => changeEvent("eventDate", event.target.value)} /></Field><Field label="Cost" error={errorFor.costText}><input className={ADMIN_INPUT_CLASS} value={selectedEvent.costText} onChange={(event) => changeEvent("costText", event.target.value)} maxLength={120} /></Field></div>
               <Field label="Location" error={errorFor.location}><input className={ADMIN_INPUT_CLASS} value={selectedEvent.location} onChange={(event) => changeEvent("location", event.target.value)} maxLength={160} /></Field>
               <p className={styles.hint}>Leave date, location, or cost blank to show TBA to visitors.</p>
               <div className={styles.reorder}><Button type="button" variant="outline" className={styles.action} disabled={!canEdit || events[0]?.clientKey === selectedEvent.clientKey} onClick={() => reorder(-1)}><ArrowUp size={16} />Move up</Button><Button type="button" variant="outline" className={styles.action} disabled={!canEdit || events.at(-1)?.clientKey === selectedEvent.clientKey} onClick={() => reorder(1)}><ArrowDown size={16} />Move down</Button></div>
             </>}
             {group === "signup" && <>
-              <Field label="Sign-ups"><NativeSelect value={selectedEvent.status === "closed" ? "closed" : "open"} onChange={(event) => changeEvent("status", event.target.value as TryoutDraft["status"])}><NativeSelectOption value="open">Open, closes by itself the day after its date</NativeSelectOption><NativeSelectOption value="closed">Closed</NativeSelectOption></NativeSelect></Field>
+              <Field label="Sign-ups"><AdminSelect value={selectedEvent.status === "closed" ? "closed" : "open"} onChange={(event) => changeEvent("status", event.target.value as TryoutDraft["status"])}><AdminSelectOption value="open">Open, closes by itself the day after its date</AdminSelectOption><AdminSelectOption value="closed">Closed</AdminSelectOption></AdminSelect></Field>
               {offersSignupFormChoice(flags, selectedEvent.registrationFormId) && <>
-                <Field label="Sign-up form"><NativeSelect value={selectedEvent.registrationFormId ?? ""} onChange={(event) => changeEvent("registrationFormId", event.target.value || null)}><NativeSelectOption value="">No sign-up form, use the destination below</NativeSelectOption>{signupFormChoices(confirmed?.signupForms?.options ?? [], selectedEvent.registrationFormId).map((form) => <NativeSelectOption key={form.id} value={form.id}>{form.label}</NativeSelectOption>)}</NativeSelect></Field>
+                <Field label="Sign-up form"><AdminSelect value={selectedEvent.registrationFormId ?? ""} onChange={(event) => changeEvent("registrationFormId", event.target.value || null)}><AdminSelectOption value="">No sign-up form, use the destination below</AdminSelectOption>{signupFormChoices(confirmed?.signupForms?.options ?? [], selectedEvent.registrationFormId).map((form) => <AdminSelectOption key={form.id} value={form.id}>{form.label}</AdminSelectOption>)}</AdminSelect></Field>
                 <p className={styles.hint}>The button opens this form while it is open, and says Full when every spot is taken. Visitors don&apos;t see a draft or closed form. Families who sign up appear under Sign-ups.</p>
               </>}
               <Field label="Button text" error={errorFor.ctaLabel}><input className={ADMIN_INPUT_CLASS} value={selectedEvent.ctaLabel} onChange={(event) => changeEvent("ctaLabel", event.target.value)} maxLength={40} /></Field>

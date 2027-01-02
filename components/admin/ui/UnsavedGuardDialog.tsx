@@ -156,7 +156,6 @@ export function UnsavedGuardProvider({
               <AdminPendingButton
                 ref={saveRef}
                 variant="default"
-                size="lg"
                 className="min-h-11"
                 label={attempt?.target.kind === "switch" ? "Save and switch" : "Save and leave"}
                 pendingLabel="Saving…"

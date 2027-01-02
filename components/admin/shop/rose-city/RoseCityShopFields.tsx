@@ -1,5 +1,6 @@
 "use client";
 
+import { AdminSelect, AdminSelectOption } from "@/components/admin/AdminSelect";
 import { useEffect, useId, useState, type ReactNode } from "react";
 import NativeImage from "@/components/ResilientNativeImage";
 import ResilientImage from "@/components/ResilientImage";
@@ -163,9 +164,9 @@ export function RoseCityShopFields(props: ShopFieldsProps & { id: ShopSectionId 
       <Text target={cardTarget(index, "title")} label="Title" value={card.title} maxLength={160} onChange={text => updatePurchase("cards", draft.purchase.cards.map((item, i) => i === index ? { ...item, title: text } : item))} />
       <TextArea target={cardTarget(index, "body")} label="Body" value={card.body} maxLength={600} onChange={text => updatePurchase("cards", draft.purchase.cards.map((item, i) => i === index ? { ...item, body: text } : item))} />
       <div className={kit.field} {...editTargetProps(cardTarget(index, "icon"))}><label htmlFor={`${editionsHeadingId}-icon-${index}`}>Icon</label>
-        <select id={`${editionsHeadingId}-icon-${index}`} value={value.cardIcons[index] ?? ""} onChange={event => updatePresentation("cardIcons", draft.purchase.cards.map((_, i) => i === index ? event.target.value as ShopCardIcon : value.cardIcons[i] ?? ""))}>
-          {SHOP_CARD_ICONS.map(icon => <option key={icon} value={icon}>{CARD_ICON_LABELS[icon]}</option>)}
-        </select></div>
+        <AdminSelect id={`${editionsHeadingId}-icon-${index}`} value={value.cardIcons[index] ?? ""} onChange={event => updatePresentation("cardIcons", draft.purchase.cards.map((_, i) => i === index ? event.target.value as ShopCardIcon : value.cardIcons[i] ?? ""))}>
+          {SHOP_CARD_ICONS.map(icon => <AdminSelectOption key={icon} value={icon}>{CARD_ICON_LABELS[icon]}</AdminSelectOption>)}
+        </AdminSelect></div>
       <EditorRemoveButton label={`Remove detail card ${index + 1}`} onClick={() => {
         updatePurchase("cards", draft.purchase.cards.filter((_, i) => i !== index));
         if (value.cardIcons.length > index) updatePresentation("cardIcons", value.cardIcons.filter((_, i) => i !== index));

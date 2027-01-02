@@ -9,6 +9,7 @@ import Image from "@/components/ResilientImage";
 import type { ReactNode } from "react";
 import { useEffect, useRef, useState } from "react";
 
+import { ADMIN_INPUT_CLASS } from "@/components/admin/form-styles";
 import { AdminSaveActions } from "@/components/admin/ui/AdminSaveButton";
 import { useSaveState } from "@/components/admin/ui/useSaveState";
 import { useAnimatedList } from "@/components/admin/ui/useAnimatedList";
@@ -64,9 +65,6 @@ const PLACEMENT_LABELS: Record<SponsorLogoPlacement, string> = {
   carousel: `Carousel — up to ${MAX_CAROUSEL_SPONSORS}`,
   footer: `Footer — up to ${MAX_FOOTER_SPONSORS}`,
 };
-
-const inputClass =
-  "w-full rounded-lg border border-input bg-background px-3 py-2.5 font-body text-sm text-foreground outline-none transition-shadow placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50";
 
 function toDraft(logos: DBSiteSponsorLogo[]): SponsorEditorLogo[] {
   return logos.map((logo) => ({
@@ -466,7 +464,7 @@ export function ClassicSponsorsPage() {
                     placeholder={`Sponsor ${index + 1} name`}
                     maxLength={SPONSOR_NAME_LIMIT}
                     aria-invalid={missingName || undefined}
-                    className={`mt-2 ${inputClass}`}
+                    className={`mt-2 ${ADMIN_INPUT_CLASS}`}
                   />
                   <div className="mt-1 flex gap-1">
                     <OrderButton
@@ -612,7 +610,7 @@ function SponsorsSkeleton({ placement, count }: { placement: SponsorLogoPlacemen
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
           {placeholders.map((logo) => <div key={logo.id} className="min-w-0">
             <Shimmer className="aspect-[16/9] rounded-lg" />
-            <Shimmer className="mt-2"><input aria-hidden="true" tabIndex={-1} disabled className={inputClass} style={{ visibility: "hidden" }} /></Shimmer>
+            <Shimmer className="mt-2"><input aria-hidden="true" tabIndex={-1} disabled className={ADMIN_INPUT_CLASS} style={{ visibility: "hidden" }} /></Shimmer>
             <div className="mt-1 flex gap-1"><Shimmer className="h-11 flex-1" /><Shimmer className="h-11 flex-1" /><Shimmer className="h-11 flex-1" /></div>
           </div>)}
           <Shimmer className="col-span-2 rounded-xl sm:col-span-3"><div style={{ visibility: "hidden" }}><FileUpload label="Add sponsor logos" accept={GRAPHIC_UPLOAD_ACCEPT} maxBytes={GRAPHIC_UPLOAD_MAX_BYTES} hint={`${GRAPHIC_UPLOAD_TYPES_LABEL}, up to ${GRAPHIC_UPLOAD_MAX_SIZE_LABEL}`} multiple onUpload={() => {}} disabled /></div></Shimmer>

@@ -1,10 +1,9 @@
 "use client";
 
-import { IconCaretDown as AdminSelectChevron } from "@/components/admin/icons";
 
 import { useState } from "react";
 import { defaultHomepageStoryContent } from "@/lib/homepage-story-content";
-import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { AdminSelect, AdminSelectOption } from "@/components/admin/AdminSelect";
 import { Textarea } from "@/components/ui/textarea";
 import { siteRouteOptionsWithFallback } from "@/lib/site-routes";
 import { useClubContext } from "@/components/ClubContextProvider";
@@ -27,7 +26,7 @@ export type HomepageFieldsProps = {
 
 const inputClass = "hp-field input";
 const textareaClass = "hp-field textarea";
-const selectClass = "hp-field select";
+const selectClass = "hp-field";
 
 function Field({ label, id, children }: { label: string; id: string; children: React.ReactNode }) {
   return (
@@ -81,11 +80,11 @@ function RouteField({ label, id, value, disabled, programs, onChange }: {
   const { storeEnabled } = useClubContext();
   return (
     <Field label={label} id={id}>
-      <NativeSelect chevronIcon={AdminSelectChevron} id={id} className={selectClass} value={value} disabled={disabled} onChange={(event) => onChange(event.target.value)}>
+      <AdminSelect id={id} className={selectClass} value={value} disabled={disabled} onChange={(event) => onChange(event.target.value)}>
         {siteRouteOptionsWithFallback(programs, value, { storeEnabled }).map((option) => (
-          <NativeSelectOption key={`${id}-${option.href}`} value={option.href}>{option.label}</NativeSelectOption>
+          <AdminSelectOption key={`${id}-${option.href}`} value={option.href}>{option.label}</AdminSelectOption>
         ))}
-      </NativeSelect>
+      </AdminSelect>
     </Field>
   );
 }

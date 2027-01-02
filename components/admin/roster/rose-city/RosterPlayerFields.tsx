@@ -5,9 +5,8 @@ import { ADMIN_INPUT_CLASS } from "@/components/admin/form-styles";
 import { AdminSwitch } from "@/components/admin/ui/AdminSwitch";
 import { adminImageRules } from "@/components/admin/ui/adminImageFiles";
 import { ImageFieldWithDescription, ValidationMessage } from "@/components/admin/ui/editor-kit";
-import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { AdminSelect, AdminSelectOption } from "@/components/admin/AdminSelect";
 import { Textarea } from "@/components/ui/textarea";
-import { IconCaretDown } from "@/components/admin/icons";
 import { NATIONALITIES } from "@/lib/nationalities";
 import { mediaHint } from "@/lib/media-rules";
 import { PLAYER_MAX_AGE, PLAYER_MIN_AGE } from "@/lib/roster-player-age";
@@ -98,12 +97,12 @@ export function PlayerBasicsFields({ playerId, form, onChange, problems, photoPr
           </div>
         </div>
         <Field id="player-nationality" label="Nationality" required problem={problems.nationality} target={at("nationality")}>
-          <NativeSelect chevronIcon={IconCaretDown} id="player-nationality" required value={form.nationality} {...aria("player-nationality", problems, "nationality")}
+          <AdminSelect id="player-nationality" required value={form.nationality} {...aria("player-nationality", problems, "nationality")}
             onChange={event => set("nationality", event.target.value)}>
-            <NativeSelectOption value="">Select nationality…</NativeSelectOption>
-            {form.nationality && !NATIONALITIES.some(item => item.label === form.nationality) && <NativeSelectOption value={form.nationality}>{form.nationality}</NativeSelectOption>}
-            {NATIONALITIES.map(item => <NativeSelectOption key={item.label} value={item.label}>{item.flag} {item.label}</NativeSelectOption>)}
-          </NativeSelect>
+            <AdminSelectOption value="">Select nationality…</AdminSelectOption>
+            {form.nationality && !NATIONALITIES.some(item => item.label === form.nationality) && <AdminSelectOption value={form.nationality}>{form.nationality}</AdminSelectOption>}
+            {NATIONALITIES.map(item => <AdminSelectOption key={item.label} value={item.label}>{item.flag} {item.label}</AdminSelectOption>)}
+          </AdminSelect>
         </Field>
       </div>
       <Field id="player-pronunciation" label="Pronunciation" target={at("pronunciation")}>
@@ -141,12 +140,12 @@ export function PlayerDetailsFields({ playerId, form, onChange, problems }: Pick
         </Field>
       </div>
       <Field id="player-foot" label="Preferred foot" target={at("foot")}>
-        <NativeSelect chevronIcon={IconCaretDown} id="player-foot" value={form.foot ?? ""} onChange={event => set("foot", event.target.value)}>
-          <NativeSelectOption value="">Select a foot</NativeSelectOption>
-          <NativeSelectOption value="Right">Right</NativeSelectOption>
-          <NativeSelectOption value="Left">Left</NativeSelectOption>
-          <NativeSelectOption value="Both">Both</NativeSelectOption>
-        </NativeSelect>
+        <AdminSelect id="player-foot" value={form.foot ?? ""} onChange={event => set("foot", event.target.value)}>
+          <AdminSelectOption value="">Select a foot</AdminSelectOption>
+          <AdminSelectOption value="Right">Right</AdminSelectOption>
+          <AdminSelectOption value="Left">Left</AdminSelectOption>
+          <AdminSelectOption value="Both">Both</AdminSelectOption>
+        </AdminSelect>
       </Field>
       <div className={styles.switchRow} {...at("captain")}>
         <span><b id="player-captain-label">Captain</b><small>Shows (C) next to this player&rsquo;s name.</small></span>

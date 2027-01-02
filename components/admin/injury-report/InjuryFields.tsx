@@ -1,5 +1,6 @@
 "use client";
 
+import { AdminSelect, AdminSelectOption } from "@/components/admin/AdminSelect";
 import Link from "next/link";
 import { useId } from "react";
 import { kit } from "@/components/admin/cinematic-editor/CinematicEditorKit";
@@ -49,9 +50,9 @@ function EntryFields({ api, id }: { api: InjuryFieldsApi; id: string }) {
       ? <ValidationMessage live="assertive" title="This player left the Roster">This player is no longer on the active Roster. Remove this entry to save.</ValidationMessage>
       : <div className={kit.field}>
         <label htmlFor={selectId}>Player</label>
-        <select id={selectId} disabled={locked} value={entry.playerId} aria-describedby={`${selectId}-hint`} onChange={event => set(row => { row.playerId = event.target.value; })}>
-          {options.map(player => <option key={player.id} value={player.id}>#{player.number} {player.name} · {player.position}</option>)}
-        </select>
+        <AdminSelect id={selectId} disabled={locked} value={entry.playerId} aria-describedby={`${selectId}-hint`} onChange={event => set(row => { row.playerId = event.target.value; })}>
+          {options.map(player => <AdminSelectOption key={player.id} value={player.id}>#{player.number} {player.name} · {player.position}</AdminSelectOption>)}
+        </AdminSelect>
         <span id={`${selectId}-hint`} className={kit.hint}>Each player can appear once. Name, number, position and photo come from the <Link className={kit.inlineLink} href="/admin/roster">Roster</Link> and are read only here.</span>
       </div>}
     <div className={styles.row2}>
