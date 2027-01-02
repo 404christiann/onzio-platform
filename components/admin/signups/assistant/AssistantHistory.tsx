@@ -68,7 +68,7 @@ export function AssistantHistory({ history, ...entry }: EntryProps & { history: 
       <h2 id="assistant-history">Recent changes</h2>
       {history.error ? (
         <p role="alert" className={styles.problem}>
-          {history.error} <button type="button" onClick={() => void history.reload()}>Try again</button>
+          {history.error} <button type="button" className={styles.ghost} onClick={() => void history.reload()}>Try again</button>
         </p>
       ) : history.data === null ? (
         <p role="status" className={styles.empty}>Loading…</p>

@@ -291,13 +291,12 @@ trust than that. The model name and its settings are fixed in code, and changing
   stays out until it is added to this table.
 - **Names staff wrote themselves do go.** A form title often has the club's name in it, and a label could hold a
   person's name or a payment handle.
-- **Staff can still type a family's name.** The box says "Leave out families' names and details". Every staff message
-  that would be sent, not only the newest, is checked for an email address, a phone number or a card-length number,
-  and refused with a sentence saying why before anything goes to Anthropic. A refused message leaves the conversation, so it
-  does not block the next one. Names cannot be caught this way.
+- **Staff can type names, emails and phone numbers,** and those go to Anthropic with the message. Christian decided this on
+  January 2, 2027. Only a card number is refused: it is never needed here. Every staff message that would be sent, not
+  only the newest, is checked for one before anything goes to Anthropic. A refused message leaves the conversation, so it does not
+  block the next one.
 - **Talking is different:** the speech service hears everything that is said. The check runs on the words that come
-  back, so it protects what goes to Anthropic, not what the speech service heard. The microphone button carries the
-  same advice.
+  back, so it protects what goes to Anthropic, not what the speech service heard.
 - **Anthropic** [deletes API inputs and outputs within 30
   days](https://privacy.claude.com/en/articles/7996866-how-long-do-you-store-my-organization-s-data), longer if
   flagged for misuse or required by law, and says retained data is [not used for training without express
@@ -505,7 +504,7 @@ final words.
   Apply and gives a fresh card.
 - One call: a message that does not get turned away leads to exactly one model call, however many forms or cards.
 - The outgoing request, as described under [What the outside companies see](#what-the-outside-companies-see).
-- The chat route: each gate; a message with contact details never reaches the model; a limit reached; two messages
+- The chat route: each gate; a message with a card number never reaches the model; a limit reached; two messages
   racing for the last of a limit; a timeout; a refusal; no key.
 - A chat message never writes a form. The only row it adds to the action log is the card's, as a preview does today.
 - Architecture: `lib/assistant/chat/` cannot import the form writes, the log or a database client; only

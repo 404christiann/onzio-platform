@@ -114,7 +114,7 @@ const historyRow = (page: Page, title: string) => page.getByRole("region", { nam
 const title = (to: string) => ({ do: "title", to });
 async function renameByChat(page: Page, form: { title: string }, to: string) {
   await say(page, `call it ${to}`, change([form.title, title(to)]));
-  await button(page, "Apply change").click();
+  await button(page, "Apply").click();
   await expect(status(page)).toHaveText("Applied");
 }
 
@@ -143,7 +143,7 @@ test("say it, see old next to new, Apply and Undo, with the keyboard alone", asy
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 
   await expect(box(page)).toBeFocused();
-  await button(page, "Apply 2 changes").focus();
+  await button(page, "Apply").focus();
   await page.keyboard.press("Enter");
   await expect(status(page)).toHaveText("Applied");
   await expect(mascot(page)).toHaveAttribute("data-mood", "happy");
@@ -179,7 +179,7 @@ test("several forms come one at a time: Apply, Skip, and Stop here says what was
   const calls = asked.length;
   await say(page, "50 spots on all of them", change(...forms.map((form) => [form.title, { do: "spots", how: "set", number: 50 }] as [string, Json])));
   await expect(says(page, "I'll take these one at a time. 1 of 4.")).toBeAttached();
-  await button(page, "Apply change").click();
+  await button(page, "Apply").click();
   await expect(page.getByText("2 of 4.", { exact: true })).toBeVisible();
   await button(page, "Skip").click();
   await expect(page.getByText("3 of 4.", { exact: true })).toBeVisible();
@@ -194,12 +194,12 @@ test("several forms come one at a time: Apply, Skip, and Stop here says what was
 test("a later message takes the place of a card that was waiting", async ({ page }) => {
   const form = await newForm(page);
   await say(page, "50 spots", change([form.title, { do: "spots", how: "set", number: 50 }]));
-  await expect(button(page, "Apply change")).toBeVisible();
+  await expect(button(page, "Apply")).toBeVisible();
   await say(page, "no, 55", change([form.title, { do: "spots", how: "set", number: 55 }]));
   await expect(page.locator('[data-assistant-card="replaced"]')).toHaveCount(1);
-  await expect(button(page, "Apply change")).toHaveCount(1);
+  await expect(button(page, "Apply")).toHaveCount(1);
   expect(asked.at(-1)!.split("<earlier>")[1]).toContain("50");
-  await button(page, "Apply change").click();
+  await button(page, "Apply").click();
   await expect(status(page)).toHaveText("Applied");
   expect((await read(page, form.id)).draft.capacity).toBe(55);
 });
@@ -211,15 +211,16 @@ test("says what it can't do, with a way there", async ({ page }) => {
   await expect(panel(page).getByRole("link", { name: "Go to Sign-ups" })).toHaveAttribute("href", "/admin/signups/responses");
 });
 
-test("contact details are refused and go back to the box, not to the AI", async ({ page }) => {
+test("a card number is refused and goes back to the box, not to the AI. A name, email or phone number is fine", async ({ page }) => {
   const form = await newForm(page);
   const calls = asked.length;
-  await say(page, "add sam@example.com", change());
-  await expect(box(page)).toHaveValue("add sam@example.com");
+  await say(page, "card 4242 4242 4242 4242", change());
+  await expect(box(page)).toHaveValue("card 4242 4242 4242 4242");
   expect(asked.length).toBe(calls);
-  await say(page, "close it", change([form.title, { do: "close" }]));
-  await expect(button(page, "Apply change")).toBeVisible();
-  expect(asked.at(-1)).not.toContain("sam@example.com");
+  await say(page, "Sam Lopez, sam@example.com, 555-123-4567, says to close it", change([form.title, { do: "close" }]));
+  await expect(button(page, "Apply")).toBeVisible();
+  expect(asked.at(-1)).toContain("sam@example.com");
+  expect(asked.at(-1)).not.toContain("4242");
 });
 
 test("when the AI is down it says so, and the same message can be sent again", async ({ page }) => {
@@ -229,7 +230,7 @@ test("when the AI is down it says so, and the same message can be sent again", a
   await expect(panel(page).getByRole("combobox")).toHaveCount(0);
   answer = change([form.title, { do: "close" }]);
   await button(page, "Send again").click();
-  await expect(button(page, "Apply change")).toBeVisible();
+  await expect(button(page, "Apply")).toBeVisible();
   await expect(page.getByRole("article")).toHaveCount(1);
 });
 
@@ -239,12 +240,12 @@ test("a form that changed since gives a fresh card and keeps the other edit", as
   await expect(card(page)).toContainText("After: 50 spots");
   const now = await read(page, form.id);
   await call(page, "PUT", `/forms/${form.id}`, { operationId: crypto.randomUUID(), expectedRevision: now.revision, form: { ...now.draft, title: `${form.title} edited`, capacity: 60 } });
-  await button(page, "Apply change").click();
+  await button(page, "Apply").click();
   await expect(page.getByText("nothing was applied")).toBeVisible();
   await expect(card(page).getByRole("heading")).toHaveText(`${form.title} edited`);
   await expect(card(page)).toContainText("Now: 60 spotsAfter: 70 spots");
   expect((await read(page, form.id)).draft.capacity).toBe(60);
-  await button(page, "Apply change").click();
+  await button(page, "Apply").click();
   await expect(status(page)).toHaveText("Applied");
   expect((await read(page, form.id)).draft).toMatchObject({ title: `${form.title} edited`, capacity: 70 });
 
@@ -276,9 +277,9 @@ test("a waiver another admin attaches meanwhile is kept", async ({ page }) => {
   await expect(card(page)).toContainText(`After: ${photo.title}`);
   const now = await read(page, form.id);
   await call(page, "PUT", `/forms/${form.id}`, { operationId: crypto.randomUUID(), expectedRevision: now.revision, form: { ...now.draft, waiver_ids: [medical.id] } });
-  await button(page, "Apply change").click();
+  await button(page, "Apply").click();
   await expect(card(page)).toContainText(`After: ${medical.title}, ${photo.title}`);
-  await button(page, "Apply change").click();
+  await button(page, "Apply").click();
   await expect(status(page)).toHaveText("Applied");
   expect((await read(page, form.id)).draft.waiver_ids).toEqual([medical.id, photo.id]);
 });
@@ -287,7 +288,7 @@ test("an answer that never came is checked again, and applied once", async ({ pa
   const form = await newForm(page);
   await say(page, "rename it", change([form.title, title(`${form.title} once`)]));
   const lose = await hold(page, "apply", true);
-  await button(page, "Apply change").click();
+  await button(page, "Apply").click();
   await expect(status(page)).toHaveText("Working…");
   lose();
   await expect(status(page)).toHaveText("Not sure yet");
@@ -342,9 +343,9 @@ test("an expired session while checking again never says the change was not appl
     return route.abort();
   });
   // Turned away the first time, so nothing can have happened yet.
-  await button(page, "Apply change").click();
+  await button(page, "Apply").click();
   await expect(page.getByText("Nothing was applied. Your session expired.")).toBeVisible();
-  await button(page, "Apply change").click();
+  await button(page, "Apply").click();
   await button(page, "Check again").click();
   await expect(page.getByText("We still can't tell if this went through. Your session expired.")).toBeVisible();
   await expect(status(page)).toHaveText("Not sure yet");
@@ -362,7 +363,7 @@ test("an expired session while checking again never says the change was not appl
 test("undoing a close asks before families can sign up again", async ({ page }) => {
   const form = await newForm(page);
   await say(page, "close it", change([form.title, { do: "close" }]));
-  await button(page, "Apply change").click();
+  await button(page, "Apply").click();
   await expect(status(page)).toHaveText("Applied");
   await button(page, "Undo").click();
   const dialog = page.getByRole("dialog", { name: "Let families sign up again?" });
@@ -383,7 +384,7 @@ test("what staff type goes to our own server alone, and only when they send it",
   page.on("request", (request) => sent.push({ url: request.url(), text: request.url() + (request.postData() ?? "") }));
   await box(page).pressSequentially("zebra");
   await say(page, "zebra stripes", change([form.title, { do: "close" }]));
-  await expect(button(page, "Apply change")).toBeVisible();
+  await expect(button(page, "Apply")).toBeVisible();
   const holding = sent.filter(({ text }) => /zebra/i.test(text)).map(({ url }) => new URL(url).pathname);
   expect(holding).toEqual(["/api/admin/signups/assistant/chat"]);
   expect(await page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }]))).not.toContain("zebra");

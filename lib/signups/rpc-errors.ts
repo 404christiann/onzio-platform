@@ -112,7 +112,7 @@ export const SIGNUPS_ERROR_MESSAGES: Readonly<Record<string, string>> = {
   ASSISTANT_CONFLICT: "This form changed since the preview.",
   ASSISTANT_UNDO_CONFLICT: "This form changed after that, so it can't be undone here. Preview a new change instead.",
   ASSISTANT_UNCONFIRMED: "We couldn't confirm this. Check again.",
-  ASSISTANT_CONTACT_DETAILS: "That has an email address, a phone number or a card number in it, so I didn't read it. Leave it out and try again.",
+  ASSISTANT_CARD_NUMBER: "That has a card number in it, so I didn't read it. Leave it out and try again.",
   ASSISTANT_MESSAGE_TOO_LONG: "That's too long for one message. Say it in fewer words.",
   ASSISTANT_CONVERSATION_TOO_LONG: "This conversation got too long for me. Start over and tell me what to change.",
   ASSISTANT_OPTION_GONE: "That one is gone now. Say it another way.",

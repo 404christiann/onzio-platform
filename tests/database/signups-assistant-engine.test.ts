@@ -632,14 +632,14 @@ describe("the chat", () => {
     expect(await say(answer, lost)).toMatchObject({ ok: true });
   });
 
-  it("sends nothing to the AI for contact details, a message that is too long, or someone else's card", async () => {
+  it("sends nothing to the AI for a card number, a message that is too long, or someone else's card", async () => {
     const before = await form({ title: named() });
     const create = ai(changes([before.draft.title, { do: "close" }]));
     const theirs = await preview(status(before.id, "close"), ADMIN);
     const long = "word ".repeat(300);
     for (const [body, code] of [
-      [text("add sam@example.com"), "ASSISTANT_CONTACT_DETAILS"],
-      [text("close it", [{ from: "staff", text: "555-123-4567" }]), "ASSISTANT_CONTACT_DETAILS"],
+      [text("card 4242 4242 4242 4242"), "ASSISTANT_CARD_NUMBER"],
+      [text("close it", [{ from: "staff", text: "4242424242424242" }]), "ASSISTANT_CARD_NUMBER"],
       [text("x".repeat(2_001)), "ASSISTANT_MESSAGE_TOO_LONG"],
       [text("go on", Array.from({ length: 15 }, () => ({ from: "staff" as const, text: long }))), "ASSISTANT_CONVERSATION_TOO_LONG"],
       [text("go on", [{ from: "card", actionId: theirs }]), "ASSISTANT_ACTION_NOT_FOUND"],

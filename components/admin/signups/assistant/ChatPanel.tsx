@@ -127,14 +127,12 @@ export function ChatPanel(props: PanelProps) {
                 maxLength={MAX_LENGTH}
                 placeholder="Tell Onzio what to change…"
                 aria-label="Tell Onzio what to change"
-                aria-describedby="assistant-hint"
                 enterKeyHint="send"
                 onChange={(event) => setDraft(event.target.value)}
                 onKeyDown={sendOnEnter}
               />
               <button type="submit" className={styles.send} aria-label="Send" aria-disabled={busy || !draft.trim()}><ArrowUp aria-hidden strokeWidth={2.5} /></button>
             </div>
-            <p id="assistant-hint" className={styles.hint}>Leave out families&rsquo; names and details. Nothing changes until you press Apply.</p>
           </form>
         )}
       </div>
@@ -291,7 +289,7 @@ function CardFoot({ id, index, phase, card, more, chat, undo, canUndo, doubt }: 
         {phase === "applied" && !undoState && !undoUnsure && <><GreenCheck /><span>Applied {count} {count === 1 ? "change" : "changes"}</span></>}
         {undoState ? <span>{undoState.message}</span> : undoUnsure ? <span>We couldn&rsquo;t confirm the undo. Check again.</span> : OVER[phase] && <span>{OVER[phase]}</span>}
         {phase === "applied" && actionId && !undoRefused && (canUndo || undoUnsure) && (
-          <button type="button" className={styles.undo} aria-disabled={undo.state?.phase === "busy"} onClick={() => undo.state?.phase !== "busy" && void undo.undo(actionId, undoState?.phase === "unconfirmed" && undoState.confirmed)}>
+          <button type="button" className={styles.ghost} aria-disabled={undo.state?.phase === "busy"} onClick={() => undo.state?.phase !== "busy" && void undo.undo(actionId, undoState?.phase === "unconfirmed" && undoState.confirmed)}>
             {undoUnsure ? "Check again" : "Undo"}
           </button>
         )}
@@ -303,7 +301,7 @@ function CardFoot({ id, index, phase, card, more, chat, undo, canUndo, doubt }: 
           {canApply && (
             <button type="button" className={styles.go} aria-disabled={held} onClick={press(() => void chat.apply(id, index))}>
               {!unsure && !working && <Check aria-hidden />}
-              {phase === "checking" ? "Checking…" : working ? "Applying…" : unsure ? "Check again" : `Apply ${count === 1 ? "change" : `${count} changes`}`}
+              {phase === "checking" ? "Checking…" : working ? "Applying…" : unsure ? "Check again" : "Apply"}
             </button>
           )}
         </div>

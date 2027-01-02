@@ -5,7 +5,7 @@ import type { ChatClub, ChatTurn } from "@/lib/assistant/chat/club-data";
 import { costOf, mostOf } from "@/lib/assistant/chat/cost";
 import { askModel, CHAT_CONFIG, chatClient, CUT_OFF_MS, modelRequest, type ModelResult } from "@/lib/assistant/chat/model";
 import { translateAnswer, type ChatOutcome } from "@/lib/assistant/chat/translate";
-import { hasContactDetails } from "@/lib/assistant/contact-details";
+import { hasCardNumber } from "@/lib/assistant/card-number";
 import { askedSchema, pickNamesSchema } from "@/lib/assistant/pick-schema";
 import { askedText, namesFor } from "@/lib/assistant/picker";
 import { loadCards, makeCard, refuse, shownFromLog, type Refusal } from "@/lib/assistant/service";
@@ -141,7 +141,7 @@ export async function answerMessage(
   const { messageId, said: words, turns } = parsed.data;
   if ("text" in words && words.text.length > MAX_MESSAGE) return refuse("ASSISTANT_MESSAGE_TOO_LONG", 422);
   const typed = [words, ...turns].flatMap((item) => ("text" in item ? [item.text] : []));
-  if (typed.some(hasContactDetails)) return refuse("ASSISTANT_CONTACT_DETAILS", 422);
+  if (typed.some(hasCardNumber)) return refuse("ASSISTANT_CARD_NUMBER", 422);
   if (JSON.stringify([words, turns]).length > MAX_CONVERSATION) return refuse("ASSISTANT_CONVERSATION_TOO_LONG", 422);
 
   const { supabase, club, userId, portal } = context;
