@@ -115,6 +115,19 @@ describe("the change object", () => {
     expect(keys).toEqual(["participant_name", "school", "contact_email", "allergies"]);
   });
 
+  it("puts new questions where they belong, two after the same one in the order they were picked", () => {
+    const add = (label: string, after?: string | null): PendingItem =>
+      ({ field: "question.add", label, type: "short_text", required: false, scope: "all", ...(after === undefined ? {} : { after }) });
+    const keys = (...pending: PendingItem[]) => build(data(), pending).fields.map((field) => field.field_key);
+    expect(keys(add("One", "size"), add("Two", "size"), add("Last"), add("Top", null)))
+      .toEqual(["top", "participant_name", "contact_email", "size", "one", "two", "school", "last"]);
+    expect(keys(add("One", "size"), { field: "question.remove", key: "size" }, { field: "question.move", key: "school", after: null }))
+      .toEqual(["school", "participant_name", "contact_email", "one"]);
+    const gone = data({ fields: data().form.draft.fields.filter((field) => field.field_key !== "size") });
+    expect(recheckPending(data(), gone, [add("One", "size"), add("Top", null), add("Last")]))
+      .toMatchObject({ kept: [{ label: "Top" }, { label: "Last" }], dropped: ["New question after Shirt size: One: the question it was going after is gone."] });
+  });
+
   it("keeps what someone else attached since, for waivers and ways to pay", () => {
     const now = data({ waiver_ids: ["theirs", "old"], payment_method_ids: ["theirs"], collect_payment: true });
     expect(settingsChangeFor(now, [

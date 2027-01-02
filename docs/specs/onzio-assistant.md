@@ -96,7 +96,7 @@ type SettingsChange =
   | { field: "price.add"; label: string; amountCents: number }
   | { field: "price.update"; priceId: string; label?: string; amountCents?: number; active?: boolean }
   | { field: "price.remove"; priceId: string }
-  | { field: "question.add"; label: string; type: FieldType; options?: string[]; required: boolean; scope: ParticipantScope }
+  | { field: "question.add"; label: string; type: FieldType; options?: string[]; required: boolean; scope: ParticipantScope; toIndex?: number }
   | { field: "question.update"; key: string; label?: string; options?: string[]; required?: boolean; scope?: ParticipantScope }
   | { field: "question.remove"; key: string }
   | { field: "question.move"; key: string; toIndex: number }
