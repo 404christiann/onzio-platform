@@ -63,8 +63,9 @@ staff get a fresh card, as today. The chat route writes no form. Like today's pr
 for a card that can be applied.
 
 **The same message sent twice** carries the same id. If its card is in the log, that card comes back without a model call.
-If the first is still being worked on, the second is told so. Only a repeated question or refusal runs again, because
-nothing was stored for it.
+If the first is still being worked on, the second is told so. If that has lasted longer than the
+[cut-off](#when-the-ai-is-down), the server must have stopped midway, so the message runs again. A repeated question or
+refusal also runs again, because nothing was stored for it.
 
 **Why every form goes along.** Letting the model ask for the forms it needs takes two or three calls instead of one, and
 needs limits on how many forms and calls. Settings are small, about 400 tokens a form by estimate. It also lets "raise
@@ -487,7 +488,8 @@ final words.
 - Remembered cards: an id from another club or another person is refused, a card replaced, and a form changed since.
 - After a conflict: staff add waiver A while a colleague adds B, and the fresh card keeps both. The same for ways to pay,
   choices, a question's place and "+$10".
-- Follow-ups: a blocked card, a message halfway through a row, and the same message sent twice, also at the same moment.
+- Follow-ups: a blocked card, a message halfway through a row, and the same message sent twice, also at the same
+  moment and after the server stopped midway.
 - One read: the card and the picks come from the same revision, and a form saved while the model is thinking is refused at
   Apply and gives a fresh card.
 - One call: a message that does not get turned away leads to exactly one model call, however many forms or cards.
