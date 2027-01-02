@@ -1,3 +1,5 @@
+import { REDACTED, redactUrlSecrets } from "@/lib/analytics-redaction";
+
 // TELEMETRY-01: pure request classification for the page beacon. Nothing here
 // touches the network or the database.
 
@@ -53,9 +55,13 @@ export function deviceFromUserAgent(userAgent: string): Device {
   return "desktop";
 }
 
+const MAX_PATH_LENGTH = 512;
+
 /**
  * Normalizes a beacon path: absolute, no query or fragment, no control
- * characters, no trailing slash, and never an admin or API path.
+ * characters, no trailing slash, never an admin or API path, and with private
+ * tokens replaced. Every stored path goes through here. A view whose path cannot
+ * be redacted to a storable one is still counted, under "/[token]".
  */
 export function normalizeBeaconPath(input: unknown): string | null {
   if (typeof input !== "string" || !input.startsWith("/") || input.startsWith("//")) {
@@ -63,9 +69,10 @@ export function normalizeBeaconPath(input: unknown): string | null {
   }
   let path = input.split(/[?#]/, 1)[0] ?? "";
   if (path.length > 1) path = path.replace(/\/+$/, "") || "/";
-  if (path.length > 512 || /[\s\u0000-\u001f\u007f]/.test(path)) return null;
+  if (path.length > MAX_PATH_LENGTH || /[\s\u0000-\u001f\u007f]/.test(path)) return null;
   if (/^\/(admin|api|_clubs|%5fclubs|_next)(\/|$)/i.test(path)) return null;
-  return path;
+  const redacted = redactUrlSecrets(path);
+  return redacted.startsWith("/") && redacted.length <= MAX_PATH_LENGTH ? redacted : `/${REDACTED}`;
 }
 
 const HOST_PATTERN = /^[a-z0-9.-]{1,253}$/;

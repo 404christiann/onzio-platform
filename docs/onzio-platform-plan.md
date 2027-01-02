@@ -1282,7 +1282,10 @@ every club by default, including right after the migration.
   `referrer_host`, `source_type` (`direct | search | social | referral |
   campaign | internal`), `utm_source/medium/campaign/content/term`, `device`
   (`mobile | tablet | desktop`), `country` (ISO-2), `city`, `is_staff`. There
-  is no IP, user-agent, user id or full referrer URL column. RLS: a club's
+  is no IP, user-agent, user id or full referrer URL column. Private link
+  tokens are replaced before the event is signed (`normalizeBeaconPath`, using
+  the shared `lib/analytics-redaction.ts`), so `path` holds `/waiver/[token]`
+  and `/signup/status/[token]`, never the token. RLS: a club's
   active owners and admins may read their own club's rows. Nobody gets
   insert/update/delete grants; the only writer is the definer function below.
   The table is club-owned, so `purge_archived_club` lists it.

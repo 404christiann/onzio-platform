@@ -86,6 +86,8 @@ describe("every wrapper redacts", () => {
     [SPEED_INSIGHTS, /<SpeedInsights beforeSend=\{stripSpeedInsightsUrl\} /, /isTokenPagePath\(pathname\) \? redactUrlSecrets\(pathname\) : null;/],
     [WEB_ANALYTICS, /<Analytics beforeSend=\{redactWebAnalyticsEvent\} \/>/, /from "@\/lib\/web-analytics";/],
     ["lib/club-speed-insights.ts", /from "@\/lib\/analytics-redaction";/, /redactUrlSecrets\(event\.url/],
+    // Onzio's own page counter stores paths itself, and everything it stores goes through this function.
+    ["lib/telemetry/classify.ts", /from "@\/lib\/analytics-redaction";/, /const redacted = redactUrlSecrets\(path\);/],
     ["lib/web-analytics.ts", /from "@\/lib\/analytics-redaction";/, /redactUrlSecrets\(event\.url/],
   ])("%s", (file, first, second) => {
     expect(read(file)).toMatch(first);

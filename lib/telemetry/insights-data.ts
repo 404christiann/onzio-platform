@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { isTokenPagePath, REDACTED } from "@/lib/analytics-redaction";
 import {
   averageTimeMs,
   clickRate,
@@ -121,6 +122,9 @@ function isPublicPath(value: string): boolean {
     value.startsWith("/") &&
     !/^\/(admin|api)(\/|$)/.test(value) &&
     !value.startsWith("/r/") &&
+    // A private page is not a page to share, redacted or (in older rows) not.
+    !isTokenPagePath(value) &&
+    !value.includes(REDACTED) &&
     !/[?#\u0000-\u001f\u007f]/.test(value)
   );
 }
