@@ -4,6 +4,7 @@ import { failureMeaning } from "@/lib/assistant/answers";
 
 describe("what a failed Apply or Undo means", () => {
   it.each([
+    ["lost", 200, "DATABASE_OPERATION_FAILED"],
     ["lost", 0, "NETWORK_ERROR"],
     ["lost", 503, "ASSISTANT_UNCONFIRMED"],
     // None of these looked at the change, so they never prove that it was not applied.

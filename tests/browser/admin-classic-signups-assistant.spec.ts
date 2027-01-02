@@ -78,6 +78,22 @@ async function pick(page: Page, title: string, change: string) {
   await choose(page, change);
 }
 
+/** What the card and the history row of one form say about the change. */
+const cardStatus = (page: Page) => page.locator("[data-assistant-card] [data-status]");
+const mascot = (page: Page) => page.getByRole("region", { name: "Onzio assistant" }).locator("[data-mood]").first();
+const historyRow = (page: Page, title: string) => page.getByRole("region", { name: "Recent changes" }).getByRole("listitem").filter({ hasText: title }).first();
+/** Holds the next Apply or Undo until `release`, so what the screen says meanwhile can be read. The server answers, and `lost` drops its answer. */
+async function hold(page: Page, kind: "apply" | "undo", lost = false) {
+  let release = () => {};
+  const released = new Promise<void>((resolve) => { release = resolve; });
+  await page.route(`**/${kind}`, async (route) => {
+    const response = await route.fetch();
+    await released;
+    return lost ? route.abort() : route.fulfill({ response });
+  }, { times: 1 });
+  return () => release();
+}
+
 test("request, card, Apply and Undo", async ({ page }) => {
   const form = await newForm(page);
   await pick(page, form.title, "title");
@@ -133,16 +149,119 @@ test("an answer that never came is checked again, and applied once", async ({ pa
   await pick(page, form.title, "title");
   await page.getByLabel("New title").fill(`${form.title} once`);
   await button(page, "Show me the change").click();
-  await page.route("**/apply", async (route) => {
-    await route.fetch();
-    await route.abort();
-  }, { times: 1 });
+  await expect(cardStatus(page)).toHaveText("Not applied");
+  const lose = await hold(page, "apply", true);
   await button(page, "Apply").click();
+  await expect(cardStatus(page)).toHaveText("Working…");
+  lose();
   await expect(heading(page, "Not sure that went through.")).toBeVisible();
+  await expect(cardStatus(page)).toHaveText("Not sure yet");
   const { revision } = await read(page, form.id);
+  const answer = await hold(page, "apply");
   await button(page, "Check again").click();
+  await expect(cardStatus(page)).toHaveText("Working…");
+  await expect(heading(page, "Not sure that went through.")).toBeVisible();
+  await expect(button(page, "Checking…")).toBeVisible();
+  answer();
   await expect(heading(page, "Done.")).toBeVisible();
+  await expect(cardStatus(page)).toHaveText("Applied");
   expect(await read(page, form.id)).toMatchObject({ revision, draft: { title: `${form.title} once` } });
+});
+
+test("an undo that was never answered reads as neither applied nor undone", async ({ page }) => {
+  const form = await newForm(page);
+  await pick(page, form.title, "title");
+  await page.getByLabel("New title").fill(`${form.title} new`);
+  await button(page, "Show me the change").click();
+  await button(page, "Apply").click();
+  const row = historyRow(page, form.title);
+  await expect(row.locator("small")).toContainText("Applied");
+
+  const lose = await hold(page, "undo", true);
+  await button(page, "Undo").click();
+  await expect(cardStatus(page)).toHaveText("Working…");
+  await expect(row.locator("small")).toContainText("Working…");
+  lose();
+  await expect(cardStatus(page)).toHaveText("Not sure yet");
+  await expect(row.locator("small")).toContainText("Not sure yet");
+  await expect(heading(page, "Not sure that went through.")).toBeFocused();
+  await expect(mascot(page)).toHaveAttribute("data-mood", "unsure");
+
+  const loseAgain = await hold(page, "undo", true);
+  await button(page, "Check again").click();
+  await expect(cardStatus(page)).toHaveText("Working…");
+  await expect(heading(page, "Not sure that went through.")).toBeVisible();
+  loseAgain();
+  await expect(cardStatus(page)).toHaveText("Not sure yet");
+
+  // Moving on without checking: the history asks the server, which knows the undo went through, and claims nothing before.
+  let answer = () => {};
+  const asked = new Promise<void>((resolve) => { answer = resolve; });
+  await page.route("**/assistant/actions", async (route) => {
+    await asked;
+    await route.continue();
+  });
+  await button(page, "Make another change").click();
+  await expect(heading(page, "What do you want to change?")).toBeVisible();
+  await expect(row.locator("small")).toContainText("Not sure yet");
+  answer();
+  await expect(row.locator("small")).toContainText("Undone");
+  expect((await read(page, form.id)).draft.title).toBe(form.title);
+});
+
+test("undoing another change takes an unanswered undo's card away, and a refused one never says Done", async ({ page }) => {
+  const renameIt = async (form: { title: string }) => {
+    await pick(page, form.title, "title");
+    await page.getByLabel("New title").fill(`${form.title} new`);
+    await button(page, "Show me the change").click();
+    await button(page, "Apply").click();
+    await expect(heading(page, "Done.")).toBeVisible();
+  };
+  const [other, another] = [await newForm(page), await newForm(page)];
+  await renameIt(other);
+  await button(page, "Make another change").click();
+  await button(page, "Change form").click();
+  await renameIt(another);
+  const form = await newForm(page);
+  await renameIt(form);
+  (await hold(page, "undo", true))();
+  await button(page, "Undo").click();
+  await expect(cardStatus(page)).toHaveText("Not sure yet");
+  await page.getByRole("button", { name: `Undo the change to ${other.title}` }).click();
+  await expect(page.locator("[data-assistant-card]")).toHaveCount(0);
+  await expect(historyRow(page, other.title).locator("small")).toContainText("Undone");
+  await expect(historyRow(page, form.title).locator("small")).toContainText("Undone");
+
+  // A refused undo: the change stays applied.
+  const third = await newForm(page);
+  await renameIt(third);
+  await rename(page, third.id, `${third.title} later`);
+  await button(page, "Undo").click();
+  await expect(heading(page, "That wasn't undone.")).toBeVisible();
+  await expect(cardStatus(page)).toHaveText("Applied");
+  await expect(mascot(page)).toHaveAttribute("data-mood", "unsure");
+  // Undoing another change says nothing new about this one.
+  await page.getByRole("button", { name: `Undo the change to ${another.title}` }).click();
+  await expect(historyRow(page, another.title).locator("small")).toContainText("Undone");
+  await expect(heading(page, "That wasn't undone.")).toBeVisible();
+  await expect(mascot(page)).toHaveAttribute("data-mood", "unsure");
+});
+
+test("leaving an unanswered undo of an archived form starts at the list of forms", async ({ page }) => {
+  const other = await newForm(page);
+  await pick(page, other.title, "close sign-ups");
+  await button(page, "Apply").click();
+  await expect(heading(page, "Done.")).toBeVisible();
+  const form = await newForm(page);
+  await pick(page, form.title, "archive");
+  await button(page, "Apply").click();
+  await expect(heading(page, "Done.")).toBeVisible();
+  await expect(historyRow(page, form.title)).toBeVisible();
+  await page.route("**/undo", (route) => route.abort(), { times: 1 });
+  await button(page, "Undo").click();
+  await expect(cardStatus(page)).toHaveText("Not sure yet");
+  await page.getByRole("button", { name: `Undo the change to ${other.title}` }).click();
+  await expect(heading(page, "Which form do you want to change?")).toBeVisible();
 });
 
 test("an expired session while checking again never says the change was not applied", async ({ page }) => {
@@ -163,12 +282,14 @@ test("an expired session while checking again never says the change was not appl
   await button(page, "Check again").click();
   await expect(page.getByText("We still can't tell if this went through. Your session expired.")).toBeVisible();
   await expect(heading(page, "Not sure that went through.")).toBeVisible();
+  await expect(cardStatus(page)).toHaveText("Not sure yet");
   await button(page, "Check again").click();
   await expect(heading(page, "Done.")).toBeVisible();
   // Undo, the same way.
   await button(page, "Undo").click();
   await button(page, "Check again").click();
   await expect(page.getByText("We still can't tell if this was undone.").first()).toBeVisible();
+  await expect(cardStatus(page)).toHaveText("Not sure yet");
   await button(page, "Check again").click();
   await expect(heading(page, "Undone.")).toBeVisible();
   expect((await read(page, form.id)).draft.title).toBe(form.title);

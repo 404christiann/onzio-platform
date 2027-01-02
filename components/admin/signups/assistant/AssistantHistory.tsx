@@ -5,8 +5,8 @@ import type { HistoryItem } from "@/lib/assistant/service";
 import { clubTimeZoneOrDefault } from "@/lib/club-time";
 
 import styles from "./assistant.module.css";
-import { CardRows } from "./ChangeCard";
-import type { AssistantUndo } from "./useAssistantUndo";
+import { CardRows, STATUS_TEXT } from "./ChangeCard";
+import { undoInDoubt, type AssistantUndo } from "./useAssistantUndo";
 
 const STATUS = { previewed: "Not applied", applied: "Applied", undone: "Undone", conflicted: "Not applied: the form had changed" } as const;
 
@@ -19,13 +19,16 @@ type EntryProps = {
   timeZone: string;
   canEdit: boolean;
   undo: AssistantUndo;
+  /** Changes whose Undo was never answered, until the history is read again. */
+  left: string[];
   /** The change whose card is on screen above, which already says how its Undo went. */
   shownAbove: string | null;
 };
 
-function Entry({ item, userId, timeZone, canEdit, undo, shownAbove }: EntryProps & { item: HistoryItem }) {
+function Entry({ item, userId, timeZone, canEdit, undo, left, shownAbove }: EntryProps & { item: HistoryItem }) {
   const last = item.events.at(-1);
   const state = undo.state?.actionId === item.id && undo.state.phase !== "confirm" ? undo.state : null;
+  const doubt = undoInDoubt(undo.state, item.id) ?? (left.includes(item.id) ? "unconfirmed" : null);
   const person = (last?.actorId ?? item.actorId) === userId ? "You" : "Another admin";
   const first = item.card.rows[0];
   const more = item.card.rows.length - 1;
@@ -36,7 +39,7 @@ function Entry({ item, userId, timeZone, canEdit, undo, shownAbove }: EntryProps
           <span className={styles.entryText}>
             <b>{item.card.formTitle}</b>
             <span>{first && `${first.label}: ${first.after}`}{more > 0 && ` and ${more} more`}</span>
-            <small>{STATUS[item.status]} · {person} · {when(last?.createdAt ?? item.createdAt, timeZone)}</small>
+            <small>{doubt ? STATUS_TEXT[doubt] : STATUS[item.status]} · {person} · {when(last?.createdAt ?? item.createdAt, timeZone)}</small>
           </span>
           <ChevronDown aria-hidden className={styles.chevron} />
         </summary>

@@ -37,7 +37,7 @@ import { ChangeCard, type CardStatus } from "./ChangeCard";
 import { ChangeEditor } from "./ChangeEditor";
 import { OptionPicker } from "./OptionPicker";
 import { UndoReopenDialog } from "./UndoReopenDialog";
-import { useAssistantUndo } from "./useAssistantUndo";
+import { undoInDoubt, useAssistantUndo } from "./useAssistantUndo";
 
 // The Onzio assistant (docs/specs/onzio-assistant.md, package A3): pick a form, pick a change, see old and new side by
 // side, Apply, Undo. Nothing changes before Apply. Every value on the card comes from the server.
@@ -45,9 +45,14 @@ import { useAssistantUndo } from "./useAssistantUndo";
 type Preview = { actionId: string | null; card: AssistantCard };
 type CardStep = Preview & {
   at: "card";
-  /** unconfirmed: no answer came, so the same card is sent again. stuck: this card can't be applied any more. */
-  phase: "ready" | "applying" | "unconfirmed" | "stuck" | "applied" | "undone";
+  /**
+   * unconfirmed: no answer came, so the same card is sent again, and checking while it is. stuck: this card can't be
+   * applied any more.
+   */
+  phase: "ready" | "applying" | "unconfirmed" | "checking" | "stuck" | "applied" | "undone";
   note: string | null;
+  /** Its Undo was refused, so it is still applied. */
+  undoRefused?: boolean;
 };
 type Step = { at: "form" } | { at: "choice" } | { at: "edit"; choice: SettingChoice } | CardStep;
 
@@ -56,27 +61,28 @@ const CHANGED = "This form changed while you were looking, so nothing was applie
 type ConflictBody = { fresh?: Preview | null; reason?: { message?: string } | null } | null;
 
 const CARD_STATUS: Record<CardStep["phase"], CardStatus> = {
-  ready: "pending", applying: "pending", unconfirmed: "pending", stuck: "pending", applied: "applied", undone: "undone",
+  ready: "pending", applying: "working", unconfirmed: "unconfirmed", checking: "working", stuck: "pending", applied: "applied", undone: "undone",
 };
 
-function headline(step: Step): string {
+function headline(step: Step, undoUnsure: boolean): string {
   switch (step.at) {
     case "form": return "Which form do you want to change?";
     case "choice": return "What do you want to change?";
     case "edit": return "What should it be?";
     case "card":
-      if (step.phase === "applied") return "Done.";
+      if (undoUnsure || step.phase === "unconfirmed" || step.phase === "checking") return "Not sure that went through.";
+      if (step.phase === "applied") return step.undoRefused ? "That wasn't undone." : "Done.";
       if (step.phase === "undone") return "Undone.";
-      if (step.phase === "unconfirmed") return "Not sure that went through.";
       if (step.phase === "stuck") return "That can't be applied.";
       return step.card.blockers.length > 0 ? "Almost. Something needs a fix first." : "Here's what will change.";
   }
 }
 
-function moodFor(step: Step, working: boolean, failed: boolean): MascotMood {
+function moodFor(step: Step, working: boolean, failed: boolean, undoUnsure: boolean): MascotMood {
   if (working) return "thinking";
   if (step.at === "card") {
-    if (step.phase === "applied") return "happy";
+    if (undoUnsure) return "unsure";
+    if (step.phase === "applied") return step.undoRefused ? "unsure" : "happy";
     if (step.phase === "undone") return "nod";
     if (step.phase !== "ready" || step.note || step.card.blockers.length > 0) return "unsure";
   }
@@ -113,6 +119,9 @@ export function AssistantScreen({ forms, canEdit, userId, timeZone, mascot }: {
   const [started, setStarted] = useState(false);
   const [operations] = useState(createOperationTracker);
 
+  // Changes whose Undo was never answered when staff moved on. The history as it was then can't say how they stand.
+  const [left, setLeft] = useState<{ ids: string[]; history: HistoryItem[] | null }>({ ids: [], history: null });
+
   const undo = useAssistantUndo({
     onDone: (actionId) => {
       const undone = cardOf(actionId);
@@ -121,8 +130,22 @@ export function AssistantScreen({ forms, canEdit, userId, timeZone, mascot }: {
       formMoved(undone?.formId);
     },
     // Refused because the form changed again, most likely: show it, and the history, as they are now.
-    onRefused: (actionId) => formMoved(cardOf(actionId)?.formId),
+    onRefused: (actionId) => {
+      setStep((now) => (now.at === "card" && now.actionId === actionId ? { ...now, undoRefused: true } : now));
+      formMoved(cardOf(actionId)?.formId);
+    },
+    // Its card goes too: only the history, read again, knows how that change stands.
+    onLeft: (actionId) => {
+      setLeft((now) => ({ ids: now.history === history.data ? [...now.ids, actionId] : [actionId], history: history.data }));
+      setStep((now) => (now.at === "card" && now.actionId === actionId ? startOver() : now));
+      formMoved(cardOf(actionId)?.formId);
+    },
   });
+
+  /** Where to begin again: an archived form takes no more changes. */
+  function startOver(): Step {
+    return { at: data && !data.form.archived ? "choice" : "form" };
+  }
 
   function cardOf(actionId: string): AssistantCard | undefined {
     return step.at === "card" && step.actionId === actionId ? step.card : history.data?.find((item) => item.id === actionId)?.card;
@@ -241,7 +264,7 @@ export function AssistantScreen({ forms, canEdit, userId, timeZone, mascot }: {
 
   async function apply(from: CardStep) {
     if (from.actionId === null) return;
-    setStep({ ...from, phase: "applying", note: null });
+    setStep({ ...from, phase: from.phase === "unconfirmed" ? "checking" : "applying", note: null });
     const result = await signupsRequest<{ status: "applied" | "undone"; formId: string }>(
       `/api/admin/signups/assistant/actions/${from.actionId}/apply`,
       { method: "POST" },
@@ -277,11 +300,13 @@ export function AssistantScreen({ forms, canEdit, userId, timeZone, mascot }: {
   function startAgain() {
     undo.clear();
     setPending([]);
-    go({ at: data && !data.form.archived ? "choice" : "form" });
+    go(startOver());
   }
 
-  const working = busy || (step.at === "card" && step.phase === "applying") || undo.state?.phase === "busy";
-  const title = headline(step);
+  const working = busy || (step.at === "card" && (step.phase === "applying" || step.phase === "checking")) || undo.state?.phase === "busy";
+  const undoOfCard = step.at === "card" && undo.state?.actionId === step.actionId ? undo.state : null;
+  const undoUnsure = undoOfCard?.phase === "unconfirmed" || (undoOfCard?.phase === "busy" && undoOfCard.checking);
+  const title = headline(step, undoUnsure);
 
   return (
     <div className={styles.screen}>
@@ -289,7 +314,7 @@ export function AssistantScreen({ forms, canEdit, userId, timeZone, mascot }: {
         <section className={styles.panel} aria-label="Onzio assistant">
           <div className={styles.hero}>
             <span className={styles.mascot} data-kind={mascot}>
-              <OnzioMascot kind={mascot} mood={moodFor(step, working, error !== null || undo.state?.phase === "failed")} />
+              <OnzioMascot kind={mascot} mood={moodFor(step, working, error !== null || undo.state?.phase === "failed", undoUnsure)} />
             </span>
             <h2 key={title} tabIndex={-1} ref={started ? focusHeading : undefined}>{title}</h2>
           </div>
@@ -344,14 +369,14 @@ export function AssistantScreen({ forms, canEdit, userId, timeZone, mascot }: {
           {step.at === "card" && (
             <>
               {step.note && <p role="alert" className={styles.notice}>{step.note}</p>}
-              <ChangeCard card={step.card} status={step.card.blockers.length > 0 ? "blocked" : CARD_STATUS[step.phase]}>
+              <ChangeCard card={step.card} status={step.card.blockers.length > 0 ? "blocked" : undoInDoubt(undo.state, step.actionId) ?? CARD_STATUS[step.phase]}>
                 <CardFoot step={step} undo={undo} onApply={() => void apply(step)} onBack={() => go({ at: "choice" })} onAgain={startAgain} />
               </ChangeCard>
             </>
           )}
         </section>
       )}
-      <AssistantHistory history={history} userId={userId} timeZone={timeZone} canEdit={canEdit} undo={undo} shownAbove={step.at === "card" ? step.actionId : null} />
+      <AssistantHistory history={history} userId={userId} timeZone={timeZone} canEdit={canEdit} undo={undo} left={history.data === left.history ? left.ids : []} shownAbove={step.at === "card" ? step.actionId : null} />
       <UndoReopenDialog undo={undo} timeZone={timeZone} />
     </div>
   );
@@ -377,7 +402,7 @@ function CardFoot({ step, undo, onApply, onBack, onAgain }: {
         </div>
         <div className={styles.buttons}>
           {phase === "applied" && actionId && state?.phase !== "failed" && (
-            <button type="button" className={styles.ghost} aria-disabled={undoing} onClick={() => !undoing && void undo.undo(actionId, state?.phase === "unconfirmed" && state.confirmed)}>
+            <button type="button" className={styles.ghost} aria-disabled={undo.state?.phase === "busy"} onClick={() => undo.state?.phase !== "busy" && void undo.undo(actionId, state?.phase === "unconfirmed" && state.confirmed)}>
               {state?.phase === "unconfirmed" ? "Check again" : "Undo"}
             </button>
           )}
@@ -386,17 +411,17 @@ function CardFoot({ step, undo, onApply, onBack, onAgain }: {
       </>
     );
   }
-  const applying = phase === "applying";
+  const applying = phase === "applying" || phase === "checking";
   const canApply = actionId !== null && phase !== "stuck";
   return (
     <div className={styles.buttons}>
       {/* After an answer that never came, the only way on is to find out. */}
-      {phase !== "unconfirmed" && (
+      {phase !== "unconfirmed" && phase !== "checking" && (
         <button type="button" className={canApply ? styles.ghost : styles.go} aria-disabled={applying} onClick={() => !applying && onBack()}>Go back</button>
       )}
       {canApply && (
         <button type="button" className={styles.go} aria-disabled={applying} onClick={() => !applying && onApply()}>
-          {applying ? "Applying…" : phase === "unconfirmed" ? "Check again" : "Apply"}
+          {phase === "checking" ? "Checking…" : applying ? "Applying…" : phase === "unconfirmed" ? "Check again" : "Apply"}
         </button>
       )}
     </div>
