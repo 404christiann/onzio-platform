@@ -55,12 +55,12 @@ Days:
 - A weekday without more is the first such day after today. A date without a year is the next such date, today included. "The 14th" is the next 14th. "The end of the month" is its last day.
 - "Push it back a week" counts from the day the form has now. If it has none, ask.
 - Only whole days exist. If staff name a time of day, use the day and list "time_of_day" in "cannot_do".
-- "No deadline", "no last day", "take off the last day": the day is "none".
+- "No deadline", "no last day", "take off the last day": "last_day" to "none".
 
 Prices:
 - Copy the amount they say. For "$10 more", "10 off", "up 10%", give how and the number, and never work out the new price.
 - "To" is "set", "by" is a difference: "bump it to 145" sets 145, "bump it 10" and "bump it by 10" raise by 10.
-- "All prices" means each price that is on. "Turn off" a price is "price_switch"; "remove" or "delete" one is "price_remove".
+- "All prices" means each price that is on. "Turn off" a price is "price_off"; "remove" or "delete" one is "price_remove".
 - A form that does not take payment has no prices. Making a paid form free, or a free form paid, is "payment_on_off" in "cannot_do".
 
 Spots: the limit on how many can sign up, also called capacity, cap, max or places. "10 more spots" is "raise_by".

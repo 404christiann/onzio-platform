@@ -4,31 +4,38 @@ import { FIELD_TYPES, PARTICIPANT_SCOPES } from "@/lib/signups/forms-schema";
 
 // The fixed shape the AI answers in (docs/specs/onzio-assistant-chat.md). It is the same for every club, because
 // Anthropic compiles it before the model runs, and every property is required: optional ones and unions are what make
-// compiling slow or refused. The model names things by the short names of this one request and never works anything
+// compiling slow or refused. Actions with the same properties share one branch: with a branch for each action, Claude
+// Haiku 5.5 refused the shape as too large. The model names things by the short names of this one request and never works anything
 // out itself: amounts, positions and whole lists are made in translate.ts.
 
-const price = z.string().describe("The short name of a price, such as f2.p1");
-const question = z.string().describe("The short name of a question, such as f2.q3");
-const day = z.string().describe("YYYY-MM-DD, or none to have no such day");
-const place = z.string().describe("start, end, or the short name of the question it goes right after");
+const item = z.string().describe("A short name, such as f2.p1, f2.q3, w1 or m1");
 
 const action = z.union([
   z.strictObject({ do: z.enum(["open", "close", "archive"]) }),
-  z.strictObject({ do: z.literal("title"), to: z.string() }),
-  z.strictObject({ do: z.literal("link"), to: z.string().describe("Lowercase words joined by hyphens") }),
+  z.strictObject({
+    do: z.enum(["title", "link", "first_day", "last_day"]),
+    to: z.string().describe("The text. A link: lowercase words joined by hyphens. A day: YYYY-MM-DD, or none to have no such day"),
+  }),
   z.strictObject({ do: z.literal("spots"), how: z.enum(["set", "raise_by", "lower_by", "no_limit"]), number: z.int().describe("0 for no_limit") }),
-  z.strictObject({ do: z.literal("first_day"), day }),
-  z.strictObject({ do: z.literal("last_day"), day }),
-  z.strictObject({ do: z.literal("price_add"), name: z.string(), dollars: z.string().describe("Such as 45.00") }),
+  z.strictObject({
+    do: z.enum([
+      "price_on", "price_off", "price_remove", "question_required", "question_optional", "question_remove",
+      "waiver_add", "waiver_remove", "pay_way_add", "pay_way_remove",
+    ]),
+    item,
+  }),
+  z.strictObject({
+    do: z.enum(["price_name", "question_label", "question_who", "question_move", "choice_add", "choice_remove"]),
+    item,
+    to: z.string().describe("The new name or label, the choice, who: all, minor or adult, or the place: start, end, or the question it goes right after"),
+  }),
   z.strictObject({
     do: z.literal("price_amount"),
-    price,
+    item,
     how: z.enum(["set", "raise_by", "lower_by", "raise_percent", "lower_percent"]),
     number: z.string().describe("Dollars such as 45.00, or a percentage such as 10"),
   }),
-  z.strictObject({ do: z.literal("price_name"), price, to: z.string() }),
-  z.strictObject({ do: z.literal("price_switch"), price, on: z.boolean() }),
-  z.strictObject({ do: z.literal("price_remove"), price }),
+  z.strictObject({ do: z.literal("price_add"), name: z.string(), dollars: z.string().describe("Such as 45.00") }),
   z.strictObject({
     do: z.literal("question_add"),
     label: z.string(),
@@ -36,19 +43,10 @@ const action = z.union([
     choices: z.array(z.string()).describe("Only for a dropdown, otherwise empty"),
     required: z.boolean(),
     who: z.enum(PARTICIPANT_SCOPES),
-    place,
+    place: z.string().describe("start, end, or the short name of the question it goes right after"),
   }),
-  z.strictObject({ do: z.literal("question_label"), question, to: z.string() }),
-  z.strictObject({ do: z.literal("question_required"), question, required: z.boolean() }),
-  z.strictObject({ do: z.literal("question_who"), question, who: z.enum(PARTICIPANT_SCOPES) }),
-  z.strictObject({ do: z.literal("choice_add"), question, choice: z.string() }),
-  z.strictObject({ do: z.literal("choice_remove"), question, choice: z.string() }),
-  z.strictObject({ do: z.literal("choice_rename"), question, choice: z.string(), to: z.string() }),
-  z.strictObject({ do: z.literal("choices_replace"), question, choices: z.array(z.string()) }),
-  z.strictObject({ do: z.literal("question_move"), question, place }),
-  z.strictObject({ do: z.literal("question_remove"), question }),
-  z.strictObject({ do: z.enum(["waiver_add", "waiver_remove"]), waiver: z.string().describe("Such as w1") }),
-  z.strictObject({ do: z.enum(["pay_way_add", "pay_way_remove"]), pay_way: z.string().describe("Such as m1") }),
+  z.strictObject({ do: z.literal("choice_rename"), item, choice: z.string(), to: z.string() }),
+  z.strictObject({ do: z.literal("choices_replace"), item, choices: z.array(z.string()) }),
 ]);
 
 /** What the assistant can't do. The screen has a sentence and a link for each, written by us (C2). */

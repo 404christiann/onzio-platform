@@ -54,73 +54,78 @@ describe("the answer shape", () => {
 describe("what the server works out", () => {
   it("amounts: to, by and percent, to the cent", () => {
     const amount = (how: "set" | "raise_by" | "lower_by" | "raise_percent" | "lower_percent", number: string) =>
-      picks(prices, { do: "price_amount", price: "f1.p1", how, number });
+      picks(prices, { do: "price_amount", item: "f1.p1", how, number });
     expect(amount("set", "45.5")).toEqual([{ field: "price.update", priceId: early, amountCents: 4550 }]);
     expect(amount("raise_by", "10")).toEqual([{ field: "price.update", priceId: early, amountCents: 26_000 }]);
     expect(amount("lower_by", "0.01")).toEqual([{ field: "price.update", priceId: early, amountCents: 24_999 }]);
     expect(amount("raise_percent", "3.33")).toEqual([{ field: "price.update", priceId: early, amountCents: 25_833 }]);
     expect(amount("lower_percent", "12.5")).toEqual([{ field: "price.update", priceId: early, amountCents: 21_875 }]);
-    expect(run(prices, ["f1", [{ do: "price_amount", price: "f1.p1", how: "lower_by", number: "250" }]])).toEqual({ kind: "unusable", problem: "bad_value" });
-    expect(run(prices, ["f1", [{ do: "price_amount", price: "f1.p1", how: "set", number: "-5" }]])).toEqual({ kind: "unusable", problem: "bad_amount" });
+    expect(run(prices, ["f1", [{ do: "price_amount", item: "f1.p1", how: "lower_by", number: "250" }]])).toEqual({ kind: "unusable", problem: "bad_value" });
+    expect(run(prices, ["f1", [{ do: "price_amount", item: "f1.p1", how: "set", number: "-5" }]])).toEqual({ kind: "unusable", problem: "bad_amount" });
   });
 
   it("places: start, end, after a question, and several after the same one in their order", () => {
     const add = (label: string, place: string): ChatAction => ({ do: "question_add", label, type: "short_text", choices: [], required: false, who: "all", place });
     expect(picks(academy, add("A", "start"), add("B", "end"), add("C", "f1.q4"))).toMatchObject([{ after: null }, { label: "B" }, { after: key("Position") }]);
     expect(picks(academy, add("B", "end"))).not.toHaveProperty("0.after");
-    expect(picks(academy, { do: "question_move", question: "f1.q5", place: "end" })).toEqual([{ field: "question.move", key: key("School"), after: key("Shirt size") }]);
+    expect(picks(academy, { do: "question_move", item: "f1.q5", to: "end" })).toEqual([{ field: "question.move", key: key("School"), after: key("Shirt size") }]);
   });
 
   it("whole lists of choices, from one that is added, dropped or renamed", () => {
     expect(picks(academy,
-      { do: "choice_add", question: "f1.q4", choice: "Winger" },
-      { do: "choice_remove", question: "f1.q4", choice: "defender" },
-      { do: "choice_rename", question: "f1.q4", choice: "Goalkeeper", to: "Keeper" },
+      { do: "choice_add", item: "f1.q4", to: "Winger" },
+      { do: "choice_remove", item: "f1.q4", to: "defender" },
+      { do: "choice_rename", item: "f1.q4", choice: "Goalkeeper", to: "Keeper" },
     )).toEqual([{
       field: "question.update", key: key("Position"), options: ["Keeper", "Midfielder", "Forward", "Winger"],
       optionsSeen: ["Goalkeeper", "Defender", "Midfielder", "Forward"],
     }]);
-    expect(run(academy, ["f1", [{ do: "choice_remove", question: "f1.q4", choice: "Sweeper" }]])).toEqual({ kind: "unusable", problem: "unknown_choice" });
+    expect(run(academy, ["f1", [{ do: "choice_remove", item: "f1.q4", to: "Sweeper" }]])).toEqual({ kind: "unusable", problem: "unknown_choice" });
   });
 
   it("refuses a name that is not in this request, or that belongs to another form", () => {
-    for (const forms of [["f9", [{ do: "open" }]], ["f1", [{ do: "price_remove", price: "f2.p1" }]], ["f1", [{ do: "waiver_add", waiver: early }]], [travel.id, [{ do: "open" }]]] as [string, ChatAction[]][]) {
+    for (const forms of [["f9", [{ do: "open" }]], ["f1", [{ do: "price_remove", item: "f2.p1" }]], ["f1", [{ do: "waiver_add", item: early }]], [travel.id, [{ do: "open" }]]] as [string, ChatAction[]][]) {
       expect(run(prices, forms)).toEqual({ kind: "unusable", problem: "unknown_name" });
     }
   });
 
+  it("refuses people who are not one of the three kinds", () => {
+    expect(picks(academy, { do: "question_who", item: "f1.q4", to: "minor" })).toEqual([{ field: "question.update", key: key("Position"), scope: "minor" }]);
+    expect(run(academy, ["f1", [{ do: "question_who", item: "f1.q4", to: "parents" }]])).toEqual({ kind: "unusable", problem: "bad_value" });
+  });
+
   it("refuses a day that is not one", () => {
-    for (const day of ["2027-02-30", "Friday", ""]) expect(run(prices, ["f1", [{ do: "last_day", day }]])).toEqual({ kind: "unusable", problem: "bad_day" });
+    for (const day of ["2027-02-30", "Friday", ""]) expect(run(prices, ["f1", [{ do: "last_day", to: day }]])).toEqual({ kind: "unusable", problem: "bad_day" });
   });
 });
 
 describe("no part is lost", () => {
   it("makes one pick of two parts about one thing", () => {
-    expect(picks(prices, { do: "price_name", price: "f1.p1", to: "Early" }, { do: "price_amount", price: "f1.p1", how: "set", number: "45" }))
+    expect(picks(prices, { do: "price_name", item: "f1.p1", to: "Early" }, { do: "price_amount", item: "f1.p1", how: "set", number: "45" }))
       .toEqual([{ field: "price.update", priceId: early, label: "Early", amountCents: 4500 }]);
   });
 
   it("asks when two parts exclude each other", () => {
     const pairs: ChatAction[][] = [
-      [{ do: "price_amount", price: "f1.p1", how: "set", number: "45" }, { do: "price_amount", price: "f1.p1", how: "set", number: "50" }],
-      [{ do: "price_remove", price: "f1.p1" }, { do: "price_switch", price: "f1.p1", on: false }],
-      [{ do: "question_remove", question: "f1.q3" }, { do: "question_required", question: "f1.q3", required: true }],
+      [{ do: "price_amount", item: "f1.p1", how: "set", number: "45" }, { do: "price_amount", item: "f1.p1", how: "set", number: "50" }],
+      [{ do: "price_remove", item: "f1.p1" }, { do: "price_off", item: "f1.p1" }],
+      [{ do: "question_remove", item: "f1.q3" }, { do: "question_required", item: "f1.q3" }],
       [{ do: "spots", how: "set", number: 40 }, { do: "spots", how: "no_limit", number: 0 }],
-      [{ do: "last_day", day: "2027-03-20" }, { do: "last_day", day: "none" }],
-      [{ do: "waiver_add", waiver: "w2" }, { do: "waiver_remove", waiver: "w2" }],
+      [{ do: "last_day", to: "2027-03-20" }, { do: "last_day", to: "none" }],
+      [{ do: "waiver_add", item: "w2" }, { do: "waiver_remove", item: "w2" }],
       [{ do: "open" }, { do: "close" }],
     ];
     for (const pair of pairs) expect(run(prices, ["f1", pair])).toMatchObject({ kind: "question", about: "meaning" });
   });
 
   it("names what is already that way, next to a card for the rest", () => {
-    expect(run(prices, ["f1", [{ do: "price_amount", price: "f1.p1", how: "set", number: "250" }, { do: "price_switch", price: "f1.p2", on: false }, { do: "open" }]])).toEqual({
+    expect(run(prices, ["f1", [{ do: "price_amount", item: "f1.p1", how: "set", number: "250" }, { do: "price_off", item: "f1.p2" }, { do: "open" }]])).toEqual({
       kind: "cards",
       cards: [{ formId: travel.id, asked: [{ field: "price.update", priceId: regular, active: false }] }],
       already: ['Spring Travel Team: "Early bird" is already $250.00.', "Spring Travel Team: it is already open."],
       cannot: [],
     });
-    expect(run(prices, ["f4", [{ do: "last_day", day: "none" }, { do: "spots", how: "set", number: 24 }]])).toMatchObject({ cards: [], already: [expect.stringMatching(/already 24/), expect.stringMatching(/already not set/)] });
+    expect(run(prices, ["f4", [{ do: "last_day", to: "none" }, { do: "spots", how: "set", number: 24 }]])).toMatchObject({ cards: [], already: [expect.stringMatching(/already 24/), expect.stringMatching(/already not set/)] });
   });
 
   it("puts a form named twice together, and its settings before its status", () => {

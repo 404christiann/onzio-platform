@@ -4,7 +4,7 @@ import { parseAssistantChange } from "@/lib/assistant/change-schema";
 import { MAX_PENDING, sameList, settingsChangeFor, type PendingItem, type PickerForm, type StatusChoice } from "@/lib/assistant/picker";
 import { formatClubDate } from "@/lib/club-time";
 import { formDateFromInstant, isFormDate } from "@/lib/signups/form-dates";
-import { formatCents, parseDollarsToCents, slugifyTitle, type FieldType, type ParticipantScope } from "@/lib/signups/forms-schema";
+import { formatCents, parseDollarsToCents, PARTICIPANT_SCOPES, slugifyTitle, type FieldType, type ParticipantScope } from "@/lib/signups/forms-schema";
 
 // Turns the AI's answer into the picks the guided picker would have made. The answer is untrusted: every name has to
 // be one of this request's, and amounts, positions and lists are worked out here. No part is lost on the way. Parts
@@ -183,28 +183,29 @@ class FormParts {
       }
       case "first_day":
       case "last_day": {
-        if (action.day !== "none" && !isFormDate(action.day)) throw new Unusable("bad_day");
-        const day = action.day === "none" ? null : action.day;
+        if (action.to !== "none" && !isFormDate(action.to)) throw new Unusable("bad_day");
+        const day = action.to === "none" ? null : action.to;
         return action.do === "first_day" ? this.firstDay.set(day, "the first day") : this.lastDay.set(day, "the last day");
       }
       case "price_add":
         this.added.push({ field: "price.add", label: action.name.trim(), amountCents: cents(action.dollars) });
         return;
       case "price_amount": {
-        const now = find(this.named.prices, action.price).amount_cents;
-        const { about, parts } = this.price(action.price);
+        const now = find(this.named.prices, action.item).amount_cents;
+        const { about, parts } = this.price(action.item);
         return parts.amount.set(newAmount(now, action.how, action.number), about);
       }
       case "price_name": {
-        const { about, parts } = this.price(action.price);
+        const { about, parts } = this.price(action.item);
         return parts.name.set(action.to.trim(), about);
       }
-      case "price_switch": {
-        const { about, parts } = this.price(action.price);
-        return parts.on.set(action.on, about);
+      case "price_on":
+      case "price_off": {
+        const { about, parts } = this.price(action.item);
+        return parts.on.set(action.do === "price_on", about);
       }
       case "price_remove":
-        this.price(action.price).parts.remove = true;
+        this.price(action.item).parts.remove = true;
         return;
       case "question_add": {
         const type: FieldType = action.type;
@@ -221,40 +222,43 @@ class FormParts {
         return;
       }
       case "question_label": {
-        const { about, parts } = this.question(action.question);
+        const { about, parts } = this.question(action.item);
         return parts.label.set(action.to.trim(), about);
       }
-      case "question_required": {
-        const { about, parts } = this.question(action.question);
-        return parts.required.set(action.required, about);
+      case "question_required":
+      case "question_optional": {
+        const { about, parts } = this.question(action.item);
+        return parts.required.set(action.do === "question_required", about);
       }
       case "question_who": {
-        const { about, parts } = this.question(action.question);
-        return parts.who.set(action.who, about);
+        const { about, parts } = this.question(action.item);
+        const who = PARTICIPANT_SCOPES.find((scope) => scope === action.to);
+        if (!who) throw new Unusable("bad_value");
+        return parts.who.set(who, about);
       }
       case "choice_add": {
-        const { field, parts, now } = this.choices(action.question);
-        if (now.some((option) => sameWords(option, action.choice))) this.same(`"${field.label}" already has the choice "${action.choice.trim()}".`);
-        else parts.choices = [...now, action.choice.trim()];
+        const { field, parts, now } = this.choices(action.item);
+        if (now.some((option) => sameWords(option, action.to))) this.same(`"${field.label}" already has the choice "${action.to.trim()}".`);
+        else parts.choices = [...now, action.to.trim()];
         return;
       }
       case "choice_remove": {
-        const { parts, now } = this.choices(action.question);
-        parts.choices = now.toSpliced(this.placeChoice(now, action.choice), 1);
+        const { parts, now } = this.choices(action.item);
+        parts.choices = now.toSpliced(this.placeChoice(now, action.to), 1);
         return;
       }
       case "choice_rename": {
-        const { parts, now } = this.choices(action.question);
+        const { parts, now } = this.choices(action.item);
         parts.choices = now.with(this.placeChoice(now, action.choice), action.to.trim());
         return;
       }
       case "choices_replace":
-        this.choices(action.question).parts.choices = action.choices.map((choice) => choice.trim());
+        this.choices(action.item).parts.choices = action.choices.map((choice) => choice.trim());
         return;
       case "question_move": {
-        const { field, about, parts } = this.question(action.question);
+        const { field, about, parts } = this.question(action.item);
         const key = field.field_key;
-        const after = this.after(action.place, key);
+        const after = this.after(action.to, key);
         if (parts.move && parts.move.after !== after) throw contradiction(about);
         if (parts.move) return;
         parts.move = { after };
@@ -266,16 +270,16 @@ class FormParts {
         return;
       }
       case "question_remove":
-        this.question(action.question).parts.remove = true;
+        this.question(action.item).parts.remove = true;
         return;
       case "waiver_add":
       case "waiver_remove": {
-        const waiver = find(this.names.waivers, action.waiver);
+        const waiver = find(this.names.waivers, action.item);
         return this.list(this.waivers, waiver.id, action.do === "waiver_add", `the waiver "${waiver.title}"`, draft.waiver_ids);
       }
       case "pay_way_add":
       case "pay_way_remove": {
-        const method = find(this.names.paymentMethods, action.pay_way);
+        const method = find(this.names.paymentMethods, action.item);
         return this.list(this.payWays, method.id, action.do === "pay_way_add", `the way to pay "${method.label}"`, draft.payment_method_ids ?? []);
       }
     }

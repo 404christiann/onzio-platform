@@ -131,18 +131,18 @@ export function pickAsActions(item: PendingItem, { prices, questions }: NamedFor
     case "slug": return [{ do: "link", to: item.value }];
     case "capacity":
       return [item.value === null ? { do: "spots", how: "no_limit", number: 0 } : { do: "spots", how: "set", number: item.value }];
-    case "openDate": return [{ do: "first_day", day: item.value ?? "none" }];
-    case "closeDate": return [{ do: "last_day", day: item.value ?? "none" }];
+    case "openDate": return [{ do: "first_day", to: item.value ?? "none" }];
+    case "closeDate": return [{ do: "last_day", to: item.value ?? "none" }];
     case "price.add": return [{ do: "price_add", name: item.label, dollars: dollars(item.amountCents) }];
     case "price.update": {
       const about = price(item.priceId);
       return [
-        ...(item.label === undefined ? [] : [{ do: "price_name" as const, price: about, to: item.label }]),
-        ...(item.amountCents === undefined ? [] : [{ do: "price_amount" as const, price: about, how: "set" as const, number: dollars(item.amountCents) }]),
-        ...(item.active === undefined ? [] : [{ do: "price_switch" as const, price: about, on: item.active }]),
+        ...(item.label === undefined ? [] : [{ do: "price_name" as const, item: about, to: item.label }]),
+        ...(item.amountCents === undefined ? [] : [{ do: "price_amount" as const, item: about, how: "set" as const, number: dollars(item.amountCents) }]),
+        ...(item.active === undefined ? [] : [{ do: item.active ? "price_on" as const : "price_off" as const, item: about }]),
       ];
     }
-    case "price.remove": return [{ do: "price_remove", price: price(item.priceId) }];
+    case "price.remove": return [{ do: "price_remove", item: price(item.priceId) }];
     case "question.add":
       return [{
         do: "question_add", label: item.label, type: item.type, choices: item.options ?? [], required: item.required, who: item.scope, place: place(item.after),
@@ -150,26 +150,26 @@ export function pickAsActions(item: PendingItem, { prices, questions }: NamedFor
     case "question.update": {
       const about = question(item.key);
       return [
-        ...(item.label === undefined ? [] : [{ do: "question_label" as const, question: about, to: item.label }]),
-        ...(item.options === undefined ? [] : [{ do: "choices_replace" as const, question: about, choices: item.options }]),
-        ...(item.required === undefined ? [] : [{ do: "question_required" as const, question: about, required: item.required }]),
-        ...(item.scope === undefined ? [] : [{ do: "question_who" as const, question: about, who: item.scope }]),
+        ...(item.label === undefined ? [] : [{ do: "question_label" as const, item: about, to: item.label }]),
+        ...(item.options === undefined ? [] : [{ do: "choices_replace" as const, item: about, choices: item.options }]),
+        ...(item.required === undefined ? [] : [{ do: item.required ? "question_required" as const : "question_optional" as const, item: about }]),
+        ...(item.scope === undefined ? [] : [{ do: "question_who" as const, item: about, to: item.scope }]),
       ];
     }
-    case "question.remove": return [{ do: "question_remove", question: question(item.key) }];
-    case "question.move": return [{ do: "question_move", question: question(item.key), place: place(item.after) }];
+    case "question.remove": return [{ do: "question_remove", item: question(item.key) }];
+    case "question.move": return [{ do: "question_move", item: question(item.key), to: place(item.after) }];
     case "waivers": {
       const waiver = (id: string) => nameOf(names.waivers, (candidate) => candidate.id === id) ?? gone;
       return [
-        ...item.add.map((id) => ({ do: "waiver_add" as const, waiver: waiver(id) })),
-        ...item.remove.map((id) => ({ do: "waiver_remove" as const, waiver: waiver(id) })),
+        ...item.add.map((id) => ({ do: "waiver_add" as const, item: waiver(id) })),
+        ...item.remove.map((id) => ({ do: "waiver_remove" as const, item: waiver(id) })),
       ];
     }
     case "paymentMethods": {
       const payWay = (id: string) => nameOf(names.paymentMethods, (candidate) => candidate.id === id) ?? gone;
       return [
-        ...item.add.map((id) => ({ do: "pay_way_add" as const, pay_way: payWay(id) })),
-        ...item.remove.map((id) => ({ do: "pay_way_remove" as const, pay_way: payWay(id) })),
+        ...item.add.map((id) => ({ do: "pay_way_add" as const, item: payWay(id) })),
+        ...item.remove.map((id) => ({ do: "pay_way_remove" as const, item: payWay(id) })),
       ];
     }
   }
