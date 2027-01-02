@@ -6,7 +6,7 @@ import { useMemo, useState, type ReactNode } from "react";
 import { AdminPanel } from "@/components/admin/AdminPage";
 import { ADMIN_INPUT_CLASS, ADMIN_LABEL_CLASS } from "@/components/admin/form-styles";
 import { Button } from "@/components/ui/button";
-import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { AdminSelect, AdminSelectOption } from "@/components/admin/AdminSelect";
 import { formatCents, parseDollarsToCents } from "@/lib/signups/forms-schema";
 import {
   SIGNUP_LIST_LIMITS,
@@ -348,12 +348,12 @@ export function SignupDetailPanel({
             {active === "mark-paid" && (
               <label>
                 <span className={ADMIN_LABEL_CLASS}>How they paid (optional)</span>
-                <NativeSelect value={methodId} onChange={(event) => setMethodId(event.target.value)}>
-                  <NativeSelectOption value="">Not specified</NativeSelectOption>
+                <AdminSelect value={methodId} onChange={(event) => setMethodId(event.target.value)}>
+                  <AdminSelectOption value="">Not specified</AdminSelectOption>
                   {detail.manualPaymentMethods.map((method) => (
-                    <NativeSelectOption key={method.id} value={method.id}>{method.label}</NativeSelectOption>
+                    <AdminSelectOption key={method.id} value={method.id}>{method.label}</AdminSelectOption>
                   ))}
-                </NativeSelect>
+                </AdminSelect>
               </label>
             )}
             {active === "mark-refunded" && (

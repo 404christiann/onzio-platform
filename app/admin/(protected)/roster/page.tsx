@@ -1,7 +1,6 @@
 "use client";
 
 import {
-  IconCaretDown as AdminSelectChevron,
   ChevronDown,
   X,
   Search,
@@ -31,7 +30,7 @@ import {
 } from "@/components/admin/AdminPage";
 import FileUpload from "@/components/admin/FileUpload";
 import { ADMIN_INPUT_CLASS, ADMIN_LABEL_CLASS } from "@/components/admin/form-styles";
-import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { AdminSelect, AdminSelectOption } from "@/components/admin/AdminSelect";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { createClient } from "@/lib/admin-client";
@@ -335,16 +334,16 @@ function StaffTab({ addRequest }: { addRequest: number }) {
 
         <div className="flex flex-none items-center gap-2.5 self-start">
           <span className="whitespace-nowrap font-body text-sm text-muted-foreground">Showing</span>
-          <NativeSelect chevronIcon={AdminSelectChevron}
+          <AdminSelect
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value as StatusFilter)}
             aria-label="Filter staff by status"
-            className="min-h-11 w-auto min-w-[9.5rem] rounded-xl py-2 text-base"
+            className="w-auto min-w-[9.5rem]"
           >
-            <NativeSelectOption value="all">All staff</NativeSelectOption>
-            <NativeSelectOption value="active">Active only</NativeSelectOption>
-            <NativeSelectOption value="inactive">Inactive only</NativeSelectOption>
-          </NativeSelect>
+            <AdminSelectOption value="all">All staff</AdminSelectOption>
+            <AdminSelectOption value="active">Active only</AdminSelectOption>
+            <AdminSelectOption value="inactive">Inactive only</AdminSelectOption>
+          </AdminSelect>
         </div>
       </AdminPageToolbar>
 
@@ -569,18 +568,18 @@ function SeasonStatsPanel({ playerId, position }: { playerId: string; position: 
           Season Stats
         </label>
         {/* Season picker */}
-        <NativeSelect chevronIcon={AdminSelectChevron}
+        <AdminSelect
           value={selectedId}
           onChange={(e) => handleSeasonChange(e.target.value)}
           aria-label="Player season stats season"
-          className="min-h-11 px-3 py-2 pr-8 text-base min-w-[160px]"
+          className="min-w-[160px]"
         >
           {seasons.map((s) => (
-            <NativeSelectOption key={s.id} value={s.id}>
+            <AdminSelectOption key={s.id} value={s.id}>
               {s.label}{s.active ? " (Active)" : ""}
-            </NativeSelectOption>
+            </AdminSelectOption>
           ))}
-        </NativeSelect>
+        </AdminSelect>
       </div>
 
       {error && <p className="font-body text-xs mb-2 text-destructive">{error}</p>}
@@ -859,12 +858,12 @@ function PlayerFormFields({
               onChange={(e) => set("hometown", e.target.value)} className={ADMIN_INPUT_CLASS} />
           </PlayerField>
           <PlayerField id="player-foot" label="Preferred foot">
-            <NativeSelect chevronIcon={AdminSelectChevron} id="player-foot" value={form.foot ?? ""} onChange={(e) => set("foot", e.target.value)}>
-              <NativeSelectOption value="">Select a foot</NativeSelectOption>
-              <NativeSelectOption value="Right">Right</NativeSelectOption>
-              <NativeSelectOption value="Left">Left</NativeSelectOption>
-              <NativeSelectOption value="Both">Both</NativeSelectOption>
-            </NativeSelect>
+            <AdminSelect id="player-foot" value={form.foot ?? ""} onChange={(e) => set("foot", e.target.value)}>
+              <AdminSelectOption value="">Select a foot</AdminSelectOption>
+              <AdminSelectOption value="Right">Right</AdminSelectOption>
+              <AdminSelectOption value="Left">Left</AdminSelectOption>
+              <AdminSelectOption value="Both">Both</AdminSelectOption>
+            </AdminSelect>
           </PlayerField>
         </div>
 
@@ -1065,10 +1064,10 @@ function NationalitySelect({
         {selected ? (
           <>
             <span className="text-lg leading-none">{selected.flag}</span>
-            <span className="truncate font-body text-sm text-foreground">{selected.label}</span>
+            <span className="truncate font-body text-base text-foreground">{selected.label}</span>
           </>
         ) : (
-          <span className="font-body text-sm text-muted-foreground/60">Select nationality…</span>
+          <span className="font-body text-base text-muted-foreground/70">Select nationality…</span>
         )}
         <ChevronDown
           width="16"

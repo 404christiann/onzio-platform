@@ -2,11 +2,10 @@
 
 import { useId, useState } from "react";
 
+import { ADMIN_INPUT_CLASS } from "@/components/admin/form-styles";
+import { cn } from "@/lib/utils";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { copyFeedbackFor, type CopyFeedback } from "@/lib/signups/public-form-link";
-
-const inputClass =
-  "h-9 w-full rounded-md border border-input bg-background px-3 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50";
 
 /** Copy and open actions for a live sign-up form's public link (same copy pattern as waiver links). */
 export function PublicFormLinkActions({
@@ -25,6 +24,8 @@ export function PublicFormLinkActions({
   const [copyState, setCopyState] = useState<CopyFeedback | null>(null);
   const effectiveState = copyFeedbackFor(copyState, url);
   const size = compact ? "sm" : "default";
+  // Beside the link box, as tall as the box.
+  const heightClass = showUrl ? "min-h-11" : undefined;
 
   async function copyLink() {
     const copiedUrl = url;
@@ -44,12 +45,12 @@ export function PublicFormLinkActions({
             id={linkId}
             readOnly
             aria-label="Public link"
-            className={`${inputClass} min-w-0 flex-1 basis-56 font-mono text-xs`}
+            className={cn(ADMIN_INPUT_CLASS, "min-w-0 flex-1 basis-56 font-mono text-xs")}
             value={url}
             onFocus={(event) => event.currentTarget.select()}
           />
         )}
-        <Button type="button" variant="outline" size={size} onClick={() => void copyLink()}>
+        <Button type="button" variant="outline" size={size} className={heightClass} onClick={() => void copyLink()}>
           {effectiveState === "copied" ? "Copied" : "Copy public link"}
         </Button>
         <a
@@ -57,7 +58,7 @@ export function PublicFormLinkActions({
           target="_blank"
           rel="noopener noreferrer"
           aria-label="Open public form (opens in a new tab)"
-          className={buttonVariants({ variant: "outline", size })}
+          className={buttonVariants({ variant: "outline", size, className: heightClass })}
         >
           Open public form
         </a>

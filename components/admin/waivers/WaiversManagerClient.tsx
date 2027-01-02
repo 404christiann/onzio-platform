@@ -6,6 +6,8 @@ import { AdminPage, AdminPageHeader, AdminPanel } from "@/components/admin/Admin
 import { AdminConfirmDialog } from "@/components/admin/ui/AdminConfirmDialog";
 import { AdminDialog, AdminDialogFooter } from "@/components/admin/ui/AdminDialog";
 import { createOperationTracker } from "@/components/admin/signups/forms/signups-request";
+import { ADMIN_INPUT_CLASS } from "@/components/admin/form-styles";
+import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import {
   WAIVER_BODY_MAX,
@@ -66,9 +68,6 @@ type RequestsState = {
   error: string | null;
   tab: WaiverRequestDialogTab;
 };
-
-const inputClass =
-  "w-full rounded-md border border-input bg-background px-3 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50";
 
 const isRevisionConflict = (error: unknown) => error instanceof WaiverApiError && error.code === "REVISION_CONFLICT";
 
@@ -443,7 +442,7 @@ export function WaiversManagerClient({
                 id={titleId}
                 required
                 maxLength={WAIVER_TITLE_MAX}
-                className={`${inputClass} h-9`}
+                className={ADMIN_INPUT_CLASS}
                 value={editor.title}
                 disabled={publishing}
                 onChange={(event) => setEditor({ ...editor, title: event.target.value })}
@@ -457,7 +456,7 @@ export function WaiversManagerClient({
                 maxLength={WAIVER_BODY_MAX}
                 rows={18}
                 aria-describedby={bodyCountId}
-                className={`${inputClass} min-h-80 py-2 font-mono text-[13px] leading-relaxed`}
+                className={cn(ADMIN_INPUT_CLASS, "min-h-80 font-mono text-[13px] leading-relaxed")}
                 value={editor.body}
                 disabled={publishing}
                 onChange={(event) => setEditor({ ...editor, body: event.target.value })}

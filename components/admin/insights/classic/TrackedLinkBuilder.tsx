@@ -3,7 +3,8 @@
 import { Check, Link2 } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { ADMIN_INPUT_CLASS } from "@/components/admin/form-styles";
+import { AdminSelect, AdminSelectOption } from "@/components/admin/AdminSelect";
 import { buildCampaignLink, normalizeUtmValue, UTM_MAX_CHARS } from "@/lib/telemetry/campaign-link";
 
 // UI-POLISH-INSIGHTS: the campaign link builder (TELEMETRY-04) in the classic
@@ -17,8 +18,7 @@ const FIELDS: ReadonlyArray<{ key: UtmField; label: string; placeholder: string;
   { key: "campaign", label: "Campaign name", placeholder: "matchday-nov", hint: "A short name you will recognize later" },
 ];
 
-const INPUT =
-  "w-full rounded-lg border border-input bg-background px-3 py-2.5 text-base outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-[invalid=true]:border-destructive";
+const INPUT = `${ADMIN_INPUT_CLASS} aria-[invalid=true]:border-destructive`;
 
 export function TrackedLinkBuilder({ host, paths }: { host: string; paths: readonly string[] }) {
   const baseId = useId();
@@ -82,10 +82,9 @@ export function TrackedLinkBuilder({ host, paths }: { host: string; paths: reado
           <label htmlFor={`${baseId}-page`} className="text-[13px] font-medium">
             Page
           </label>
-          <NativeSelect
+          <AdminSelect
             id={`${baseId}-page`}
             value={path}
-            className="min-h-11 text-base"
             onChange={(event) => {
               setPath(event.target.value);
               setCopied(false);
@@ -93,11 +92,11 @@ export function TrackedLinkBuilder({ host, paths }: { host: string; paths: reado
             }}
           >
             {pageOptions.map((option) => (
-              <NativeSelectOption key={option} value={option}>
+              <AdminSelectOption key={option} value={option}>
                 {option === "/" ? "Home page (/)" : option}
-              </NativeSelectOption>
+              </AdminSelectOption>
             ))}
-          </NativeSelect>
+          </AdminSelect>
         </div>
         {FIELDS.map((field) => {
           const check = normalizeUtmValue(values[field.key]);
@@ -110,7 +109,7 @@ export function TrackedLinkBuilder({ host, paths }: { host: string; paths: reado
               </label>
               <input
                 id={id}
-                className={`${INPUT} min-h-11`}
+                className={INPUT}
                 type="text"
                 value={values[field.key]}
                 placeholder={field.placeholder}

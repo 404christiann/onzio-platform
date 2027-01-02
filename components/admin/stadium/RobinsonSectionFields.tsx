@@ -1,5 +1,6 @@
 "use client";
 
+import { AdminSelect, AdminSelectOption } from "@/components/admin/AdminSelect";
 import Link from "next/link";
 import { useId, type ReactNode } from "react";
 import { IconAdd, IconCaretDown, IconCaretUp, IconDelete } from "@/components/admin/icons";
@@ -74,7 +75,7 @@ function TextList({ label, items, max, disabled, target, onChange }: { label: st
 function YesNoField({ label, value, disabled, target, onChange }: { label: string; value: boolean; disabled: boolean; target?: EditTargetId; onChange: (value: boolean) => void }) {
   const id = useId();
   return <div className={kit.field} {...editTargetProps(target)}><label htmlFor={id}>{label}</label>
-    <select id={id} disabled={disabled} value={value ? "yes" : "no"} onChange={event => onChange(event.target.value === "yes")}><option value="yes">Yes</option><option value="no">No</option></select>
+    <AdminSelect id={id} disabled={disabled} value={value ? "yes" : "no"} onChange={event => onChange(event.target.value === "yes")}><AdminSelectOption value="yes">Yes</AdminSelectOption><AdminSelectOption value="no">No</AdminSelectOption></AdminSelect>
   </div>;
 }
 

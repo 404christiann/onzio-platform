@@ -1,7 +1,7 @@
 "use client";
 
 import ResilientNativeImage from "@/components/ResilientNativeImage";
-import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { AdminSelect, AdminSelectOption } from "@/components/admin/AdminSelect";
 import { EditorActionButton, EditorGroup, EditorReorderButtons, kit } from "@/components/admin/cinematic-editor/CinematicEditorKit";
 import type { CinematicArtworkSlot } from "@/lib/cinematic-homepage-content";
 import { HOMEPAGE_HERO_EYEBROW_MAX } from "@/lib/homepage-editor/contract";
@@ -47,9 +47,9 @@ function Text({ label, value, max, disabled, multiline, target, onChange }: { la
 function Route({ label, value, disabled, programs, onChange }: { label: string; value: string; disabled: boolean; programs: Program[]; onChange: (value: string) => void }) {
   const { storeEnabled } = useClubContext();
   return <label className={kit.field}><span className={kit.fieldLabel}>{label}</span>
-    <NativeSelect className="min-h-11 rounded-[10px] text-base" disabled={disabled} value={value} onChange={event => onChange(event.target.value)}>
-      {siteRouteOptionsWithFallback(programs, value, { storeEnabled }).map(option => <NativeSelectOption key={option.href} value={option.href}>{option.label}</NativeSelectOption>)}
-    </NativeSelect></label>;
+    <AdminSelect className="rounded-[10px]" disabled={disabled} value={value} onChange={event => onChange(event.target.value)}>
+      {siteRouteOptionsWithFallback(programs, value, { storeEnabled }).map(option => <AdminSelectOption key={option.href} value={option.href}>{option.label}</AdminSelectOption>)}
+    </AdminSelect></label>;
 }
 
 function HeroFields({ e }: { e: HomepagePartEditor }) {

@@ -5,7 +5,7 @@ import { SponsorTable } from "@/components/admin/insights/classic/SponsorTable";
 import { formatCount, formatRate, formatSeconds } from "@/components/admin/insights/classic/format";
 import type { SponsorSummary } from "@/components/admin/insights/classic/sponsor-lines";
 import { buttonVariants } from "@/components/ui/button";
-import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { AdminSelect, AdminSelectOption } from "@/components/admin/AdminSelect";
 import { formatClubDate } from "@/lib/club-time";
 import {
   CLICK_RATE_NOT_ENOUGH_DATA,
@@ -337,23 +337,23 @@ export function SponsorReport({
         <form method="get" action={REPORT_PATH} className="grid gap-4 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
           <label className="flex flex-col gap-2 text-[13px] font-medium">
             Month
-            <NativeSelect name="month" defaultValue={month} className="min-h-11 text-base font-normal">
+            <AdminSelect name="month" defaultValue={month} className="font-normal">
               {months.map((option) => (
-                <NativeSelectOption key={option.value} value={option.value}>
+                <AdminSelectOption key={option.value} value={option.value}>
                   {option.label}
-                </NativeSelectOption>
+                </AdminSelectOption>
               ))}
-            </NativeSelect>
+            </AdminSelect>
           </label>
           <label className="flex flex-col gap-2 text-[13px] font-medium">
             Sponsor
-            <NativeSelect name="sponsor" defaultValue={sponsor} className="min-h-11 text-base font-normal">
+            <AdminSelect name="sponsor" defaultValue={sponsor} className="font-normal">
               {sponsors.map((option) => (
-                <NativeSelectOption key={option.value} value={option.value}>
+                <AdminSelectOption key={option.value} value={option.value}>
                   {option.label}
-                </NativeSelectOption>
+                </AdminSelectOption>
               ))}
-            </NativeSelect>
+            </AdminSelect>
           </label>
           <button type="submit" className={`${buttonVariants({ variant: "outline" })} min-h-11 px-4 text-base`}>
             Show

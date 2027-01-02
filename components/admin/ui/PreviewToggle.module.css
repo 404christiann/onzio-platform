@@ -35,3 +35,9 @@
   outline: 2px solid hsl(var(--primary));
   outline-offset: 2px;
 }
+
+@media (max-width: 767px) {
+  .toggle button {
+    min-height: 44px;
+  }
+}

@@ -59,6 +59,7 @@
 .classic-programs-empty { padding: 24px 0; color: hsl(var(--muted-foreground)); font: 14px/1.5 var(--font-body); }
 .classic-programs-done { min-inline-size: 100px; min-block-size: 38px; }
 @container (max-width: 519px) { .classic-programs-fields [class*="sm:grid-cols-2"] { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 767px) { .classic-programs-header-action, .classic-programs-tools > button, .classic-programs-done { min-block-size: 44px; } }
 @media (max-width: 700px) {
   .classic-programs-header-actions { width: 100%; }
   .classic-programs-header-actions > button { flex: 1 1 150px; }
@@ -66,7 +67,7 @@
   .classic-programs-tools > button { flex: 1 1 auto; }
   .classic-programs-two-pane { grid-template-columns: minmax(0, 1fr); gap: 16px; }
   .classic-programs-section-nav { flex-direction: row; gap: 4px; padding: 4px 0 8px; border-right: 0; border-bottom: 1px solid hsl(var(--border)); overflow-x: auto; z-index: 1; width: 100%; }
-  .classic-programs-section-nav button { flex: none; min-height: 36px; }
+  .classic-programs-section-nav button { flex: none; min-height: 44px; }
   .classic-programs-fields [class*="sm:grid-cols-2"] { grid-template-columns: minmax(0, 1fr); }
   .classic-programs-field input, .classic-programs-field textarea, .classic-programs-field select { font-size: 16px; }
   .classic-programs-skeleton-hero { padding: 160px 24px 80px; }

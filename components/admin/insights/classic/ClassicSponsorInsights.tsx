@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { AdminPage, AdminPageHeader } from "@/components/admin/AdminPage";
 import { buttonVariants } from "@/components/ui/button";
-import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { AdminSelect, AdminSelectOption } from "@/components/admin/AdminSelect";
 import { formatClubDate } from "@/lib/club-time";
 import type { InsightsResult } from "@/lib/telemetry/insights-data";
 import { sponsorClicksLabel, sponsorClicksNote, type InsightsRange } from "@/lib/telemetry/insights-math";
@@ -41,18 +41,18 @@ function MonthForm({
       </label>
       <div className="flex min-w-0 flex-1 items-center gap-2 sm:flex-none">
         <div className="min-w-0 flex-1">
-          <NativeSelect
+          <AdminSelect
             id="insights-month"
             name="month"
             defaultValue={month}
-            className="min-h-11 text-base sm:min-w-[12rem]"
+            className="sm:min-w-[12rem]"
           >
             {months.map((option) => (
-              <NativeSelectOption key={option.value} value={option.value}>
+              <AdminSelectOption key={option.value} value={option.value}>
                 {option.label}
-              </NativeSelectOption>
+              </AdminSelectOption>
             ))}
-          </NativeSelect>
+          </AdminSelect>
         </div>
         <button type="submit" className={`${buttonVariants({ variant: "outline" })} min-h-11 px-4 text-base`}>
           Show

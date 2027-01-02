@@ -1,9 +1,8 @@
 "use client";
 
 import type { Dispatch, ReactNode, SetStateAction } from "react";
-import { IconCaretDown as AdminSelectChevron } from "@/components/admin/icons";
 import { ADMIN_INPUT_CLASS } from "@/components/admin/form-styles";
-import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { AdminSelect, AdminSelectOption } from "@/components/admin/AdminSelect";
 import { Button } from "@/components/ui/button";
 import { editTargetProps } from "@/lib/admin-edit-targets";
 import type { DBSeason } from "@/lib/db-types";
@@ -60,16 +59,16 @@ export function RoseCityMatchFields({ section, matchKey, form, onChange, seasons
         <Group title="Match details" description="Required fields are marked with *.">
           <div className={styles.row2}>
             <Field id="match-season" label="Season" required>
-              <NativeSelect chevronIcon={AdminSelectChevron} id="match-season" {...target("season")} value={form.season_id} onChange={e => set("season_id", e.target.value)} className="min-h-11" required>
-                <NativeSelectOption value="">Select a season</NativeSelectOption>
-                {seasons.map(season => <NativeSelectOption key={season.id} value={season.id}>{season.label}{season.active ? " (Active)" : ""}</NativeSelectOption>)}
-              </NativeSelect>
+              <AdminSelect id="match-season" {...target("season")} value={form.season_id} onChange={e => set("season_id", e.target.value)} required>
+                <AdminSelectOption value="">Select a season</AdminSelectOption>
+                {seasons.map(season => <AdminSelectOption key={season.id} value={season.id}>{season.label}{season.active ? " (Active)" : ""}</AdminSelectOption>)}
+              </AdminSelect>
             </Field>
             <Field id="match-home-away" label="Home or away" required>
-              <NativeSelect chevronIcon={AdminSelectChevron} id="match-home-away" {...target("homeAway")} value={form.home ? "home" : "away"} onChange={e => set("home", e.target.value === "home")} className="min-h-11" required>
-                <NativeSelectOption value="home">Home</NativeSelectOption>
-                <NativeSelectOption value="away">Away</NativeSelectOption>
-              </NativeSelect>
+              <AdminSelect id="match-home-away" {...target("homeAway")} value={form.home ? "home" : "away"} onChange={e => set("home", e.target.value === "home")} required>
+                <AdminSelectOption value="home">Home</AdminSelectOption>
+                <AdminSelectOption value="away">Away</AdminSelectOption>
+              </AdminSelect>
             </Field>
             <Field id="match-date" label="Date" required>
               <input id="match-date" {...target("date")} type="date" value={form.date} onChange={e => set("date", e.target.value)} className={cn(input, "min-w-0 max-w-full box-border")} required />

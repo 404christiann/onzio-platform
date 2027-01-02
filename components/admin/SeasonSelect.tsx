@@ -1,5 +1,4 @@
-import { IconCaretDown as AdminSelectChevron } from "@/components/admin/icons";
-import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { AdminSelect, AdminSelectOption } from "@/components/admin/AdminSelect";
 import { AdminSkeletonRegion } from "@/components/admin/AdminSkeletonRegion";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { DBSeason } from "@/lib/db-types";
@@ -39,21 +38,21 @@ export default function SeasonSelect({
   }
 
   const select = (
-    <NativeSelect chevronIcon={AdminSelectChevron}
+    <AdminSelect
       value={value}
       onChange={(event) => onChange(event.target.value)}
       disabled={disabled}
-      className={`min-h-11 rounded-xl text-base ${className}`}
+      className={className}
     >
       {seasons.length === 0 && (
-        <NativeSelectOption value="">No seasons available</NativeSelectOption>
+        <AdminSelectOption value="">No seasons available</AdminSelectOption>
       )}
       {seasons.map((season) => (
-        <NativeSelectOption key={season.id} value={season.id}>
+        <AdminSelectOption key={season.id} value={season.id}>
           {season.label}{season.active ? " (Active)" : ""}
-        </NativeSelectOption>
+        </AdminSelectOption>
       ))}
-    </NativeSelect>
+    </AdminSelect>
   );
 
   if (!label) return select;

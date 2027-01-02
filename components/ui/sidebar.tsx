@@ -120,7 +120,7 @@ function SidebarTrigger({
       data-slot="sidebar-trigger"
       variant="ghost"
       size="icon"
-      className={cn("size-8", className)}
+      className={cn("size-8 rounded-md max-md:min-h-0 max-md:min-w-0", className)}
       onClick={(event) => {
         onClick?.(event);
         toggleSidebar();

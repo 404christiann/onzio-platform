@@ -5,7 +5,7 @@ import ResilientNativeImage from "@/components/ResilientNativeImage";
 import { CINEMATIC_NAV_ITEMS, cinematicArtwork, isHomepageSectionShown, type CinematicArtworkSlot, type CinematicHomepageContent } from "@/lib/cinematic-homepage-content";
 import type { PieceId } from "@/lib/homepage-editor/model";
 import { IconUpload } from "@/components/admin/icons";
-import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { AdminSelect, AdminSelectOption } from "@/components/admin/AdminSelect";
 import { EditorActionButton, EditorGroup, EditorReorderButtons, EditorRemoveButton, EditorSwitch, kit } from "@/components/admin/cinematic-editor/CinematicEditorKit";
 import { editTargetProps, type EditTargetId } from "@/lib/admin-edit-targets";
 import { mediaAccept, mediaHint } from "@/lib/media-rules";
@@ -91,7 +91,7 @@ export default function CinematicHomepageFields({ piece, part, content, disabled
     <p className={kit.hint}>The next home match, opponent, date, time and venue come from Schedule.</p>
     {text("Heading", content.match.heading, 120, (draft, value) => { draft.match.heading = value; }, false, HOMEPAGE_TARGETS.matchHeading)}
     {text("Button text", content.match.buttonLabel, 60, (draft, value) => { draft.match.buttonLabel = value; }, false, HOMEPAGE_TARGETS.matchButton)}
-    <label className={kit.field}><span className={kit.fieldLabel}>Where the button goes</span><NativeSelect className="min-h-11 rounded-[10px] text-base" disabled={disabled} value={content.match.buttonHref} onChange={event => update(draft => { draft.match.buttonHref = event.target.value; })}>{[{ href: "/tickets", label: "Tickets" }, { href: "/schedule", label: "Schedule" }, ...(!["/tickets", "/schedule"].includes(content.match.buttonHref) ? [{ href: content.match.buttonHref, label: "Current destination" }] : [])].map(item => <NativeSelectOption key={item.href} value={item.href}>{item.label}</NativeSelectOption>)}</NativeSelect></label>
+    <label className={kit.field}><span className={kit.fieldLabel}>Where the button goes</span><AdminSelect className="rounded-[10px]" disabled={disabled} value={content.match.buttonHref} onChange={event => update(draft => { draft.match.buttonHref = event.target.value; })}>{[{ href: "/tickets", label: "Tickets" }, { href: "/schedule", label: "Schedule" }, ...(!["/tickets", "/schedule"].includes(content.match.buttonHref) ? [{ href: content.match.buttonHref, label: "Current destination" }] : [])].map(item => <AdminSelectOption key={item.href} value={item.href}>{item.label}</AdminSelectOption>)}</AdminSelect></label>
     {text("When no home match is scheduled", content.match.emptyMessage, 1200, (draft, value) => { draft.match.emptyMessage = value; }, true, HOMEPAGE_TARGETS.matchEmpty)}
   </div>;
   if (piece === "revamp.prices") return <div className={kit.stack}>
@@ -102,7 +102,7 @@ export default function CinematicHomepageFields({ piece, part, content, disabled
       {text("Price or offer", row.price, 60, (draft, value) => { draft.prices.rows[index].price = value; }, false, priceRowTarget(row.id, "price"))}
       {text("Description", row.description, 1200, (draft, value) => { draft.prices.rows[index].description = value; }, true, priceRowTarget(row.id, "description"))}
       {text("Small print", row.note, 1200, (draft, value) => { draft.prices.rows[index].note = value; }, true, priceRowTarget(row.id, "note"))}
-      <label className={kit.field}><span className={kit.fieldLabel}>Price color</span><NativeSelect className="min-h-11 rounded-[10px] text-base" value={row.accent} disabled={disabled} onChange={event => update(draft => { draft.prices.rows[index].accent = event.target.value as typeof row.accent; })}><NativeSelectOption value="none">Standard</NativeSelectOption><NativeSelectOption value="aqua">Aqua</NativeSelectOption><NativeSelectOption value="lime">Green</NativeSelectOption></NativeSelect></label>
+      <label className={kit.field}><span className={kit.fieldLabel}>Price color</span><AdminSelect className="rounded-[10px]" value={row.accent} disabled={disabled} onChange={event => update(draft => { draft.prices.rows[index].accent = event.target.value as typeof row.accent; })}><AdminSelectOption value="none">Standard</AdminSelectOption><AdminSelectOption value="aqua">Aqua</AdminSelectOption><AdminSelectOption value="lime">Green</AdminSelectOption></AdminSelect></label>
       <EditorReorderButtons index={index} length={content.prices.rows.length} disabled={disabled} noun="ticket option" onMove={delta => update(draft => { [draft.prices.rows[index], draft.prices.rows[index + delta]] = [draft.prices.rows[index + delta], draft.prices.rows[index]]; })} onRemove={() => update(draft => { draft.prices.rows.splice(index, 1); })} />
     </EditorGroup>)}
     <div><EditorActionButton disabled={disabled || content.prices.rows.length >= 10} onClick={() => update(draft => { draft.prices.rows.push({ id: crypto.randomUUID(), label: "", price: "", description: "", note: "", accent: "none" }); })}>Add ticket option</EditorActionButton></div>

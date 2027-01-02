@@ -480,7 +480,6 @@ function ClassicSchedulePage() {
             value={selectedSeasonId}
             onChange={(value) => requestNavigation({ kind: "switch", label: "another season", continue: () => setSelectedSeasonId(value) })}
             label="View season"
-            className="h-11"
             disabled={seasonsLoading || saving}
           />
           <Button

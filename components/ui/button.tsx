@@ -3,8 +3,10 @@ import { Button as ButtonPrimitive } from "@base-ui/react/button";
 
 import { cn } from "@/lib/utils";
 
+// Every size grows to a 44px touch target on phones, and the standard size is the 38px the admin's Save buttons use, so
+// buttons that sit side by side are the same height with the same corners.
 const buttonVariants = cva(
-  "admin-press inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium transition-all disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg:not([class*='size-'])]:size-4 shrink-0 [&_svg]:shrink-0 outline-none focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px] aria-invalid:ring-destructive/20 aria-invalid:border-destructive",
+  "admin-press inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-[10px] text-sm font-medium transition-all disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg:not([class*='size-'])]:size-4 shrink-0 [&_svg]:shrink-0 outline-none focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px] aria-invalid:ring-destructive/20 aria-invalid:border-destructive",
   {
     variants: {
       variant: {
@@ -25,12 +27,12 @@ const buttonVariants = cva(
         link: "text-primary underline-offset-4 hover:underline",
       },
       size: {
-        default: "h-9 px-4 py-2 has-[>svg]:px-3",
-        sm: "h-8 rounded-md gap-1.5 px-3 has-[>svg]:px-2.5",
-        lg: "h-10 rounded-md px-6 has-[>svg]:px-4",
-        icon: "size-9",
-        "icon-sm": "size-8",
-        "icon-lg": "size-10",
+        default: "h-9 min-h-[38px] px-4 py-2 has-[>svg]:px-3 max-md:min-h-11",
+        sm: "h-8 gap-1.5 px-3 has-[>svg]:px-2.5 max-md:min-h-11",
+        lg: "h-10 px-6 has-[>svg]:px-4 max-md:min-h-11",
+        icon: "size-9 max-md:min-h-11 max-md:min-w-11",
+        "icon-sm": "size-8 max-md:min-h-11 max-md:min-w-11",
+        "icon-lg": "size-10 max-md:min-h-11 max-md:min-w-11",
       },
     },
     defaultVariants: {

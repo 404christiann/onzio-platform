@@ -1,5 +1,6 @@
 "use client";
 
+import { AdminSelect, AdminSelectOption } from "@/components/admin/AdminSelect";
 import { useState } from "react";
 import { IconAdd, IconCaretDown, IconCaretUp, IconDelete } from "@/components/admin/icons";
 import { ListField, PositionTools } from "@/components/admin/list-cards/ListField";
@@ -56,10 +57,10 @@ function RowFields({ api, rowId }: { api: PolicyFieldsApi; rowId: string }) {
               <div className={styles.lineHead}>
                 <label className={styles.lineTitle}>
                   <span>Line {number} type</span>
-                  <select disabled={locked} value={line.kind} onChange={event => edit({ type: "set-line-kind", page, row: index, line: lineIndex, kind: event.target.value as typeof line.kind })}>
-                    <option value="subheading">Subheading</option>
-                    <option value="paragraph">Paragraph</option>
-                  </select>
+                  <AdminSelect disabled={locked} value={line.kind} onChange={event => edit({ type: "set-line-kind", page, row: index, line: lineIndex, kind: event.target.value as typeof line.kind })}>
+                    <AdminSelectOption value="subheading">Subheading</AdminSelectOption>
+                    <AdminSelectOption value="paragraph">Paragraph</AdminSelectOption>
+                  </AdminSelect>
                 </label>
                 <span className={styles.lineTools}>
                   <button type="button" className={`admin-press ${lists.tool}`} aria-label={`Move line ${number} up`} disabled={locked || lineIndex === 0} onClick={() => edit({ type: "move-line", page, row: index, line: lineIndex, by: -1 })}><IconCaretUp size={16} aria-hidden="true" /></button>

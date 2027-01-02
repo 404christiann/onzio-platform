@@ -53,6 +53,7 @@
 .hp-panel-heading h2 { font-size:15px; font-weight:600; }
 .hp-panel-fields { display:flex; flex-direction:column; gap:18px; padding:18px; overflow:auto; overscroll-behavior:contain; }
 .hp-field { display:block; width:100%; min-height:44px; padding:10px 12px; border:1px solid hsl(var(--border)); border-radius:8px; background:hsl(var(--background)); color:hsl(var(--foreground)); font-size:15px; line-height:1.5; }
+select.hp-field { padding-right:40px; }
 textarea.hp-field { min-height:108px; resize:vertical; }
 .hp-help { font-size:12px; line-height:1.6; color:hsl(var(--muted-foreground)); }
 .hp-photo { display:flex; flex-direction:column; gap:8px; padding:12px 0; border-bottom:1px solid hsl(var(--border)); font-size:14px; }

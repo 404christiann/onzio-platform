@@ -1,5 +1,6 @@
 "use client";
 
+import { AdminSelect, AdminSelectOption } from "@/components/admin/AdminSelect";
 import { useRef, useState } from "react";
 import Image from "@/components/ResilientImage";
 import { useClubContext } from "@/components/ClubContextProvider";
@@ -148,10 +149,10 @@ export default function ClassicStandingsPage() {
       {!model.loadFailed && <div className={styles.loadedLayout}>
         {model.seasons.length > 0 && <div className={styles.season} data-testid="standings-season">
           <label htmlFor="standings-season-select">Season</label>
-          <select id="standings-season-select" value={model.seasonId ?? ""} disabled={busy || model.seasons.length < 2} onChange={(event) => {
+          <AdminSelect id="standings-season-select" value={model.seasonId ?? ""} disabled={busy || model.seasons.length < 2} onChange={(event) => {
             const id = event.target.value;
             requestNavigation({ kind: "switch", label: model.seasons.find((item) => item.id === id)?.label ?? "another season", continue: () => { void latest.current.model.switchSeason(id); }, opener: event.currentTarget });
-          }}>{model.seasons.map((season) => <option key={season.id} value={season.id}>{season.label}{season.active ? " · on your website" : ""}</option>)}</select>
+          }}>{model.seasons.map((season) => <AdminSelectOption key={season.id} value={season.id}>{season.label}{season.active ? " · on your website" : ""}</AdminSelectOption>)}</AdminSelect>
         </div>}
         {autoSeason && model.draft.rows.some((row) => row.is_club) && <p className={styles.note} data-testid="standings-auto-note">Your team’s games, wins, draws, losses, goal difference and points come from the scores you save, so they can’t be typed here.</p>}
         <div className={styles.tableWrap}><table className={styles.table}>

@@ -41,7 +41,7 @@
 .positioner { z-index: 60; }
 .menu { min-inline-size: 190px; padding: 4px; border: 1px solid hsl(var(--border)); border-radius: 12px; background: hsl(var(--popover)); color: hsl(var(--popover-foreground)); box-shadow: 0 8px 28px rgb(0 0 0 / 18%); outline: none; transform-origin: var(--transform-origin); transition: opacity 140ms cubic-bezier(.23, 1, .32, 1), transform 140ms cubic-bezier(.23, 1, .32, 1); }
 .menu[data-starting-style], .menu[data-ending-style] { opacity: 0; transform: scale(.96); }
-.menuItem { display: flex; min-block-size: 44px; padding: 0 12px; align-items: center; border-radius: 8px; font-size: .9375rem; cursor: pointer; outline: none; text-decoration: none; color: inherit; }
+.menuItem { display: flex; min-block-size: 44px; padding: 0 12px; align-items: center; border-radius: 8px; font-size: .875rem; cursor: pointer; outline: none; text-decoration: none; color: inherit; }
 .menuItem[data-highlighted] { background: hsl(var(--accent)); }
 .danger { color: hsl(var(--destructive)); }
 @media (hover: hover) and (pointer: fine) { .action:hover:not(:disabled), .iconButton:hover:not(:disabled) { background: hsl(var(--accent)); } }

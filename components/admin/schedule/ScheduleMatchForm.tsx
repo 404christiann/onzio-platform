@@ -1,14 +1,14 @@
 "use client";
 import { useRef, useState, type Dispatch, type SetStateAction } from "react";
 import dialogStyles from "@/components/admin/ui/AdminDialog.module.css";
-import { IconCaretDown as AdminSelectChevron, ChevronDownIcon, ChevronLeft, ChevronRight } from "@/components/admin/icons";
+import { IconCaretDown, ChevronDownIcon, ChevronLeft, ChevronRight } from "@/components/admin/icons";
 import { useClubContext } from "@/components/ClubContextProvider";
 import { codeSiteAdminFor } from "@/lib/code-site-admin";
 import type { DBSeason } from "@/lib/db-types";
 import { MATCH_TEXT_LIMITS } from "@/lib/match-text-limits";
 import { cn } from "@/lib/utils";
 import { ADMIN_INPUT_CLASS } from "@/components/admin/form-styles";
-import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { AdminSelect, AdminSelectOption } from "@/components/admin/AdminSelect";
 import { Button } from "@/components/ui/button";
 import { Calendar } from "@/components/ui/calendar";
 import { Popover, PopoverContent, PopoverPositioner, PopoverTrigger } from "@/components/ui/popover";
@@ -67,33 +67,31 @@ export function MatchForm({
       >
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <Field id="match-season" label="Season" required>
-            <NativeSelect chevronIcon={AdminSelectChevron}
+            <AdminSelect
               id="match-season"
               value={form.season_id}
               onChange={(e) => set("season_id", e.target.value)}
-              className="min-h-11"
               required
             >
-              <NativeSelectOption value="">Select a season</NativeSelectOption>
+              <AdminSelectOption value="">Select a season</AdminSelectOption>
               {seasons.map((season) => (
-                <NativeSelectOption key={season.id} value={season.id}>
+                <AdminSelectOption key={season.id} value={season.id}>
                   {season.label}{season.active ? " (Active)" : ""}
-                </NativeSelectOption>
+                </AdminSelectOption>
               ))}
-            </NativeSelect>
+            </AdminSelect>
           </Field>
 
           <Field id="match-home-away" label="Home or away" required>
-            <NativeSelect chevronIcon={AdminSelectChevron}
+            <AdminSelect
               id="match-home-away"
               value={form.home ? "home" : "away"}
               onChange={(e) => set("home", e.target.value === "home")}
-              className="min-h-11"
               required
             >
-              <NativeSelectOption value="home">Home</NativeSelectOption>
-              <NativeSelectOption value="away">Away</NativeSelectOption>
-            </NativeSelect>
+              <AdminSelectOption value="home">Home</AdminSelectOption>
+              <AdminSelectOption value="away">Away</AdminSelectOption>
+            </AdminSelect>
           </Field>
 
           <Field id="match-date" label="Date" required>
@@ -103,13 +101,13 @@ export function MatchForm({
                 id="match-date"
                 aria-required="true"
                 render={<Button variant="outline" />}
-                className="min-h-11 w-full justify-between font-normal"
+                className={cn(ADMIN_INPUT_CLASS, "h-auto justify-between font-normal has-[>svg]:pl-3.5 has-[>svg]:pr-3")}
               >
                 {parseDateInput(form.date)?.toLocaleDateString() ?? "Select date"}
-                <ChevronDownIcon className="size-4 opacity-50" />
+                <IconCaretDown className="size-4 text-muted-foreground" aria-hidden="true" />
               </PopoverTrigger>
               <PopoverPositioner align="start" portal={{ container: calendarContainer }}>
-                <PopoverContent className="w-auto p-0" finalFocus={dateTrigger}>
+                <PopoverContent className="w-auto overflow-hidden rounded-xl p-0 shadow-xl" finalFocus={dateTrigger}>
                   <Calendar
                     components={{
                       Chevron: ({ className, orientation, ...props }) => {
@@ -137,7 +135,7 @@ export function MatchForm({
               type="time"
               value={form.time}
               onChange={(e) => set("time", e.target.value)}
-              className={cn(ADMIN_INPUT_CLASS, "min-h-11 min-w-0 max-w-full box-border appearance-none")}
+              className={cn(ADMIN_INPUT_CLASS, "h-11 min-w-0 max-w-full box-border appearance-none")}
               required
             />
           </Field>

@@ -1,9 +1,8 @@
 "use client";
 
-import { IconCaretDown } from "@/components/admin/icons";
 import { ADMIN_INPUT_CLASS } from "@/components/admin/form-styles";
 import { ShimmerRegion } from "@/components/admin/ui/Shimmer";
-import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { AdminSelect, AdminSelectOption } from "@/components/admin/AdminSelect";
 import { editTargetProps } from "@/lib/admin-edit-targets";
 import { statField, rosterTarget } from "./roster-edit-targets";
 import { FIELD_STAT_FIELDS, KEEPER_STAT_FIELDS } from "./rose-city-roster-model";
@@ -17,10 +16,10 @@ export function RosterStatsSection({ playerId, keeper, state }: { playerId: stri
       <p className={styles.help} style={{ margin: 0 }}>Season totals. They add up from match stats; change a total to add the rest by hand. Saved with this player.</p>
       <div className={styles.field}>
         <label htmlFor="roster-stats-season" className={styles.label}>Season</label>
-        <NativeSelect chevronIcon={IconCaretDown} id="roster-stats-season" aria-label="Player season stats season" value={state.selectedId}
+        <AdminSelect id="roster-stats-season" aria-label="Player season stats season" value={state.selectedId}
           disabled={state.loading} onChange={event => void state.changeSeason(event.target.value)}>
-          {state.seasons.map(season => <NativeSelectOption key={season.id} value={season.id}>{season.label}{season.active ? " (Active)" : ""}</NativeSelectOption>)}
-        </NativeSelect>
+          {state.seasons.map(season => <AdminSelectOption key={season.id} value={season.id}>{season.label}{season.active ? " (Active)" : ""}</AdminSelectOption>)}
+        </AdminSelect>
       </div>
       {state.error && <p role="alert" className={styles.alert} style={{ margin: 0 }}>{state.error}</p>}
       <div className={styles.statsSlot} data-field-count={fields.length}>

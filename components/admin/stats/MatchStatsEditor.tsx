@@ -1,6 +1,5 @@
 "use client";
 
-import { IconCaretDown as AdminSelectChevron } from "@/components/admin/icons";
 
 import { useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import { AdminSkeletonRegion } from "@/components/admin/AdminSkeletonRegion";
@@ -9,7 +8,7 @@ import { AdminPageToolbar } from "@/components/admin/AdminPage";
 import { ADMIN_INPUT_CLASS } from "@/components/admin/form-styles";
 import { StatsWorkspace } from "@/components/admin/stats/StatsWorkspace";
 import type { StatsEditorProps, StatsFieldGroup, StatsPlayer, StatsValue } from "@/components/admin/stats/types";
-import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { AdminSelect, AdminSelectOption } from "@/components/admin/AdminSelect";
 import { useSaveState } from "@/components/admin/ui/useSaveState";
 import { useUnsavedGuard } from "@/components/admin/ui/useUnsavedGuard";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -366,14 +365,14 @@ export function MatchStatsEditor({ seasonState, selectedPlayerId, onSelectedPlay
           <label className="block min-w-0 flex-1 font-body text-sm font-medium text-foreground">
             <span className="mb-2 block">Match</span>
             {matchesLoading ? <AdminSkeletonRegion label="Loading matches"><Skeleton className="h-10 w-full" /></AdminSkeletonRegion> :
-              <NativeSelect chevronIcon={AdminSelectChevron} className={ADMIN_INPUT_CLASS}
+              <AdminSelect
                 value={matchBelongsToSeason ? selectedMatch ?? "" : ""}
                 onChange={event => requestScope({ kind: "match", id: event.target.value || null })}
                 disabled={saving || playersPending || playersLoadFailed || Boolean(matchesError) || !selectedSeasonId}>
-                <NativeSelectOption value="">— Select a match —</NativeSelectOption>
+                <AdminSelectOption value="">— Select a match —</AdminSelectOption>
                 {seasonMatches.slice().sort((a, b) => new Date(`${a.date} ${a.time}`).getTime() - new Date(`${b.date} ${b.time}`).getTime()).map(match =>
-                  <NativeSelectOption key={match.id} value={match.id.toString()}>{match.date} · {match.home ? "vs" : "@"} {match.opponent}</NativeSelectOption>)}
-              </NativeSelect>}
+                  <AdminSelectOption key={match.id} value={match.id.toString()}>{match.date} · {match.home ? "vs" : "@"} {match.opponent}</AdminSelectOption>)}
+              </AdminSelect>}
           </label>
         </div>
       </AdminPageToolbar>

@@ -71,7 +71,7 @@ export function CombinedStatsPage() {
       actions={<><SeasonSelect seasons={seasonState.seasons} loading={seasonState.loading}
         value={seasonState.selectedSeasonId} onChange={id => controls.current?.changeSeason(id)}
         label="Season" disabled={saving || switching || seasonState.loading} className={styles.seasonPicker} />
-        <AdminSaveButton state={saveState} onSave={() => controls.current?.save()} /></>} />
+        <AdminSaveButton className={styles.headerSave} state={saveState} onSave={() => controls.current?.save()} /></>} />
     <div className={styles.viewTabs} role="tablist" aria-label="Stats view">
       {VIEWS.map((item, index) => <button key={item.id} type="button" role="tab"
         ref={node => { if (node) tabs.current.set(item.id, node); else tabs.current.delete(item.id); }}

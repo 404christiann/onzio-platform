@@ -7,7 +7,7 @@ import { ADMIN_INPUT_CLASS, ADMIN_LABEL_CLASS } from "@/components/admin/form-st
 import { AdminConfirmDialog } from "@/components/admin/ui/AdminConfirmDialog";
 import { useUnsavedGuard } from "@/components/admin/ui/useUnsavedGuard";
 import { Button } from "@/components/ui/button";
-import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { AdminSelect, AdminSelectOption } from "@/components/admin/AdminSelect";
 import {
   EMPTY_FORM_DRAFT,
   FORM_KIND_LABELS,
@@ -358,29 +358,27 @@ export function FormBuilder({
           </label>
           <label>
             <span className={ADMIN_LABEL_CLASS}>Kind of form</span>
-            <NativeSelect
-              className="min-h-11"
+            <AdminSelect
               value={draft.kind}
               disabled={!editable}
               onChange={(event) => update({ ...draft, kind: event.target.value as FormKind })}
             >
               {FORM_KINDS.map((kind) => (
-                <NativeSelectOption key={kind} value={kind}>{FORM_KIND_LABELS[kind]}</NativeSelectOption>
+                <AdminSelectOption key={kind} value={kind}>{FORM_KIND_LABELS[kind]}</AdminSelectOption>
               ))}
-            </NativeSelect>
+            </AdminSelect>
           </label>
           <label>
             <span className={ADMIN_LABEL_CLASS}>Who signs up</span>
-            <NativeSelect
-              className="min-h-11"
+            <AdminSelect
               value={draft.participant_mode}
               disabled={!editable}
               onChange={(event) => update({ ...draft, participant_mode: event.target.value as ParticipantMode })}
             >
               {PARTICIPANT_MODES.map((participantMode) => (
-                <NativeSelectOption key={participantMode} value={participantMode}>{PARTICIPANT_MODE_LABELS[participantMode]}</NativeSelectOption>
+                <AdminSelectOption key={participantMode} value={participantMode}>{PARTICIPANT_MODE_LABELS[participantMode]}</AdminSelectOption>
               ))}
-            </NativeSelect>
+            </AdminSelect>
           </label>
         </div>
       </BuilderSection>

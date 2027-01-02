@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronRight as AdminLinkArrow, IconCaretDown as AdminSelectChevron } from "@/components/admin/icons";
+import { ChevronRight as AdminLinkArrow } from "@/components/admin/icons";
 import { codeSiteAdminFor } from "@/lib/code-site-admin";
 
 import { useClubContext, useClubId } from "@/components/ClubContextProvider";
@@ -17,7 +17,7 @@ import { ClassicAboutActions, ClassicAboutTools, ClassicAboutValues, ClassicAbou
 import { AboutContentSkeleton } from "@/components/admin/AdminContentSkeletons";
 import { AdminPage, AdminPageHeader, AdminPanel } from "@/components/admin/AdminPage";
 import { ADMIN_INPUT_CLASS, ADMIN_LABEL_CLASS } from "@/components/admin/form-styles";
-import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { AdminSelect, AdminSelectOption } from "@/components/admin/AdminSelect";
 import { Textarea } from "@/components/ui/textarea";
 import AboutPageCanvas, { type AboutCanvasTarget } from "@/components/admin/about/AboutPageCanvas";
 import {
@@ -701,19 +701,17 @@ function AboutEditor({ classic = false }: { classic?: boolean }) {
                       </Field>
                     ) : (
                       <Field label="Button Goes To" flush>
-                        <NativeSelect
+                        <AdminSelect
                           aria-label="Button goes to"
-                          chevronIcon={AdminSelectChevron}
                           value={aboutDraft.closing_cta_href}
                           onChange={(event) => setAboutField("closing_cta_href", event.target.value, "closing")}
-                          className={ADMIN_INPUT_CLASS}
                           disabled={!destinationsLoaded}
                         >
-                          {!destinationAvailable && <NativeSelectOption value={aboutDraft.closing_cta_href} disabled>
+                          {!destinationAvailable && <AdminSelectOption value={aboutDraft.closing_cta_href} disabled>
                             Current link unavailable — choose a page
-                          </NativeSelectOption>}
-                          {availableDestinations.map((option) => <NativeSelectOption key={option.href} value={option.href}>{option.label}</NativeSelectOption>)}
-                        </NativeSelect>
+                          </AdminSelectOption>}
+                          {availableDestinations.map((option) => <AdminSelectOption key={option.href} value={option.href}>{option.label}</AdminSelectOption>)}
+                        </AdminSelect>
                         <p className="font-body mt-1 text-xs text-muted-foreground">
                           {destinationAvailable ? `Selected page: ${aboutDraft.closing_cta_href}` : "Choose a page available to this club before saving."}
                         </p>

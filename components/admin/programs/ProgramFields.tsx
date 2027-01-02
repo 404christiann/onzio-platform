@@ -4,9 +4,9 @@ import { AdminDialogSection } from "@/components/admin/ui/AdminDialog";
 import { AdminImageField } from "@/components/admin/ui/AdminImageField";
 import { adminImageRules } from "@/components/admin/ui/adminImageFiles";
 import { AdminPanel } from "@/components/admin/AdminPage";
-import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { AdminSelect, AdminSelectOption } from "@/components/admin/AdminSelect";
 import { Textarea } from "@/components/ui/textarea";
-import { X as AdminRemoveIcon, ChevronUp as AdminOrderUp, ChevronDown as AdminOrderDown, IconCaretDown as AdminSelectChevron } from "@/components/admin/icons";
+import { X as AdminRemoveIcon, ChevronUp as AdminOrderUp, ChevronDown as AdminOrderDown } from "@/components/admin/icons";
 import { ADMIN_INPUT_CLASS, ADMIN_LABEL_CLASS } from "@/components/admin/form-styles";
 import { PROGRAM_MEDIA_LIMITS, PROGRAM_REGISTRATION_LIMITS } from "@/lib/program-content";
 import { MEDIA_RULES, mediaTypesLabel } from "@/lib/media-rules";
@@ -154,10 +154,10 @@ export function ProgramFields({ editor, section, disabled = false }: { editor: P
 
               <div className="mt-7 grid gap-5 border-t border-border pt-7 sm:grid-cols-2">
                 <FormField label="Layout variant">
-                  <NativeSelect chevronIcon={AdminSelectChevron} value={draft.layoutVariant} onChange={(event) => updateDraft("layoutVariant", event.target.value as ProgramDraft["layoutVariant"])}>
-                    <NativeSelectOption value="statement_band">Statement band</NativeSelectOption>
-                    <NativeSelectOption value="detail_focus">Detail focus</NativeSelectOption>
-                  </NativeSelect>
+                  <AdminSelect value={draft.layoutVariant} onChange={(event) => updateDraft("layoutVariant", event.target.value as ProgramDraft["layoutVariant"])}>
+                    <AdminSelectOption value="statement_band">Statement band</AdminSelectOption>
+                    <AdminSelectOption value="detail_focus">Detail focus</AdminSelectOption>
+                  </AdminSelect>
                 </FormField>
                 <div className="rounded-lg border border-border p-3"><span className={ADMIN_LABEL_CLASS}>Visibility</span><p className="mt-2 font-body text-sm text-muted-foreground">{draft.status === "active" ? "Active — visible publicly" : "Hidden — admin only"}. Change visibility in the Visibility section.</p></div>
               </div>
@@ -240,12 +240,12 @@ export function ProgramFields({ editor, section, disabled = false }: { editor: P
 
                   {formChoice && <div className="mt-5">
                     <FormField label="Sign-up form">
-                      <NativeSelect chevronIcon={AdminSelectChevron} value={draft.registrationFormId ?? ""} onChange={(event) => updateDraft("registrationFormId", event.target.value || null)}>
-                        <NativeSelectOption value="">No sign-up form, use the button link below</NativeSelectOption>
+                      <AdminSelect value={draft.registrationFormId ?? ""} onChange={(event) => updateDraft("registrationFormId", event.target.value || null)}>
+                        <AdminSelectOption value="">No sign-up form, use the button link below</AdminSelectOption>
                         {signupFormChoices(signupFormOptions, draft.registrationFormId).map((form) => (
-                          <NativeSelectOption key={form.id} value={form.id}>{form.label}</NativeSelectOption>
+                          <AdminSelectOption key={form.id} value={form.id}>{form.label}</AdminSelectOption>
                         ))}
-                      </NativeSelect>
+                      </AdminSelect>
                     </FormField>
                     <p className="mt-2 font-body text-xs leading-5 text-muted-foreground">
                       The button opens this form while it is open, and says Full when every spot is taken. Visitors don&apos;t see a draft or closed form.

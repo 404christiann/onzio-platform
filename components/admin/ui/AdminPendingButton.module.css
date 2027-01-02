@@ -1,5 +1,4 @@
 .button {
-  min-inline-size: min(172px, 100%);
   max-inline-size: 100%;
 }
 

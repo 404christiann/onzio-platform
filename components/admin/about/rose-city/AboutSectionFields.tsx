@@ -1,5 +1,6 @@
 "use client";
 
+import { AdminSelect, AdminSelectOption } from "@/components/admin/AdminSelect";
 import { useId, type ReactNode } from "react";
 import { EditorField, kit } from "@/components/admin/cinematic-editor/CinematicEditorKit";
 import { IconCaretDown, IconCaretUp } from "@/components/admin/icons";
@@ -62,11 +63,11 @@ function Destination({ api, error }: { api: AboutFieldsApi; error?: string }) {
   return <div className={styles.fieldWrap} {...editTargetProps(ABOUT_TARGETS.closingDestination)}>
     <div className={kit.field}>
       <label htmlFor={id}>Button goes to</label>
-      <select id={id} value={href} disabled={locked || !destinations.loaded} aria-invalid={error ? true : undefined} aria-describedby={error ? `${id}-error` : undefined}
+      <AdminSelect id={id} value={href} disabled={locked || !destinations.loaded} aria-invalid={error ? true : undefined} aria-describedby={error ? `${id}-error` : undefined}
         onChange={event => api.setAbout(draft => ({ ...draft, closing_cta_href: event.target.value }))}>
-        {!destinations.available && <option value={href} disabled>{href ? `Current link unavailable (${href}). Choose a page` : "Choose a page"}</option>}
-        {destinations.options.map(option => <option key={option.href} value={option.href}>{option.label} · {option.href}</option>)}
-      </select>
+        {!destinations.available && <AdminSelectOption value={href} disabled>{href ? `Current link unavailable (${href}). Choose a page` : "Choose a page"}</AdminSelectOption>}
+        {destinations.options.map(option => <AdminSelectOption key={option.href} value={option.href}>{option.label} · {option.href}</AdminSelectOption>)}
+      </AdminSelect>
       <span className={kit.hint}>Pages in your website menu that this button can link to.</span>
     </div>
     {error && <ValidationMessage id={`${id}-error`} live="polite">{error}</ValidationMessage>}

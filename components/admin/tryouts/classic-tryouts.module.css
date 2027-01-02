@@ -3,7 +3,9 @@
 .actions { justify-content: flex-end; }
 .action, .danger { min-height: 44px; font-family: var(--font-body); font-size: 14px; font-weight: 600; text-transform: none; letter-spacing: normal; }
 .save { min-width: 150px; }
-.actions > .save { block-size: auto; min-block-size: 38px; }
+.actions > .save { block-size: auto; min-block-size: 38px; min-inline-size: 150px; }
+.actions > .action { min-height: 38px; }
+@media (max-width: 767px) { .actions > .save { min-block-size: 44px; } .actions > .action { min-height: 44px; } }
 .toolbar { justify-content: space-between; margin-bottom: 12px; padding: 12px 16px; border: 1px solid hsl(var(--border)); border-radius: 12px; background: hsl(var(--card)); }
 .toolbar p { margin: 0; color: hsl(var(--muted-foreground)); font: 13px/1.5 var(--font-body); }
 .toolbar strong { color: hsl(var(--foreground)); }

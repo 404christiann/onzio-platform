@@ -1,5 +1,6 @@
 "use client";
 
+import { AdminSelect, AdminSelectOption } from "@/components/admin/AdminSelect";
 import Link from "next/link";
 import { useId, useState, type ReactNode } from "react";
 import { IconDelete } from "@/components/admin/icons";
@@ -80,11 +81,11 @@ function PhoneMapControl({ api }: { api: FoothillFieldsApi }) {
   return <div className={styles.cropWrap} data-phone-map-control="">
     <div className={kit.field}>
       <label htmlFor={`${base}-layout`}>Display the map</label>
-      <select id={`${base}-layout`} disabled={locked} value={draft.phoneMapLayout}
+      <AdminSelect id={`${base}-layout`} disabled={locked} value={draft.phoneMapLayout}
         onChange={event => { setError(""); update(content => { content.phoneMapLayout = event.target.value as "full" | "split"; }); }}>
-        <option value="full">Show the full image</option>
-        <option value="split">Show a route card, then a walking map</option>
-      </select>
+        <AdminSelectOption value="full">Show the full image</AdminSelectOption>
+        <AdminSelectOption value="split">Show a route card, then a walking map</AdminSelectOption>
+      </AdminSelect>
       <span className={kit.hint}>Replacement maps start as a full image. Choose two parts only when your artwork contains a separate route card and walking map.</span>
     </div>
     {error && <ValidationMessage live="assertive">{error}</ValidationMessage>}

@@ -3,18 +3,18 @@
 .headerButton, .editButton {
   display: inline-flex; align-items: center; justify-content: center; flex: none;
   min-height: 38px; padding: 0 13px; border: 1px solid hsl(var(--border));
-  border-radius: 9px; background: hsl(var(--card)); color: hsl(var(--foreground));
-  font-size: 13px; font-weight: 600;
+  border-radius: 10px; background: hsl(var(--card)); color: hsl(var(--foreground));
+  font-size: 14px; font-weight: 600;
 }
+@media (max-width: 767px) { .headerButton { min-height: 44px; } }
 .headerButton:hover, .editButton:hover { background: hsl(var(--accent)); }
-.headerButton:focus-visible, .editButton:focus-visible, .season select:focus-visible,
+.headerButton:focus-visible, .editButton:focus-visible,
 .field input:focus-visible, .field textarea:focus-visible, .checkbox input:focus-visible {
   outline: 2px solid hsl(var(--ring)); outline-offset: 2px;
 }
 .headerButton:disabled, .editButton:disabled { opacity: .5; cursor: default; }
 .loadedLayout { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 .season { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; min-height: 44px; font-size: 13px; font-weight: 600; }
-.season select { min-height: 44px; max-width: 100%; padding: 0 34px 0 12px; border: 1px solid hsl(var(--border)); border-radius: 10px; background: hsl(var(--card)); color: hsl(var(--foreground)); font-size: 13px; }
 .note { margin: 0; color: hsl(var(--muted-foreground)); font-size: 12px; line-height: 1.65; overflow-wrap: anywhere; }
 .tableWrap { min-width: 0; overflow: hidden; border: 1px solid hsl(var(--border)); border-radius: 12px; background: hsl(var(--card)); }
 .table { width: 100%; table-layout: fixed; border-collapse: collapse; text-align: left; font-size: 13px; }
