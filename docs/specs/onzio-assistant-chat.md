@@ -396,9 +396,8 @@ checks, which use recorded answers and need no key.
 ### After release
 
 Counts and [times](#how-fast-it-has-to-be) only, in the analytics we have: card shown, asked, out of scope, did not fit,
-failed, applied, undone, and how many cards a request led to. Never any words. A
-first club uses it for two weeks before a second gets it. We look at how many cards are applied and how many are undone
-soon after.
+failed, applied, undone, and how many cards a request led to. Never any words. A first club uses it for two weeks before a
+second gets it. We look at how many cards are applied and how many are undone soon after.
 
 
 ## Limits and workarounds, checked
@@ -435,13 +434,12 @@ One PR each, each with its own review. Each stops for `go` before anything reach
 
 **C1. Understanding.** The Anthropic SDK; `lib/assistant/chat/` with the instructions, the data sent, the answer shape and
 the translation into picks; a place for a new question in the change object; the test set and its runner, which also times
-the model. No route, so it cannot be reached. **If no model passes, we stop
-here,** having spent little and changed nothing for clubs.
+the model. No route, so it cannot be reached. **If no model passes, we stop here,** having spent little and changed nothing
+for clubs.
 
 **C2. Chat.** The chat route; the step from picks to card moved to the server; the counter table and its server-only
-functions, called through the app layer; the time each step takes; the new screen;
-the fallback; the weekday, link and status on the card; the lists removed. The migration only adds, so the live build is not
-affected. The switch `signups_assistant` is off by default, and turning it on needs a separate `go`.
+functions, called through the app layer; the time each step takes; the new screen; the fallback; the weekday, link and
+status on the card; the lists removed. The migration only adds, so the live build is not affected. The switch `signups_assistant` is off by default, and turning it on needs a separate `go`.
 
 **C3. Talking.** The button, live words on screen, the route that hands out the pass, and the microphone limit, added to
 the same counter. Thirty test requests are read aloud by two people, on an iPhone, an Android phone and a laptop, to each
@@ -461,7 +459,8 @@ final words.
 - The chat route: each gate; a message with contact details never reaches the model; a limit reached; two messages
   racing for the last of a limit; a timeout; a refusal; no key.
 - A chat message never writes a form. The only row it adds to the action log is the card's, as a preview does today.
-- Architecture: chat code cannot import the form writes, the log or a database client. The SDK never reaches the browser.
+- Architecture: `lib/assistant/chat/` cannot import the form writes, the log or a database client; the route reads the log
+  through today's log service. The SDK never reaches the browser.
 - No words from staff in logs, analytics or errors, including when the model call throws.
 - Browser run: request, question, card, Apply, Undo; six cards in a row, stopping after two; a form changed
   meanwhile; AI down; keyboard and screen reader; 390 and 1440 pixels wide.
