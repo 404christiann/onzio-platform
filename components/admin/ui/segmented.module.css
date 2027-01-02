@@ -27,7 +27,8 @@
   cursor: pointer;
 }
 
-.option[aria-pressed="true"] {
+.option[aria-pressed="true"],
+.option[aria-selected="true"] {
   background: hsl(var(--card));
   color: hsl(var(--foreground));
   box-shadow: 0 1px 2px hsl(var(--foreground) / .15);
@@ -57,5 +58,13 @@
 @media (max-width: 767px) {
   .option {
     min-block-size: 44px;
+  }
+}
+
+/* Four choices with counts stay on one row on a phone. */
+@media (max-width: 479px) {
+  .option {
+    gap: 4px;
+    padding-inline: 8px;
   }
 }
