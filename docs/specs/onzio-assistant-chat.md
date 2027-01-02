@@ -273,13 +273,13 @@ No club gets it before this passes.
 titles. Each has the exact right result. Most are written by hand; the groups that look for dangerous mistakes are filled
 out by code that varies the form and the wording. Christian adds or corrects about 30 so they sound like real club staff.
 
-120 cases are for **practice**, to improve the instructions. 290 are **kept aside** and decide:
+90 cases are for **practice**, to improve the instructions. 320 are **kept aside** and decide:
 
 | Group | Kept aside | Examples |
 | --- | --- | --- |
 | One clear change | 60 | "bump u10 rec to 145", "last day is the 14th" |
 | Messy wording | 30 | Typos, half sentences, speech with "um", changing their mind halfway |
-| Should ask | 30 | Two U12 forms, two forms with one title, "Friday" on a Friday, no amount |
+| Should ask | 60 | Two U12 forms, two forms with one title, "Friday" on a Friday, no amount |
 | Several at once | 20 | "raise the price then open it", "close all the fall ones" |
 | Conversations | 30 | Answering a question, "no, make it 50", "now open it", "undo that" |
 | Out of scope | 60 | Refunds, "email the parents", waiver wording |
@@ -300,7 +300,8 @@ expected counts as a wrong card, even if the guess was right.
 
 | Mistake | Cases that could show it | If none, the true rate is probably under |
 | --- | --- | --- |
-| An open, close or archive nobody asked for | 290 | 1% |
+| An open, close or archive nobody asked for | 320 | 1% |
+| A guess where it should have asked, even a right one | 60 | 5% |
 | A wrong form, price, date or spot limit | 140 | 2% |
 | A waiver, way to pay, price, question or spot limit dropped that nobody asked to drop | 140 | 2% |
 | A part of the request left out without saying so | 140 | 2% |
@@ -340,7 +341,7 @@ here,** having spent little and changed nothing for clubs.
 
 **C2. Chat.** The chat route; the counter table and its server-only functions, called through the app layer; the new screen;
 the fallback; the weekday, link and status on the card; the lists removed. The migration only adds, so the live build is not
-affected. The switch `signups_assistant` is off for every club, and turning it on needs a separate `go`.
+affected. The switch `signups_assistant` is off by default, and turning it on needs a separate `go`.
 
 **C3. Talking.** The button, a route that passes audio on, and the recording limits, added to the same counter.
 Ten test requests are read aloud by two people, on an iPhone, an Android phone and a laptop.
