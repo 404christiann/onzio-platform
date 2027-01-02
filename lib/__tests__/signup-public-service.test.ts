@@ -275,26 +275,35 @@ async function expectSignupError(promise: Promise<unknown>, code: string) {
 describe("loadLinkedSignupForms", () => {
   const load = (formIds: string[], clubId = CLUB_A) => loadLinkedSignupForms(clubId, formIds, fakeClient);
 
-  it("returns only what the program and tryout pages show, for open forms of this club", async () => {
+  it("returns only what the program and tryout pages show, for this club's forms, and nothing of a draft", async () => {
     const ids = (db.tables.forms as Row[]).map((form) => form.id as string);
     expect(Object.fromEntries(await load(ids))).toEqual({
       [FORM_FREE]: { id: FORM_FREE, slug: "spring-camp", amountsCents: [], full: false },
       [FORM_PAID]: { id: FORM_PAID, slug: "summer-league", amountsCents: [12_500], full: false },
+      // Archived, and closed by hand: nothing but that they are closed.
+      "f0000000-0000-4000-8000-000000000004": { id: "f0000000-0000-4000-8000-000000000004", state: "closed" },
+      "f0000000-0000-4000-8000-000000000005": { id: "f0000000-0000-4000-8000-000000000005", state: "closed" },
     });
   });
 
-  it("leaves out a form before its open date or past its close date, whatever its stored status", async () => {
+  it("says when a form opens before its open date, and closed past its close date, whatever its stored status", async () => {
     const free = (db.tables.forms as Row[]).find((form) => form.id === FORM_FREE)!;
     const [past, future] = [new Date(Date.now() - 60_000).toISOString(), new Date(Date.now() + 60_000).toISOString()];
-    for (const [opens_at, closes_at, listed] of [[past, future, true], [future, null, false], [null, past, false]] as const) {
+    const open = { id: FORM_FREE, slug: "spring-camp", amountsCents: [], full: false };
+    for (const [opens_at, closes_at, shown] of [
+      [past, future, open],
+      // With what the page shows once it opens, because a cached page can outlive that moment.
+      [future, null, { id: FORM_FREE, state: "scheduled", opensAt: future, onceOpen: open }],
+      [null, past, { id: FORM_FREE, state: "closed" }],
+    ] as const) {
       Object.assign(free, { opens_at, closes_at });
-      expect((await load([FORM_FREE])).has(FORM_FREE)).toBe(listed);
+      expect((await load([FORM_FREE])).get(FORM_FREE)).toEqual(shown);
     }
   });
 
   it("is full once confirmed spots and holds reach the limit", async () => {
     (db.tables.forms as Row[]).find((form) => form.id === FORM_PAID)!.capacity = 2;
-    expect((await load([FORM_PAID])).get(FORM_PAID)?.full).toBe(true);
+    expect((await load([FORM_PAID])).get(FORM_PAID)).toMatchObject({ full: true });
   });
 
   it("asks the database nothing when no form is linked", async () => {
@@ -565,6 +574,29 @@ describe("submitPublicSignup", () => {
       body: { signupId: SIGNUP, alreadyExisted: true, spotStatus: "pending_payment", statusUrl: null, paymentAction: { kind: "none" } },
     });
     expect(sendEmail).not.toHaveBeenCalled();
+  });
+
+  it("returns the saved sign-up to a retry after the form closed, changed or was archived", async () => {
+    db.tables.signups = [{ club_id: CLUB_A, id: SIGNUP, form_id: FORM_FREE, submission_id: SUBMISSION, spot_confirmed_at: NOW }];
+    const free = (db.tables.forms as Row[]).find((form) => form.id === FORM_FREE)!;
+    const past = new Date(Date.now() - 60_000).toISOString();
+    for (const change of [{ closes_at: past }, { status: "closed" }, { archived_at: NOW }, { slug: "a-new-link" }]) {
+      Object.assign(free, { closes_at: null, status: "open", archived_at: null, slug: "spring-camp" }, change);
+      // The answers no longer have to fit the form either: they were checked when the family signed up.
+      expect(await submit({ ...FREE_REQUEST, answers: {}, inlineWaivers: [] }), JSON.stringify(change)).toEqual({
+        httpStatus: 200,
+        body: { signupId: SIGNUP, alreadyExisted: true, spotStatus: "confirmed", statusUrl: null, paymentAction: { kind: "none" } },
+      });
+    }
+    expect(db.rpc).not.toHaveBeenCalled();
+    expect(sendEmail).not.toHaveBeenCalled();
+  });
+
+  it("refuses a submission id saved for another form, and finds none saved by another club", async () => {
+    db.tables.signups = [{ club_id: CLUB_A, id: SIGNUP, form_id: FORM_PAID, submission_id: SUBMISSION, spot_confirmed_at: NOW }];
+    await expectSignupError(submit(FREE_REQUEST), "SUBMISSION_CONFLICT");
+    db.tables.signups = [{ club_id: CLUB_B, id: SIGNUP, form_id: FORM_FREE, submission_id: SUBMISSION, spot_confirmed_at: NOW }];
+    expect((await submit(FREE_REQUEST)).httpStatus).toBe(201);
   });
 
   it("keeps the signup when the confirmation email fails or throws", async () => {

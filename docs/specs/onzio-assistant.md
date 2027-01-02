@@ -120,8 +120,10 @@ type SettingsChange =
 3. Build the exact RPC request. For settings that is the full `save_form` request at the loaded revision.
 4. Compute the card by comparing the loaded form with **that request**, not with what staff asked for, so side
    effects show up.
-5. Store the request, the change, the RPC request, the card, `before_revision` and two new operation ids,
-   one for Apply and one for Undo. Return the card and the action id.
+5. Store the request, the change, the RPC request, the card and `before_revision`. The database makes two new
+   operation ids, one for Apply and one for Undo. Return the card and the action id.
+
+A card with a failed publish check is returned without an action id and is not stored: there is nothing to apply.
 
 If someone saves between the reads in step 1, the card could mix two versions. The form row, with its revision,
 is read first, so Apply then fails with `PT409` instead of saving the mix.
@@ -177,7 +179,8 @@ undo.
   no longer be undone from the assistant. Version history in the builder still can.
 - **The restored form could be public, now or later:** the server answers `REOPEN_CONFIRMATION_REQUIRED` until the
   request carries `confirmReopen: true`. It asks whenever the version being restored is open and not archived, and
-  its status, archived state, `opens_at` or `closes_at` differs from the form as it is now.
+  its status, archived state, `opens_at` or `closes_at` differs from the form as it is now, or it has a higher spot
+  limit or none. Raising the limit reopens a full form, and a form can fill up at any moment.
   - This covers an immediate reopen and a restored future `opens_at`, which would make the form public later.
   - It does not matter whether families could sign up at that moment. A form whose linked program is closed still
     needs the confirm, because it can go public when the program reopens.
@@ -250,6 +253,14 @@ Called only by `assistant-log-service.ts`. They never write a form.
   So a repaired event names the right person and time, whoever triggers the repair. For `conflicted` it requires
   that there is no Apply receipt and that the form has moved past `before_revision`; the actor is the caller.
 
+- **`sync_assistant_actions`** records one club's missing events from their receipts, when staff open the history.
+  The history lists the last 50 cards that were applied or met a conflict. Cards nobody applied are left out.
+- **`read_form_version`** returns what decides whether families can sign up (link, status, dates, spot limit) at one saved
+  revision. Undo needs it for the confirm. The snapshots are in a schema the API does not serve, so the app cannot
+  read the table. It is called from `forms-service.ts`, with the other form reads.
+- **`list_form_versions`** returns the newest 50 saved revisions of a form, for the builder's version history. That
+  panel used to read the table through the API and never loaded, for the same reason.
+
 ### If the server stops between the write and the log
 
 The form write and its log event are two calls, a direct result of the app-layer rule. The gap closes itself,
@@ -314,6 +325,8 @@ form is due to close, with the existing `closed_at`, when it was really closed.
   two apart, the programs and tryouts part of `form_accepting` becomes its own function, `form_links_accepting`.
 - Program and tryout pages must read the dates too. They are cached, so a "Register" button can linger for a
   while; the form page behind it already says closed.
+  On the open date it goes the other way: the cached page carries both versions, and the visitor's browser
+  switches to the button once the moment has passed (`components/sites/OnceOpen.tsx`).
 - Unpaid sign-ups can still pay after the close date, as they can after a manual close today.
 - Snapshots include the dates. Restoring an older snapshot clears them, which is right: that version had none.
 
@@ -401,6 +414,7 @@ migration sets a 5 second `lock_timeout` and rolls back rather than queue behind
   - an immediate reopen: undoing a close, and undoing an archive
   - a restored future `opens_at`: undoing a close, and undoing a change that cleared or moved the date
   - a restored later or empty `closes_at`
+  - a restored higher or removed spot limit, which reopens a full form
   - a form whose linked program is closed at that moment
 
   And no confirm for a title change, or when the restored `closes_at` has passed.

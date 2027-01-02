@@ -28,7 +28,7 @@ import { submitPageSave } from "@/lib/page-editor-save";
 import { capturePageEditorFocus } from "@/lib/page-editor-focus";
 import { mapTryout } from "@/lib/queries";
 import { compareTryoutsByDate } from "@/lib/sign-up-state";
-import { offersSignupFormChoice, signupFormChoices } from "@/lib/signups/linked-form-choices";
+import { offersSignupFormChoice, previewLinkedForm, signupFormChoices } from "@/lib/signups/linked-form-choices";
 import { emptyTryoutDraft, emptyTryoutsPageDraft, buildTryoutsPageMutationPayload,
   moveTryout, tryoutDraftToRow, tryoutsPageToDraft, validateTryoutDraft, validateTryoutsPageDraft,
   type TryoutDraft, type TryoutValidationErrors, type TryoutsPageDraft,
@@ -364,7 +364,7 @@ export default function ClassicTryoutsPageEditor({ policy }: { policy: { showPro
 
   const previewTryouts = events.filter((event) => !event.signUp?.hidden).map((event) =>
     mapTryout({ ...tryoutDraftToRow({ ...event, id: event.id ?? event.clientKey }), ...(event.signUp ?? {}) },
-      contactEmail, event.registrationFormId ? confirmed?.signupForms?.open[event.registrationFormId] : undefined, today))
+      contactEmail, previewLinkedForm(confirmed?.signupForms, event.registrationFormId), today))
     .sort(compareTryoutsByDate);
   const previewPageContent = resolveTryoutsPageContent(buildTryoutsPageMutationPayload(pageCopy));
   const errorFor = selectedEvent ? eventErrors[selectedEvent.clientKey] ?? {} : {};
@@ -407,7 +407,7 @@ export default function ClassicTryoutsPageEditor({ policy }: { policy: { showPro
     </div>
     <div className={styles.canvas} data-admin-loading-region="" data-phase={phase.phase} aria-busy={phase.phase !== "content"} data-tryouts-classic-canvas="">
       <div className={styles.preview} data-tryouts-preview-content="" data-hidden={!phase.showContent || undefined} aria-hidden={!phase.showContent || undefined} inert={!phase.showContent}>
-        <ScaledTryoutsPreview tryouts={previewTryouts} clubName={club.name} contactEmail={contactEmail}
+        <ScaledTryoutsPreview timeZone={timeZone} tryouts={previewTryouts} clubName={club.name} contactEmail={contactEmail}
           content={previewPageContent} phone={phone} selected={selected} onSelect={select} />
       </div>
       {phase.showSkeleton && <div className={styles.skeleton} data-admin-skeleton-layer="" role="status" aria-label="Loading tryout events" aria-hidden={phase.phase === "crossfade" || undefined}>

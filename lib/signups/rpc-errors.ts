@@ -49,6 +49,9 @@ export const SIGNUPS_RPC_ERROR_STATUS = {
   WAIVER_REQUEST_REPLAYED: 409,
   REMINDER_NOT_APPLICABLE: 422,
   REMINDER_COOLDOWN_ACTIVE: 429,
+  INVALID_ASSISTANT_REQUEST: 400,
+  ASSISTANT_ACTION_NOT_FOUND: 404,
+  ASSISTANT_OUTCOME_UNPROVEN: 409,
 } as const satisfies Record<string, number>;
 
 export type SignupsRpcErrorCode = keyof typeof SIGNUPS_RPC_ERROR_STATUS;
@@ -99,6 +102,20 @@ export const SIGNUPS_ERROR_MESSAGES: Readonly<Record<string, string>> = {
   REMINDER_NOT_APPLICABLE: "A reminder does not apply to this sign-up right now.",
   REMINDER_COOLDOWN_ACTIVE: "A reminder was just sent. Wait a few minutes before sending another.",
   INVALID_SIGNUP_ACTION_REQUEST: "Check the details and try again.",
+  SIGNUPS_ASSISTANT_DISABLED: "The Onzio assistant is not turned on for this club.",
+  INVALID_ASSISTANT_REQUEST: "Check the change and try again.",
+  ASSISTANT_ACTION_NOT_FOUND: "This change is no longer available. Start a new one.",
+  ASSISTANT_ACTION_NOT_YOURS: "Only the person who previewed this change can apply it.",
+  ASSISTANT_ACTION_NOT_APPLIED: "This change was not applied, so there is nothing to undo.",
+  ASSISTANT_OUTCOME_UNPROVEN: "This change could not be confirmed. Check again.",
+  ASSISTANT_NOTHING_TO_CHANGE: "Nothing to change. The form is already like that.",
+  ASSISTANT_CONFLICT: "This form changed since the preview.",
+  ASSISTANT_UNDO_CONFLICT: "This form changed after that, so it can't be undone here. Preview a new change instead.",
+  ASSISTANT_UNCONFIRMED: "We couldn't confirm this. Check again.",
+  REOPEN_CONFIRMATION_REQUIRED: "Undoing this can let families sign up again, now or later. Confirm to continue.",
+  FORM_TAKES_NO_PAYMENT: "Turn on payment in the form builder first.",
+  QUESTION_NOT_FOUND: "That question is no longer on the form.",
+  QUESTION_IS_CORE: "Every form needs this question, from everyone who signs up. It can be reworded but not removed.",
   FORM_SLUG_TAKEN:"Another form already uses this web address. Choose a different one.",
   PROVIDER_METHOD_EXISTS: "This club already has that payment provider set up.",
   CONFLICT: "This change conflicts with existing data. Reload the page and try again.",
@@ -121,13 +138,14 @@ const UNIQUE_CONSTRAINT_CODES: ReadonlyArray<readonly [constraint: string, code:
 // SQLSTATEs for a value the database refused: check, not-null, invalid text, invalid parameter.
 const INVALID_VALUE_SQLSTATES = new Set(["23514", "23502", "22P02", "22023", "22001", "22003"]);
 
-export type SignupsInvalidCode = "INVALID_FORM_REQUEST" | "INVALID_PAYMENT_METHOD_REQUEST" | "INVALID_SIGNUP_ACTION_REQUEST";
+export type SignupsInvalidCode = "INVALID_FORM_REQUEST" | "INVALID_PAYMENT_METHOD_REQUEST" | "INVALID_SIGNUP_ACTION_REQUEST" | "INVALID_ASSISTANT_REQUEST";
 
 // A P0002 (no data found) raised without its own contract code, per endpoint family.
 const NOT_FOUND_CODE: Record<SignupsInvalidCode, string> = {
   INVALID_FORM_REQUEST: "FORM_NOT_FOUND",
   INVALID_PAYMENT_METHOD_REQUEST: "PAYMENT_METHOD_NOT_FOUND",
   INVALID_SIGNUP_ACTION_REQUEST: "SIGNUP_NOT_FOUND",
+  INVALID_ASSISTANT_REQUEST: "ASSISTANT_ACTION_NOT_FOUND",
 };
 
 /**

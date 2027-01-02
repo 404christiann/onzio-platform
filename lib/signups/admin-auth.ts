@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { readAdminPortal, type AdminPortalSettings } from "@/lib/admin-portal";
-import { SIGNUPS_V2_FLAG } from "@/lib/admin-route-manifest";
+import { SIGNUPS_ASSISTANT_FLAG, SIGNUPS_V2_FLAG } from "@/lib/admin-route-manifest";
 import { canMutateClubContent } from "@/lib/admin-tab-page";
 import { requireFreshClubSession } from "@/lib/auth-session";
 import { getClubContext, type ClubContext } from "@/lib/club-context";
@@ -34,6 +34,8 @@ export type SignupsAdminAuthorizationOptions = {
    * settle payments (assert_signups_admin) even while content editing is paused.
    */
   requireSameOrigin?: boolean;
+  /** The Onzio assistant's routes: also need admin_flags.signups_assistant (off answers 404). */
+  requireAssistant?: boolean;
 };
 
 const NO_STORE = { "Cache-Control": "no-store" } as const;
@@ -44,6 +46,12 @@ export function signupsJson(body: unknown, status = 200): NextResponse {
 
 export function signupsFailure(code: string, status: number): NextResponse {
   return signupsJson({ error: { code, message: signupsErrorMessage(code) } }, status);
+}
+
+/** A refused write. `issues`, when given, name the parts of the form to fix. */
+export function signupsWriteFailure(failure: { code: string; status: number; issues?: readonly unknown[] }): NextResponse {
+  const { code, status, issues } = failure;
+  return signupsJson({ error: { code, message: signupsErrorMessage(code), ...(issues ? { issues } : {}) } }, status);
 }
 
 function isCrossSite(request: Request): boolean {
@@ -89,6 +97,9 @@ export async function requireSignupsAdminAuthorization(
 
   const portal = await readAdminPortal(supabase, club.id);
   if (portal.flags[SIGNUPS_V2_FLAG] !== true) return deny("SIGNUPS_V2_DISABLED", 404);
+  if (options.requireAssistant && portal.flags[SIGNUPS_ASSISTANT_FLAG] !== true) {
+    return deny("SIGNUPS_ASSISTANT_DISABLED", 404);
+  }
 
   return { ok: true, context: { supabase, userId, club, portal } };
 }

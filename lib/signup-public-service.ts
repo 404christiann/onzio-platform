@@ -41,7 +41,7 @@ import {
 } from "@/lib/signups/public-tokens";
 import { countSpotsTaken, readLinkedSignupForms } from "@/lib/signups/linked-forms";
 import { spotsChanged } from "@/lib/signups/spots-changed";
-import type { LinkedSignupForm } from "@/lib/sign-up-state";
+import type { LinkedForm } from "@/lib/sign-up-state";
 import { createServiceRoleClient } from "@/lib/supabase-service-role";
 import { hashWaiverContent } from "@/lib/waiver-tokens";
 
@@ -362,15 +362,16 @@ export async function loadPublicSignupForm(input: {
 }
 
 /**
- * The open sign-up forms that a club's programs or tryouts link to, by id: slug, prices and whether
- * the form is full. onzio.forms has no public read policy, so the public pages get this summary from
- * here instead. It holds nothing about a person and is the same for every visitor.
+ * The sign-up forms that a club's programs or tryouts link to, by id: slug, prices and whether an open one is
+ * full, and only "closed" or the open date for the others. A draft is left out. onzio.forms has no public read
+ * policy, so the public pages get this summary from here instead. It holds nothing about a person and is the
+ * same for every visitor.
  */
 export async function loadLinkedSignupForms(
   clubId: string,
   formIds: readonly string[],
   client?: SignupPublicServiceClient,
-): Promise<ReadonlyMap<string, LinkedSignupForm>> {
+): Promise<ReadonlyMap<string, LinkedForm>> {
   if (formIds.length === 0) return new Map();
   return readLinkedSignupForms(serviceSchema(client), clubId, formIds);
 }
@@ -487,8 +488,42 @@ type EmailPaymentMethod = { label: string; instructions: string | null; linkUrl:
 export type SubmitPublicSignupResult ={ httpStatus: 200 | 201; body: SubmitSignupResponse };
 
 /**
+ * The answer to a submission that is already saved, or null when it is new. Nothing about the form is checked
+ * first: it may have closed, or changed its questions, price or waiver, since the family signed up.
+ */
+async function findSavedSubmission(
+  onzio: Onzio,
+  clubId: string,
+  request: SubmitSignupRequest,
+): Promise<SubmitPublicSignupResult | null> {
+  const saved = readOne<{ id: string; form_id: string; spot_confirmed_at: string | null }>(
+    await onzio
+      .from("signups")
+      .select("id,form_id,spot_confirmed_at")
+      .eq("club_id", clubId)
+      .eq("submission_id", request.submissionId)
+      .maybeSingle(),
+  );
+  if (!saved) return null;
+  // onzio.submit_signup refuses a submission id used on another form. A link that changed since is fine.
+  const form = await loadFormBySlug(onzio, clubId, request.formSlug);
+  if (form && form.id !== saved.form_id) failSignup("SUBMISSION_CONFLICT");
+  return alreadySignedUp(saved.id, saved.spot_confirmed_at);
+}
+
+function alreadySignedUp(signupId: string, spotConfirmedAt: string | null): SubmitPublicSignupResult {
+  const spotStatus = spotConfirmedAt !== null ? "confirmed" : "pending_payment";
+  // Only the hash of the first token is stored, so no status link can be shown again.
+  return {
+    httpStatus: 200,
+    body: { signupId, alreadyExisted: true, spotStatus, statusUrl: null, paymentAction: { kind: "none" } },
+  };
+}
+
+/**
  * Validates a public submission against the open form and records it through onzio.submit_signup.
- * A replayed submissionId returns the stored signup (200) without a status link or a second email.
+ * A replayed submissionId returns the stored signup (200) without a status link or a second email,
+ * even after the form has closed.
  */
 export async function submitPublicSignup(input: {
   clubId: string;
@@ -504,6 +539,9 @@ export async function submitPublicSignup(input: {
   const onzio = serviceSchema(input.client);
   const providers = input.paymentProviders ?? signupPaymentProviders;
   const sendEmail = input.sendConfirmationEmail ?? sendSignupConfirmationEmail;
+
+  const saved = await findSavedSubmission(onzio, clubId, request);
+  if (saved) return saved;
 
   const state = await loadFormState(onzio, clubId, request.formSlug);
   if (state.status === "not_found") failSignup("FORM_NOT_FOUND");
@@ -527,15 +565,9 @@ export async function submitPublicSignup(input: {
   });
   if (rpc.error) throw signupPublicErrorFromDatabase(rpc.error);
   const result = parseSubmitResult(rpc.data);
+  // Two copies of the same request at once: the database found the first one.
+  if (result.already_existed) return alreadySignedUp(result.signup_id, result.spot_confirmed_at);
   const spotStatus = result.spot_confirmed_at !== null ? "confirmed" : "pending_payment";
-
-  if (result.already_existed) {
-    // Only the hash of the first token is stored, so no status link can be shown again.
-    return {
-      httpStatus: 200,
-      body: { signupId: result.signup_id, alreadyExisted: true, spotStatus, statusUrl: null, paymentAction: { kind: "none" } },
-    };
-  }
 
   if (spotStatus === "confirmed" && form.capacity !== null) spotsChanged(clubId);
 

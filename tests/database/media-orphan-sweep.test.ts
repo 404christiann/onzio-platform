@@ -368,6 +368,10 @@ const NOT_MEDIA: Record<string, string> = {
   // Audit and receipts: history, not live references. homepage_save_receipts.response holds a
   // historical response that may name old paths; it is not something the site renders.
   "onzio.audit_events.payload": "audit log",
+  "onzio.assistant_actions.request": "assistant log of sign-up form settings (history)",
+  "onzio.assistant_actions.change": "assistant log of sign-up form settings (history)",
+  "onzio.assistant_actions.rpc_request": "assistant log of sign-up form settings (history)",
+  "onzio.assistant_actions.card": "assistant log of sign-up form settings (history)",
   "onzio_private.about_editor_receipts.response": "save receipt (history)",
   "onzio_private.chick_fil_a_save_receipts.response": "save receipt (history)",
   "onzio_private.cinematic_contact_save_receipts.response": "save receipt (history)",

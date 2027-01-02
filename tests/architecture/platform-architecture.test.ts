@@ -257,9 +257,6 @@ describe("tenant and privileged-boundary architecture contract", () => {
       // P10-1: connected Stripe accounts and the stripe_events ledger; the table writes and
       // onzio.apply_connect_account_event are granted to service_role only.
       /^lib\/stripe-connect-accounts\.ts$/,
-      // SIGNUPS P3: reads onzio_private.form_snapshots (granted to service_role only) for one form,
-      // after user-scoped authorization and a user-scoped check that the form belongs to the club.
-      /^lib\/signups\/forms-service\.ts$/,
       // P4: public waiver signing; onzio.sign_waiver is granted to service_role only.
       /^lib\/waiver-service\.ts$/,
       // P5: public sign-up submit; onzio.submit_signup is granted to service_role only.
@@ -274,6 +271,8 @@ describe("tenant and privileged-boundary architecture contract", () => {
       /^lib\/signups\/stripe-reconcile\.ts$/,
       // Daily cron: onzio.close_due_forms is granted to service_role only.
       /^lib\/signups\/close-due-forms\.ts$/,
+      // SIGNUPS A2, the same cron: onzio.reconcile_assistant_actions is granted to service_role only.
+      /^lib\/signups\/reconcile-assistant-actions\.ts$/,
       /^lib\/supabase-service-role\.ts$/,
     ];
     const violations: string[] = [];

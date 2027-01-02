@@ -25,6 +25,11 @@ function formatWhen(value: string): string {
   return new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeStyle: "short" }).format(date);
 }
 
+/** Restoring a version that was open can open the form to families, now or on its open date. */
+const versionWasOpen = (version: Pick<FormSnapshotSummary, "status" | "archived">) => version.status === "open" && !version.archived;
+
+const REOPEN_WARNING = "Sign-ups were open in this version, so restoring it can let families sign up again, now or from its open date.";
+
 /**
  * Version history for one form: its last 50 revisions, each with "Restore this version". The list
  * loads when the dialog opens. Restoring puts the form settings back; sign-ups are never touched.
@@ -141,7 +146,8 @@ export function SnapshotHistory({
         onConfirm={() => void restore()}
       >
         The form&apos;s title, questions, prices, ways to pay, waivers, open and close dates and status go back to version{" "}
-        {target?.revision}. A version whose close date has passed comes back closed. This is saved as a new version, so you can
+        {target?.revision}. {target && versionWasOpen(target) && <strong>{REOPEN_WARNING} </strong>}
+        A version whose close date has passed comes back closed. This is saved as a new version, so you can
         undo it the same way.
       </AdminConfirmDialog>
     </>

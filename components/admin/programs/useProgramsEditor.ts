@@ -10,7 +10,8 @@ import { buildProgramMutationPayload, buildProgramsPageMutationPayload, emptyPro
 import { PROGRAM_MEDIA_LIMITS } from "@/lib/program-content";
 import { defaultProgramsPageContent } from "@/lib/programs-page-content";
 import { deriveProgramSlug } from "@/lib/slugify";
-import { signupFormAction } from "@/lib/sign-up-state";
+import { linkedFormInput, linkedFormOpensAt, openLinkedForm, signupFormAction } from "@/lib/sign-up-state";
+import { previewLinkedForm } from "@/lib/signups/linked-form-choices";
 import type { EditorSignupForms } from "@/lib/signups/linked-form-choices";
 import type { codeSiteAdminFor } from "@/lib/code-site-admin";
 import type { SlidingPanelDirection } from "@/components/ui/sliding-panel";
@@ -654,12 +655,14 @@ export function useProgramsEditor({ clubId, clubName, programsPolicy }: { clubId
     draft ?? emptyProgramDraft(0),
     gallery,
   );
-  const linkedForm = draft?.registrationFormId
-    ? signupForms.open[draft.registrationFormId]
-    : null;
+  const linkedForm = previewLinkedForm(signupForms, draft?.registrationFormId);
+  const openForm = openLinkedForm(linkedForm);
   const previewProgram = {
     ...previewProgramBase,
-    signupForm: linkedForm ? signupFormAction(linkedForm, draft?.externalCtaLabel ?? "") : null,
+    signupForm: openForm ? signupFormAction(openForm, draft?.externalCtaLabel ?? "") : null,
+    // A link takes over from a form that is not open, as on the public page.
+    signUpsClosed: !previewProgramBase.externalCta && linkedFormInput(linkedForm).formClosed,
+    signUpsOpenAt: previewProgramBase.externalCta ? null : linkedFormOpensAt(linkedForm),
   };
   const previewOtherPrograms = programs
     .filter((program) => program.id && program.status === "active" && program.id !== draft?.id)

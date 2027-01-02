@@ -23,6 +23,36 @@ export type LinkedSignupForm = Readonly<{
   full: boolean;
 }>;
 
+/**
+ * A linked form that takes no sign-ups now: one that is published but waiting for its open date, or one that is
+ * closed by hand, past its close date or archived. A draft is not reported at all. A waiting form comes with what
+ * the pages show once it opens, because a cached page can outlive that moment.
+ */
+export type LinkedFormNotOpen = Readonly<{ id: string; state: "scheduled"; opensAt: string; onceOpen: LinkedSignupForm } | { id: string; state: "closed" }>;
+
+export type LinkedForm = LinkedSignupForm | LinkedFormNotOpen;
+
+/** The form when it is open, otherwise nothing. */
+export function openLinkedForm(form: LinkedForm | null | undefined): LinkedSignupForm | undefined {
+  return form && !("state" in form) ? form : undefined;
+}
+
+/** The sign-up way inputs a linked form decides. */
+export function linkedFormInput(form: LinkedForm | null | undefined) {
+  const open = openLinkedForm(form);
+  return { hasOpenForm: Boolean(open), formFull: open?.full, formClosed: Boolean(form && "state" in form && form.state === "closed") };
+}
+
+/** When a linked form starts taking sign-ups, or null when that is not what families are waiting for. */
+export function linkedFormOpensAt(form: LinkedForm | null | undefined): string | null {
+  return form && "state" in form && form.state === "scheduled" ? form.opensAt : null;
+}
+
+/** The linked form as it will be once it opens, while it waits for its open date. */
+export function linkedFormOnceOpen(form: LinkedForm | null | undefined): LinkedSignupForm | null {
+  return form && "state" in form && form.state === "scheduled" ? form.onceOpen : null;
+}
+
 /** The button that opens a linked form's page. A full form shows "Full" instead of a button. */
 export type SignupFormAction = Readonly<{ href: string; label: string; full: boolean }>;
 
@@ -35,6 +65,8 @@ export type SignUpWayInput = Readonly<{
   hasOpenForm: boolean;
   /** The linked open form has no spots left, which closes sign-ups. */
   formFull?: boolean;
+  /** The linked form stopped taking sign-ups. With no other way to sign up, that closes them. */
+  formClosed?: boolean;
   /** A link with both a button label and a safe address. */
   hasLink: boolean;
   /** The owner chose "They contact you". */
@@ -79,6 +111,7 @@ export function tryoutSignUp(input: TryoutSignUpInput, today: string): TryoutSig
     return { state: "closed", way, closedByDate: true, full: false };
   }
   if (way === "form" && input.formFull) return { state: "closed", way, closedByDate: false, full: true };
+  if (way === "none" && input.formClosed) return { state: "closed", way, closedByDate: false, full: false };
   return { state: way === "none" ? "not-yet" : "taking", way, closedByDate: false, full: false };
 }
 
@@ -102,6 +135,7 @@ export function programSignUp(input: ProgramSignUpInput): ProgramSignUp {
   if (input.status === "hidden") return { state: "hidden", way, full: false };
   if (input.signUpsClosed) return { state: "closed", way, full: false };
   if (way === "form" && input.formFull) return { state: "closed", way, full: true };
+  if (way === "none" && input.formClosed) return { state: "closed", way, full: false };
   return { state: way === "none" ? "not-yet" : "taking", way, full: false };
 }
 

@@ -1,4 +1,3 @@
-import { revalidateClub } from "@/lib/revalidate-club";
 import {
   isUuid,
   readJsonBody,
@@ -6,17 +5,12 @@ import {
   resolveOperationId,
   signupsFailure,
   signupsJson,
+  signupsWriteFailure,
 } from "@/lib/signups/admin-auth";
-import {
-  buildSaveFormRequest,
-  FormRequestError,
-  parseRevision,
-  validateFormDraft,
-  type SaveFormRequest,
-} from "@/lib/signups/forms-schema";
-import { listWaiverOptions, loadFormDetail, saveForm } from "@/lib/signups/forms-service";
+import { saveFormDraft } from "@/lib/signups/form-mutations";
+import { parseRevision } from "@/lib/signups/forms-schema";
+import { listWaiverOptions, loadFormDetail } from "@/lib/signups/forms-service";
 import { listClubPaymentMethods } from "@/lib/signups/payment-methods-service";
-import { mapSignupsRpcError } from "@/lib/signups/rpc-errors";
 
 export const dynamic = "force-dynamic";
 
@@ -55,30 +49,17 @@ export async function PUT(request: Request, { params }: RouteContext) {
   if (!body || typeof body !== "object") return signupsFailure("INVALID_FORM_REQUEST", 400);
   const operationId = resolveOperationId(body.operationId);
   const expectedRevision = parseRevision(body.expectedRevision);
-  const validation = validateFormDraft(body.form);
-  if (!operationId || expectedRevision === null || !validation.ok) {
-    return signupsJson(
-      { error: { code: "INVALID_FORM_REQUEST", message: "Check the form details and try again.", issues: validation.ok ? [] : validation.issues } },
-      400,
-    );
+  if (!operationId || expectedRevision === null) {
+    return signupsWriteFailure({ code: "INVALID_FORM_REQUEST", status: 400, issues: [] });
   }
 
-  let saveRequest: SaveFormRequest;
-  try {
-    saveRequest = buildSaveFormRequest(
-      validation.draft,
-      { formId: formId.toLowerCase(), expectedRevision },
-      { timeZone: portal.timeZone },
-    );
-  } catch (error) {
-    if (error instanceof FormRequestError) return signupsFailure("INVALID_FORM_REQUEST", 400);
-    throw error;
-  }
-  const result = await saveForm(club.id, saveRequest, operationId);
-  if (result.error || !result.data) {
-    const mapped = mapSignupsRpcError(result.error, { invalidCode: "INVALID_FORM_REQUEST" });
-    return signupsFailure(mapped.code, mapped.status);
-  }
-  revalidateClub(club.id);
-  return signupsJson({ formId: result.data.form_id, revision: result.data.revision, status: result.data.status, operationId });
+  const result = await saveFormDraft({
+    clubId: club.id,
+    timeZone: portal.timeZone,
+    draft: body.form,
+    target: { formId: formId.toLowerCase(), expectedRevision },
+    operationId,
+  });
+  if (!result.ok) return signupsWriteFailure(result);
+  return signupsJson({ formId: result.formId, revision: result.revision, status: result.formStatus, operationId });
 }

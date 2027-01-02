@@ -24,9 +24,9 @@ import { localPostgresConfig } from "../helpers/local-postgres";
 
 const OPERATOR = USER_IDS.ownerAal2;
 const LEDGERS = ["onzio.audit_events", "onzio.stripe_events", "onzio.club_exports"];
-// SIGNUPS P2: private tables whose (club_id, form_id) foreign key cascades from onzio.forms, which the
+// SIGNUPS P2 and A2: tables whose foreign key cascades from onzio.forms, which the
 // purge deletes in its ordered list, so they are empty before it counts the unlisted private tables.
-const CASCADES_WITH_FORMS = ["onzio_private.form_snapshots"];
+const CASCADES_WITH_FORMS = ["onzio_private.form_snapshots", "onzio.assistant_actions", "onzio.assistant_action_events"];
 
 // A JSON value as a jsonb literal. Media identity lives in FK columns, not
 // in the stored JSON, so assetId keys are dropped as the save functions do.
@@ -218,6 +218,11 @@ begin
   update onzio.tryouts set registration_form_id = su_form where club_id = c;
   -- SIGNUPS P2 Undo snapshot: cascades with onzio.forms (and the club), no purge change.
   insert into onzio_private.form_snapshots (club_id, form_id, revision, snapshot) values (c, su_form, 1, '{}'::jsonb);
+  -- SIGNUPS A2 assistant log: append-only, and cascades with onzio.forms, no purge change.
+  insert into onzio.assistant_actions (club_id, id, form_id, actor_id, request, change, rpc_request, card, before_revision)
+    values (c, su_form, su_form, gen_random_uuid(), '{}', jsonb_build_object('kind', 'close', 'formId', su_form),
+      jsonb_build_object('form_id', su_form, 'expected_revision', 1), '{}', 1);
+  insert into onzio.assistant_action_events (club_id, action_id, status, actor_id) values (c, su_form, 'previewed', gen_random_uuid());
   insert into onzio.form_fields (club_id, form_id, field_key, label, field_type) values (c, su_form, 'name', 'Name', 'name');
   insert into onzio.form_prices (club_id, id, form_id, label, amount_cents) values (c, su_price, su_form, 'Full', 1000);
   insert into onzio.club_payment_methods (club_id, id, kind, label, instructions) values (c, su_method, 'manual', 'Cash', 'Pay at the field');
@@ -356,8 +361,9 @@ describe("hard purge of an archived club", () => {
     expect(result.club_slug).toBe(slug);
     for (const table of tables.filter((name) => !LEDGERS.includes(name))) {
       if (CASCADES_WITH_FORMS.includes(table)) {
-        // Gone with onzio.forms (an earlier step), so the later count of unlisted private tables reads 0.
-        expect(result.rows_deleted[table], `${table} counted`).toBe(0);
+        // Gone with onzio.forms (an earlier step), so the later count of unlisted private tables reads 0. Tables in onzio
+        // that the purge doesn't list are not counted at all.
+        expect(result.rows_deleted[table] ?? 0, `${table} counted`).toBe(0);
       } else {
         expect(result.rows_deleted[table], `${table} counted`).toBeGreaterThan(0);
       }

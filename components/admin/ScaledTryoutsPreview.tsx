@@ -15,6 +15,7 @@ interface ScaledTryoutsPreviewProps {
   phone?: boolean;
   selected?: string | null;
   onSelect?: (target: string) => void;
+  timeZone?: string;
 }
 
 export default function ScaledTryoutsPreview({
@@ -25,6 +26,7 @@ export default function ScaledTryoutsPreview({
   phone = false,
   selected = null,
   onSelect,
+  timeZone,
 }: ScaledTryoutsPreviewProps) {
   const club = useClubContext();
   return (
@@ -34,6 +36,7 @@ export default function ScaledTryoutsPreview({
         clubName={clubName}
         contactEmail={contactEmail}
         content={content}
+        timeZone={timeZone}
         editor={onSelect ? { selected, onSelect } : undefined}
       />
     </TryoutsPreviewFrame>

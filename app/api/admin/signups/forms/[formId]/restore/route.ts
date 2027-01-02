@@ -1,4 +1,3 @@
-import { revalidateClub } from "@/lib/revalidate-club";
 import {
   isUuid,
   readJsonBody,
@@ -7,9 +6,8 @@ import {
   signupsFailure,
   signupsJson,
 } from "@/lib/signups/admin-auth";
+import { restoreFormVersion } from "@/lib/signups/form-mutations";
 import { parseLifecycleBody } from "@/lib/signups/forms-schema";
-import { restoreFormSnapshot } from "@/lib/signups/forms-service";
-import { mapSignupsRpcError } from "@/lib/signups/rpc-errors";
 
 export const dynamic = "force-dynamic";
 
@@ -27,23 +25,19 @@ export async function POST(request: Request, { params }: { params: Promise<{ for
   const operationId = body ? resolveOperationId(body.operationId) : null;
   if (!body || body.targetRevision === null || !operationId) return signupsFailure("INVALID_FORM_REQUEST", 400);
 
-  const result = await restoreFormSnapshot({
+  const result = await restoreFormVersion({
     clubId: club.id,
     formId: formId.toLowerCase(),
     targetRevision: body.targetRevision,
     expectedRevision: body.expectedRevision,
     operationId,
   });
-  if (result.error || !result.data) {
-    const mapped = mapSignupsRpcError(result.error, { invalidCode: "INVALID_FORM_REQUEST" });
-    return signupsFailure(mapped.code, mapped.status);
-  }
-  revalidateClub(club.id);
+  if (!result.ok) return signupsFailure(result.code, result.status);
   return signupsJson({
-    formId: result.data.form_id,
-    revision: result.data.revision,
-    status: result.data.status,
-    restoredRevision: result.data.restored_revision,
+    formId: result.formId,
+    revision: result.revision,
+    status: result.formStatus,
+    restoredRevision: result.restoredRevision,
     operationId,
   });
 }

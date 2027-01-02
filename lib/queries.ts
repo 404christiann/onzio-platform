@@ -91,11 +91,15 @@ import { clubToday, DEFAULT_CLUB_TIME_ZONE } from "@/lib/club-time";
 import {
   compareTryoutsByDate,
   formPriceText,
+  linkedFormInput,
+  linkedFormOnceOpen,
+  linkedFormOpensAt,
+  openLinkedForm,
   programSignUp,
   publicTryoutStatus,
   signupFormAction,
   tryoutSignUp,
-  type LinkedSignupForm,
+  type LinkedForm,
   type SignupFormAction,
 } from "@/lib/sign-up-state";
 import {
@@ -238,10 +242,14 @@ export type ProgramContent = {
   /** An open sign-up form takes precedence over the external CTA when linked. */
   signupForm: SignupFormAction | null;
   /**
-   * ADMIN-RE-12b: the owner closed sign-ups. The page stays up; its form and
-   * link don't show (and its form takes no sign-ups for it).
+   * ADMIN-RE-12b: the owner closed sign-ups, or the linked form closed and there is no
+   * other way in. The page stays up; its form and link don't show (and its form takes no sign-ups for it).
    */
   signUpsClosed: boolean;
+  /** When the linked form starts taking sign-ups, while that is the only way to sign up. */
+  signUpsOpenAt?: string | null;
+  /** What changes at signUpsOpenAt. */
+  onceOpen?: Pick<ProgramContent, "signupForm"> | null;
   /** "They contact you": a mailto to the club's public email, when there is no form or link. */
   contactCta: { label: string; href: string } | null;
   /** Admin-editable registration band copy, resolved against template defaults. */
@@ -292,6 +300,10 @@ export type TryoutContent = {
   action: TryoutAction | null;
   /** An open sign-up form takes precedence over `action` for events that aren't closed. */
   signupForm: SignupFormAction | null;
+  /** When the linked form starts taking sign-ups, while that is the only way to sign up. */
+  signUpsOpenAt?: string | null;
+  /** What changes at signUpsOpenAt. */
+  onceOpen?: Pick<TryoutContent, "status" | "costText" | "signupForm"> | null;
 };
 
 type HydratedProgram = DBProgram & {
@@ -327,20 +339,21 @@ function stringArray(value: unknown): string[] {
 
 function mapProgram(
   row: HydratedProgram,
-  form: LinkedSignupForm | undefined,
+  linkedForm: LinkedForm | undefined,
   email?: unknown,
 ): ProgramContent {
   const href = renderableLink(row.external_cta_href);
   const label = row.external_cta_label.trim();
   const contact = contactHref(email);
+  const form = openLinkedForm(linkedForm);
   const signUp = programSignUp({
     status: row.status,
     signUpsClosed: row.sign_ups_closed === true,
-    hasOpenForm: Boolean(form),
-    formFull: form?.full,
+    ...linkedFormInput(linkedForm),
     hasLink: Boolean(href && label),
     byContact: row.sign_up_by_contact === true,
   });
+  const waiting = linkedFormOnceOpen(linkedForm);
   // A full form keeps its place on the page and says so there.
   const closed = signUp.state === "closed" && !signUp.full;
   return {
@@ -359,6 +372,8 @@ function mapProgram(
     externalCta: !closed && href && label ? { label, href } : null,
     signupForm: !closed && form ? signupFormAction(form, label) : null,
     signUpsClosed: closed,
+    signUpsOpenAt: signUp.state === "not-yet" ? linkedFormOpensAt(linkedForm) : null,
+    onceOpen: signUp.state === "not-yet" && waiting ? { signupForm: signupFormAction(waiting, label) } : null,
     contactCta: !closed && signUp.way === "contact" && contact
       ? { label: "Contact the club", href: contact }
       : null,
@@ -369,20 +384,20 @@ function mapProgram(
 }
 
 /**
- * Loads the open sign-up forms with these ids. onzio.forms has no public read
+ * Loads what the pages show of the sign-up forms with these ids. onzio.forms has no public read
  * policy, so the server pages pass the one in lib/signup-public-service.ts.
  */
 export type LinkedSignupFormLoader = (
   clubId: string,
   formIds: readonly string[],
-) => Promise<ReadonlyMap<string, LinkedSignupForm>>;
+) => Promise<ReadonlyMap<string, LinkedForm>>;
 
 /** Nothing linked means no lookup, so a club without linked forms keeps its old queries. */
 async function linkedSignupForms(
   rows: ReadonlyArray<{ registration_form_id?: string | null }>,
   tenantId: string,
   loadForms: LinkedSignupFormLoader | undefined,
-): Promise<(formId: string | null | undefined) => LinkedSignupForm | undefined> {
+): Promise<(formId: string | null | undefined) => LinkedForm | undefined> {
   const ids = [...new Set(rows.map((row) => row.registration_form_id).filter((id): id is string => Boolean(id)))];
   if (ids.length === 0 || !loadForms) return () => undefined;
   const forms = await loadForms(tenantId, ids);
@@ -460,13 +475,15 @@ function contactHref(email: unknown): string {
  * the contact fallback, as Closed always has. With a sign-up form the Cost is
  * the form's price; the typed cost note is for a link or contacting the club.
  * A full form closes the tryout too, but the card keeps the price and says Full.
+ * A form that closed, by hand or by its date, closes it unless there is a link or a contact to use instead.
  */
 export function mapTryout(
   row: HydratedTryout,
   email: unknown,
-  form: LinkedSignupForm | undefined,
+  linkedForm: LinkedForm | undefined,
   today: string,
 ): TryoutContent {
+  const form = openLinkedForm(linkedForm);
   const registrationHref = renderableLink(row.registration_href);
   const registrationLabel = row.cta_label.trim();
   const fallbackHref = contactHref(email);
@@ -476,8 +493,7 @@ export function mapTryout(
       status: row.status,
       eventDate: row.event_date,
       staysOpenAfterDate: row.stays_open_after_date === true,
-      hasOpenForm: Boolean(form),
-      formFull: form?.full,
+      ...linkedFormInput(linkedForm),
       hasLink: Boolean(registrationHref && registrationLabel),
       byContact: row.sign_up_by_contact === true,
     },
@@ -499,6 +515,8 @@ export function mapTryout(
           }
         : null;
   const shownForm = open || signUp.full ? form : undefined;
+  const waiting = signUp.state === "not-yet" ? linkedFormOnceOpen(linkedForm) : null;
+  const onceOpen = waiting && mapTryout(row, email, waiting, today);
 
   return {
     id: row.id,
@@ -519,6 +537,8 @@ export function mapTryout(
     sortOrder: row.sort_order,
     action,
     signupForm: shownForm ? signupFormAction(shownForm, registrationLabel) : null,
+    signUpsOpenAt: signUp.state === "not-yet" ? linkedFormOpensAt(linkedForm) : null,
+    onceOpen: onceOpen ? { status: onceOpen.status, costText: onceOpen.costText, signupForm: onceOpen.signupForm } : null,
   };
 }
 

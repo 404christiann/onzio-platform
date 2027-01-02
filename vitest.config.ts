@@ -8,6 +8,7 @@ const ALL_TESTS = [
   "lib/email/__tests__/**/*.test.ts",
   // Sign-ups v2 keeps its tests next to its modules and routes.
   "lib/signups/__tests__/**/*.test.ts",
+  "lib/assistant/__tests__/**/*.test.ts",
   "app/api/admin/signups/__tests__/**/*.test.ts",
 ];
 // Database files share deterministic tenant singleton fixtures. Running them

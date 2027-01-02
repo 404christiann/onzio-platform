@@ -1,6 +1,6 @@
 import { createClient } from "@/lib/supabase-server";
-import { createServiceRoleClient } from "@/lib/supabase-service-role";
 import { formAvailability, type FormAvailability } from "@/lib/signups/form-dates";
+import { countSpotsTaken } from "@/lib/signups/linked-forms";
 import {
   FIELD_TYPES,
   FORM_KINDS,
@@ -20,10 +20,7 @@ import type { SignupsDatabaseError } from "@/lib/signups/rpc-errors";
 
 // Sign-ups v2 form reads and the form RPCs. Every read and every write goes through the signed-in
 // person's own client (staff RLS; onzio.save_form, publish_form, close_form, archive_form and
-// restore_form_snapshot for changes). The one exception is the revision history: M1b grants
-// onzio_private.form_snapshots to service_role only, so listFormSnapshots first proves, with the
-// person's own client, that the form is theirs to read, and only then reads that one form's
-// snapshots with the service role.
+// restore_form_snapshot for changes, list_form_versions and read_form_version for earlier revisions).
 
 type UserClient = Awaited<ReturnType<typeof createClient>>;
 
@@ -144,19 +141,6 @@ export async function listForms(supabase: UserClient, clubId: string): Promise<F
   return ((data ?? []) as Record<string, unknown>[]).map(summaryFromRow);
 }
 
-/** Whether the form exists in this club and the signed-in person can read it (staff RLS). */
-export async function formBelongsToClub(supabase: UserClient, clubId: string, formId: string): Promise<boolean> {
-  const { data, error } = await supabase
-    .schema("onzio")
-    .from("forms")
-    .select("id")
-    .eq("club_id", clubId)
-    .eq("id", formId)
-    .maybeSingle();
-  if (error) throw new SignupsReadError("forms");
-  return Boolean(data);
-}
-
 /** The price ids of this form that at least one sign-up points at, deduplicated. */
 export async function listReferencedPriceIds(supabase: UserClient, clubId: string, formId: string): Promise<string[]> {
   const { data, error } = await supabase
@@ -219,6 +203,42 @@ export async function loadFormDetail(supabase: UserClient, clubId: string, formI
   };
 }
 
+/** What decides whether families can sign up, at one revision of a form. */
+export type FormVersionState = {
+  revision: number;
+  slug: string;
+  status: FormStatus;
+  archived: boolean;
+  opensAt: string | null;
+  closesAt: string | null;
+  /** Null for no limit. */
+  capacity: number | null;
+};
+
+function versionStateFromRow(row: Record<string, unknown>, revision: unknown): FormVersionState {
+  const { status, archived, opensAt, closesAt } = availabilityFromRow(row);
+  return { revision: revisionOf(revision), slug: String(row.slug ?? ""), status, archived, opensAt, closesAt, capacity: typeof row.capacity === "number" ? row.capacity : null };
+}
+
+/** The form as it is now, from one row, so the revision and the rest belong together. Null when it is not this club's. */
+export async function loadFormState(supabase: UserClient, clubId: string, formId: string): Promise<FormVersionState | null> {
+  const { data, error } = await supabase
+    .schema("onzio")
+    .from("forms")
+    .select(FORM_COLUMNS)
+    .eq("club_id", clubId)
+    .eq("id", formId)
+    .maybeSingle();
+  if (error) throw new SignupsReadError("forms");
+  const row = data as Record<string, unknown> | null;
+  return row && versionStateFromRow(row, row.revision);
+}
+
+/** Spots taken on a form right now: confirmed ones and card holds. */
+export async function loadSpotsTaken(supabase: UserClient, clubId: string, formId: string): Promise<number> {
+  return countSpotsTaken(supabase.schema("onzio"), clubId, formId);
+}
+
 /** The club's waivers for the form builder's picker. Read only: waivers are edited elsewhere. */
 export async function listWaiverOptions(supabase: UserClient, clubId: string): Promise<WaiverOption[]> {
   const { data, error } = await supabase
@@ -236,47 +256,6 @@ export async function listWaiverOptions(supabase: UserClient, clubId: string): P
   }));
 }
 
-function summarizeSnapshot(row: Record<string, unknown>): FormSnapshotSummary {
-  const snapshot = (row.snapshot && typeof row.snapshot === "object" ? row.snapshot : {}) as Record<string, unknown>;
-  const form = (snapshot.form && typeof snapshot.form === "object" ? snapshot.form : {}) as Record<string, unknown>;
-  return {
-    revision: revisionOf(row.revision),
-    // Only the daily cron closes a form with nobody behind it.
-    reason: row.reason === "close" && row.actor_id === null ? "close_by_date" : String(row.reason ?? "save"),
-    createdAt: String(row.created_at ?? ""),
-    title: String(form.title ?? ""),
-    status: String(form.status ?? ""),
-    archived: form.archived_at !== null && form.archived_at !== undefined,
-    fieldCount: Array.isArray(snapshot.fields) ? snapshot.fields.length : 0,
-    priceCount: Array.isArray(snapshot.prices) ? snapshot.prices.length : 0,
-  };
-}
-
-export const FORM_SNAPSHOT_LIMIT = 50;
-
-/**
- * The form's last 50 revisions, newest first, or null when the form is not this club's. Call only
- * after requireSignupsAdminAuthorization. Ownership is proven with the person's own client before
- * the service-role read, and the service-role read is scoped to exactly this club and form.
- */
-export async function listFormSnapshots(
-  supabase: UserClient,
-  clubId: string,
-  formId: string,
-): Promise<FormSnapshotSummary[] | null> {
-  if (!(await formBelongsToClub(supabase, clubId, formId))) return null;
-  const { data, error } = await createServiceRoleClient()
-    .schema("onzio_private")
-    .from("form_snapshots")
-    .select("revision, reason, actor_id, created_at, snapshot")
-    .eq("club_id", clubId)
-    .eq("form_id", formId)
-    .order("revision", { ascending: false })
-    .limit(FORM_SNAPSHOT_LIMIT);
-  if (error) throw new SignupsReadError("form_snapshots");
-  return ((data ?? []) as Record<string, unknown>[]).map(summarizeSnapshot);
-}
-
 // ---------------------------------------------------------------------------------------------
 // RPC wrappers. Each runs on the signed-in person's own client, created here from the request
 // cookies (never the service role), and passes the club, the operation id (idempotent retries)
@@ -290,6 +269,39 @@ async function callRpc<T>(name: string, args: Record<string, unknown>): Promise<
   const rpcClient = await createClient();
   const { data, error } = await rpcClient.schema("onzio").rpc(name, args);
   return { data: (data ?? null) as T | null, error: (error ?? null) as SignupsDatabaseError | null };
+}
+
+function summarizeVersion(row: Record<string, unknown>): FormSnapshotSummary {
+  return {
+    revision: revisionOf(row.revision),
+    // Only the daily cron closes a form with nobody behind it.
+    reason: row.reason === "close" && row.actor_id === null ? "close_by_date" : String(row.reason ?? "save"),
+    createdAt: String(row.created_at ?? ""),
+    title: String(row.title ?? ""),
+    status: String(row.status ?? ""),
+    archived: row.archived_at !== null && row.archived_at !== undefined,
+    fieldCount: Number(row.field_count ?? 0),
+    priceCount: Number(row.price_count ?? 0),
+  };
+}
+
+/** The form's newest 50 revisions, newest first, or null when the form is not this club's. */
+export async function listFormSnapshots(clubId: string, formId: string): Promise<FormSnapshotSummary[] | null> {
+  const { data, error } = await callRpc<Record<string, unknown>[]>("list_form_versions", { p_club_id: clubId, p_form_id: formId });
+  if (error) throw new SignupsReadError("form_snapshots");
+  return data && data.map(summarizeVersion);
+}
+
+/**
+ * The form as it was at one earlier revision, or null. Snapshots are outside the schemas the API serves, so this
+ * goes through onzio.read_form_version.
+ */
+export async function loadFormVersionState(clubId: string, formId: string, revision: number): Promise<FormVersionState | null> {
+  const { data, error } = await callRpc<Record<string, unknown>>("read_form_version", {
+    p_club_id: clubId, p_form_id: formId, p_revision: revision,
+  });
+  if (error) throw new SignupsReadError("form_snapshots");
+  return data && versionStateFromRow(data, revision);
 }
 
 export function saveForm(clubId: string, request: SaveFormRequest, operationId: string) {

@@ -1,4 +1,5 @@
 "use client";
+import { useAdminPortal } from "@/components/admin/AdminPortalProvider";
 import { useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { useClubContext } from "@/components/ClubContextProvider";
@@ -17,6 +18,7 @@ import "./programs-editor.css";
 export default function AdminProgramsPage() {
   const club = useClubContext();
   const router = useRouter();
+  const { timeZone } = useAdminPortal();
   const programsPolicy = codeSiteAdminFor(club)?.programs;
   const unsupportedTemplate = !programsPolicy?.routeVisible;
   useEffect(() => {
@@ -28,7 +30,7 @@ export default function AdminProgramsPage() {
       <AcademyProgramsPage programs={directoryPrograms} clubName={club.name} content={resolveProgramsPageContent(buildProgramsPageMutationPayload(pageCopy) as Partial<DBProgramsPageContent>, club.name)} />
     </TemplateFontScope>,
     detail: (previewProgram, previewOtherPrograms) => <TemplateFontScope templateKey={club.presentationTemplateKey}>
-      <AcademyProgramDetailPage program={previewProgram} otherPrograms={previewOtherPrograms} editorPreview />
+      <AcademyProgramDetailPage program={previewProgram} otherPrograms={previewOtherPrograms} editorPreview timeZone={timeZone} />
     </TemplateFontScope>,
   };
   return <ProgramsWorkspace key={club.id} clubId={club.id} clubName={club.name} programsPolicy={programsPolicy} previews={previews} />;
