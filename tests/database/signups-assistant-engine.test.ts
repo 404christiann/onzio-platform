@@ -1,4 +1,5 @@
 import { createHmac, randomBytes, randomUUID } from "node:crypto";
+import Anthropic from "@anthropic-ai/sdk";
 import { createClient } from "@supabase/supabase-js";
 import { Client } from "pg";
 import WebSocket from "ws";
@@ -8,8 +9,8 @@ import { assertSafeTestEnvironment } from "../helpers/environment";
 import { localPostgresConfig } from "../helpers/local-postgres";
 import { createLocalClients, requirePlannedDatabase, type LocalClients } from "../helpers/supabase";
 
-// SIGNUPS A2: the Onzio assistant's engine (lib/assistant/service.ts) against the real database, as signed-in staff.
-// Only the request's cookies and Next's cache are stood in for. Forms made here are removed at the end.
+// SIGNUPS A2 and C2: the Onzio assistant's engine (lib/assistant/service.ts) and its chat (lib/assistant/converse.ts)
+// against the real database, as signed-in staff. Only the request's cookies, Next's cache and the AI are stood in for. Forms made here are removed at the end.
 
 const state = vi.hoisted(() => ({
   staff: null as unknown,
@@ -31,10 +32,15 @@ vi.mock("@/lib/admin-portal", () => ({ readAdminPortal: async () => ({ flags: { 
 vi.mock("@/lib/revalidate-club", () => ({ revalidateClub: state.revalidateClub }));
 
 import { GET as versionHistoryGET } from "@/app/api/admin/signups/forms/[formId]/snapshots/route";
-import { applyAction, listHistory, previewChange, undoAction } from "@/lib/assistant/service";
+import type { ChatAnswer } from "@/lib/assistant/chat/answer-shape";
+import { answerMessage, type ChatSent, type ChatTurnSent } from "@/lib/assistant/converse";
+import { applyAction, listHistory, previewAsked, undoAction } from "@/lib/assistant/service";
+import type { PendingItem, StatusChoice } from "@/lib/assistant/pick-schema";
 import type { SignupsAdminContext } from "@/lib/signups/admin-auth";
 import { formDateInstant } from "@/lib/signups/form-dates";
 import { changeFormStatus, restoreFormVersion, saveFormDraft } from "@/lib/signups/form-mutations";
+import { signupsErrorMessage } from "@/lib/signups/rpc-errors";
+import { beginAiCall, settleAiCall, SPEND_LIMITS } from "@/lib/signups/assistant-spend-service";
 import { loadFormDetail } from "@/lib/signups/forms-service";
 
 const CLUB = CLUB_IDS.alpha;
@@ -121,17 +127,20 @@ async function builderEdit(id: string, over: Json): Promise<void> {
   expect(saved).toMatchObject({ ok: true });
 }
 
-const settings = (formId: string, ...set: Json[]) => ({ version: 1, formId, kind: "settings", set });
-const status = (formId: string, kind: "open" | "close" | "archive") => ({ version: 1, formId, kind });
+type Asked = Omit<Parameters<typeof previewAsked>[1], "actionId">;
+const NO_NAMES = { prices: {}, questions: {} };
+/** What staff asked for, as the chat keeps it. */
+const settings = (formId: string, ...asked: PendingItem[]): Asked => ({ formId, asked, names: NO_NAMES });
+const status = (formId: string, asked: StatusChoice): Asked => ({ formId, asked, names: NO_NAMES });
 
-async function preview(change: Json, by = OWNER): Promise<string> {
-  const result = await previewChange(as(by), { actionId: randomUUID(), change });
-  if (!result.ok || !result.actionId) throw new Error(JSON.stringify(result));
-  return result.actionId;
+async function preview(asked: Asked, by = OWNER): Promise<string> {
+  const result = await previewAsked(as(by), { actionId: randomUUID(), ...asked });
+  if (!result.ok || !result.shown.actionId) throw new Error(JSON.stringify(result));
+  return result.shown.actionId;
 }
 
-async function applied(change: Json): Promise<string> {
-  const id = await preview(change);
+async function applied(asked: Asked): Promise<string> {
+  const id = await preview(asked);
   expect(await applyAction(as(), id)).toMatchObject({ ok: true, status: "applied" });
   return id;
 }
@@ -196,13 +205,13 @@ describe("preview and Apply", () => {
     const before = await form();
     state.revalidateClub.mockClear();
     const actionId = randomUUID();
-    const result = await previewChange(as(), { actionId, change: settings(before.id, { field: "title", value: "Summer camp" }, { field: "capacity", value: 20 }) });
+    const result = await previewAsked(as(), { actionId, ...settings(before.id, { field: "title", value: "Summer camp" }, { field: "capacity", value: 20 }) });
     expect(result).toMatchObject({
-      ok: true, actionId,
-      card: { formTitle: "Spring camp", rows: [
+      ok: true,
+      shown: { actionId, card: { formTitle: "Spring camp", rows: [
         { setting: "title", before: "Spring camp", after: "Summer camp" },
         { setting: "capacity", before: "No limit", after: "20 spots" },
-      ] },
+      ] } },
     });
     expect(await load(before.id)).toEqual(before);
     expect(state.revalidateClub).not.toHaveBeenCalled();
@@ -233,11 +242,11 @@ describe("preview and Apply", () => {
     const edited = await load(before.id);
 
     const result = await applyAction(as(), id);
-    expect(result).toMatchObject({ ok: false, code: "ASSISTANT_CONFLICT", fresh: { ok: true, card: { rows: [{ before: "Theirs", after: "Mine" }] } } });
+    expect(result).toMatchObject({ ok: false, code: "ASSISTANT_CONFLICT", fresh: { ok: true, shown: { card: { rows: [{ before: "Theirs", after: "Mine" }] } } } });
     expect(await load(before.id)).toEqual(edited);
     expect((await statuses(id)).map((event) => event.status)).toEqual(["previewed", "conflicted"]);
 
-    const fresh = (result as Json).fresh.actionId as string;
+    const fresh = (result as Json).fresh.shown.actionId as string;
     expect(fresh).not.toBe(id);
     expect(await applyAction(as(), fresh)).toMatchObject({ ok: true });
     expect((await load(before.id)).draft).toEqual({ ...edited.draft, title: "Mine" });
@@ -247,7 +256,7 @@ describe("preview and Apply", () => {
     const before = await form();
     const id = await preview(settings(before.id, { field: "title", value: "Mine" }));
     await changeFormStatus("archive_form", { clubId: CLUB, formId: before.id, expectedRevision: before.revision, operationId: randomUUID() });
-    expect(await applyAction(as(), id)).toMatchObject({ code: "ASSISTANT_CONFLICT", fresh: { ok: false, code: "FORM_ARCHIVED" } });
+    expect(await applyAction(as(), id)).toMatchObject({ code: "ASSISTANT_CONFLICT", fresh: { ok: true, shown: { actionId: null, card: null, reason: signupsErrorMessage("FORM_ARCHIVED") } } });
   });
 
   it("lets only the person who previewed a card apply it, and anyone on staff undo it", async () => {
@@ -262,16 +271,16 @@ describe("preview and Apply", () => {
 
   it("stores nothing for a card that cannot be applied", async () => {
     const draft = await form({ collect_payment: true, prices: [], payment_method_ids: [] }, false);
-    const result = await previewChange(as(), { actionId: randomUUID(), change: status(draft.id, "open") });
-    expect(result).toMatchObject({ ok: true, actionId: null });
-    expect((result as Json).card.blockers.map((blocker: Json) => blocker.code)).toEqual(["FORM_MISSING_ACTIVE_PRICE", "FORM_MISSING_PAYMENT_METHOD"]);
+    const result = await previewAsked(as(), { actionId: randomUUID(), ...status(draft.id, "open") });
+    expect(result).toMatchObject({ ok: true, shown: { actionId: null } });
+    expect((result as Json).shown.card.blockers.map((blocker: Json) => blocker.code)).toEqual(["FORM_MISSING_ACTIVE_PRICE", "FORM_MISSING_PAYMENT_METHOD"]);
     expect(await count("select count(*) from onzio.assistant_actions where form_id = $1", draft.id)).toBe(0);
   });
 
   it("repeats a preview sent twice under one id with the first card", async () => {
     const before = await form();
-    const input = { actionId: randomUUID(), change: settings(before.id, { field: "title", value: "Twice" }) };
-    expect(await previewChange(as(), input)).toEqual(await previewChange(as(), input));
+    const input = { actionId: randomUUID(), ...settings(before.id, { field: "title", value: "Twice" }) };
+    expect(await previewAsked(as(), input)).toEqual(await previewAsked(as(), input));
     expect(await count("select count(*) from onzio.assistant_actions where form_id = $1", before.id)).toBe(1);
   });
 });
@@ -512,7 +521,236 @@ describe("history", () => {
   it("counts the spots already taken on the card", async () => {
     const before = await form();
     await signUps(before.id, 2);
-    const result = await previewChange(as(), { actionId: randomUUID(), change: settings(before.id, { field: "capacity", value: 1 }) });
-    expect((result as Json).card.notes[0].text).toBe("2 of 1 spots are taken. No one is removed; no one new can sign up.");
+    const result = await previewAsked(as(), { actionId: randomUUID(), ...settings(before.id, { field: "capacity", value: 1 }) });
+    expect((result as Json).shown.card.notes[0].text).toBe("2 of 1 spots are taken. No one is removed; no one new can sign up.");
+  });
+});
+
+// ---------- The chat ----------
+
+const USAGE = { input_tokens: 4_000, output_tokens: 300, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 };
+/** 4,000 tokens in and 300 out, in millionths of a dollar. */
+const COST = 11_000;
+type Body = { messages: { content: string }[] };
+type Names = (title: string) => string;
+type Answer = ChatAnswer["answer"];
+
+/** Stands in for the AI: answers in its shape, with the short names it was given. */
+function ai(answer: (name: Names) => Answer, cannot_do: ChatAnswer["cannot_do"] = []) {
+  const create = vi.fn(async (body: Body): Promise<unknown> => {
+    const club = JSON.parse(body.messages[0].content.match(/<club>\s*([\s\S]*?)\s*<\/club>/)![1]);
+    const name: Names = (title) => club.forms.find((item: Json) => item.title === title).form;
+    return { stop_reason: "end_turn", usage: USAGE, content: [{ type: "text", text: JSON.stringify({ answer: answer(name), cannot_do }) }] };
+  });
+  return create;
+}
+const changes = (...forms: [title: string, ...actions: Json[]][]) => (name: Names) =>
+  ({ kind: "changes", forms: forms.map(([title, ...actions]) => ({ form: name(title), actions })) }) as Answer;
+const refusedBy = (status: number, message = "no") => Anthropic.APIError.generate(status, { error: { message } }, message, new Headers());
+const sentTo = (create: ReturnType<typeof ai>) => create.mock.calls.at(-1)![0].messages[0].content;
+
+const text = (words: string, turns: ChatTurnSent[] = [], messageId: string = randomUUID()): ChatSent => ({ messageId, said: { text: words }, turns });
+async function say(create: ReturnType<typeof ai> | null, body: ChatSent, by = OWNER) {
+  const later: Promise<void>[] = [];
+  const result = await answerMessage(as(by), body, {
+    client: create && ({ messages: { create } } as unknown as Anthropic), now: new Date(), later: (work) => { later.push(work()); },
+  });
+  await Promise.all(later);
+  return result as Json;
+}
+const spent = async () => (await db.query(
+  "select message_id, most_microusd::int as most, cost_microusd::int as cost from onzio_private.assistant_ai_calls where club_id = $1 order by created_at", [CLUB],
+)).rows as { message_id: string; most: number; cost: number | null }[];
+const named = () => `Camp ${randomUUID().slice(0, 8)}`;
+
+describe("the chat", () => {
+  beforeEach(async () => {
+    await db.query("delete from onzio_private.assistant_ai_calls");
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+  });
+  afterAll(async () => void await db.query("delete from onzio_private.assistant_ai_calls"));
+
+  it("turns one message into one card with one call, and keeps what staff typed nowhere", async () => {
+    const before = await form({ title: named() });
+    const marker = `zebra${randomUUID().slice(0, 8)}`;
+    const create = ai(changes([before.draft.title, { do: "spots", how: "set", number: 20 }]), [{ topic: "refund", part: `refund ${marker}` }]);
+    const body = text(`20 spots for ${before.draft.title} ${marker}`);
+    const { reply } = await say(create, body);
+    expect(reply).toMatchObject({
+      kind: "card", toCome: [], cannot: [{ part: `refund ${marker}` }],
+      card: { actionId: body.messageId, card: { formSlug: before.draft.slug, rows: [{ before: "No limit", after: "20 spots" }] } },
+    });
+    expect(create).toHaveBeenCalledOnce();
+    expect(sentTo(create)).toContain(marker);
+    expect(await load(before.id)).toEqual(before);
+    const [call, ...others] = await spent();
+    expect(others).toEqual([]);
+    expect(call).toMatchObject({ message_id: body.messageId, cost: COST });
+    expect(call.most).toBeGreaterThan(COST);
+
+    await applyAction(as(), body.messageId);
+    for (const table of ["onzio.assistant_actions", "onzio.assistant_action_events", "onzio_private.assistant_ai_calls", "onzio_private.form_snapshots", "onzio.forms"]) {
+      expect((await db.query(`select count(*)::int as count from ${table} t where t::text like $1`, [`%${marker}%`])).rows[0].count, table).toBe(0);
+    }
+    expect(JSON.stringify([vi.mocked(console.error).mock.calls, vi.mocked(console.warn).mock.calls])).not.toContain(marker);
+  });
+
+  it("gives the same message the same answer, without asking the AI again", async () => {
+    const [one, two] = [await form({ title: named() }), await form({ title: named() })];
+    const create = ai(changes([one.draft.title, { do: "close" }], [two.draft.title, { do: "spots", how: "set", number: 9 }]));
+    const body = text("both");
+    const first = (await say(create, body)).reply;
+    expect(first.toCome).toMatchObject([{ formId: two.id, title: two.draft.title, text: ["Spots: 9"] }]);
+    const again = (await say(create, body)).reply;
+    expect({ card: again.card, toCome: again.toCome, text: again.text }).toEqual({ card: first.card, toCome: first.toCome, text: first.text });
+    expect(create).toHaveBeenCalledOnce();
+
+    // The next card is made without the AI, when its turn comes.
+    const { formId, asked, names } = first.toCome[0];
+    expect(await previewAsked(as(), { actionId: randomUUID(), formId, asked, names })).toMatchObject({ shown: { card: { rows: [{ after: "9 spots" }] } } });
+    expect(create).toHaveBeenCalledOnce();
+  });
+
+  it("asks once when a message is sent twice at the same moment, and again once its server is gone", async () => {
+    const before = await form({ title: named() });
+    const answer = ai(changes([before.draft.title, { do: "close" }]));
+    let release = () => {};
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    const create = vi.fn(async (body: Body) => { await held; return answer(body); });
+    const body = text("close it");
+    const first = say(create, body);
+    await vi.waitFor(() => expect(create).toHaveBeenCalledOnce());
+    expect(await say(create, body)).toMatchObject({ code: "ASSISTANT_STILL_THINKING" });
+    release();
+    expect(await first).toMatchObject({ ok: true });
+    expect(create).toHaveBeenCalledOnce();
+
+    const lost = text("close it");
+    await beginAiCall({ clubId: CLUB, messageId: lost.messageId, userId: OWNER, most: 50, giveUpAfterSeconds: 60 });
+    expect(await say(answer, lost)).toMatchObject({ code: "ASSISTANT_STILL_THINKING" });
+    await db.query("update onzio_private.assistant_ai_calls set created_at = now() - interval '61 seconds' where message_id = $1", [lost.messageId]);
+    expect(await say(answer, lost)).toMatchObject({ ok: true });
+  });
+
+  it("sends nothing to the AI for contact details, a message that is too long, or someone else's card", async () => {
+    const before = await form({ title: named() });
+    const create = ai(changes([before.draft.title, { do: "close" }]));
+    const theirs = await preview(status(before.id, "close"), ADMIN);
+    const long = "word ".repeat(300);
+    for (const [body, code] of [
+      [text("add sam@example.com"), "ASSISTANT_CONTACT_DETAILS"],
+      [text("close it", [{ from: "staff", text: "555-123-4567" }]), "ASSISTANT_CONTACT_DETAILS"],
+      [text("x".repeat(2_001)), "ASSISTANT_MESSAGE_TOO_LONG"],
+      [text("go on", Array.from({ length: 15 }, () => ({ from: "staff" as const, text: long }))), "ASSISTANT_CONVERSATION_TOO_LONG"],
+      [text("go on", [{ from: "card", actionId: theirs }]), "ASSISTANT_ACTION_NOT_FOUND"],
+      [text("go on", [{ from: "card", actionId: randomUUID() }]), "ASSISTANT_ACTION_NOT_FOUND"],
+      [{ messageId: randomUUID(), said: { picked: { about: "form", formId: randomUUID() } }, turns: [] }, "ASSISTANT_OPTION_GONE"],
+      [{ ...text("x"), extra: 1 } as ChatSent, "INVALID_ASSISTANT_REQUEST"],
+    ] as [ChatSent, string][]) expect(await say(create, body), code).toMatchObject({ ok: false, code });
+    expect(create).not.toHaveBeenCalled();
+    expect(await spent()).toEqual([]);
+  });
+
+  it("tells the AI how each card ended, from the log and not from the screen", async () => {
+    const before = await form({ title: named() });
+    const [done, skipped] = [await applied(settings(before.id, { field: "capacity", value: 11 })), await preview(settings(before.id, { field: "capacity", value: 12 }))];
+    // Applied, but the server stopped before it could write that down.
+    const quiet = await preview(settings(before.id, { field: "capacity", value: 13 }));
+    state.lost = { record_assistant_outcome: "request" };
+    await applyAction(as(), quiet);
+    state.lost = {};
+    const create = ai(() => ({ kind: "question", about: "meaning", options: [], text: "What do you mean?" }));
+    const { reply } = await say(create, { messageId: randomUUID(), said: { picked: { about: "form", formId: before.id } }, turns: [
+      { from: "card", actionId: done }, { from: "card", actionId: skipped, skipped: true }, { from: "card", actionId: quiet, skipped: true },
+      { from: "card", ...status(before.id, "open"), outcome: "blocked", reason: "It is open already" },
+    ] });
+    expect(reply).toMatchObject({ kind: "question", text: "What do you mean?", card: null });
+    const earlier = JSON.parse(sentTo(create).match(/<earlier>\s*([\s\S]*?)\s*<\/earlier>/)![1]) as Json[];
+    expect(earlier.map(({ card }) => JSON.stringify(card).match(/applied|skipped|blocked|waiting/)?.[0])).toEqual(["applied", "skipped", "applied", "blocked"]);
+    expect(sentTo(create).split("<message>")[1]).toMatch(new RegExp(`${before.draft.title} \\(f\\d+\\)`));
+  });
+
+  it("keeps someone else's edit when a card is made again: a waiver they added, and the price they set", async () => {
+    const { rows } = await db.query("select id from onzio.club_payment_methods where club_id = $1 and enabled limit 1", [CLUB]);
+    const title = named();
+    const price = { id: null, label: "Season", amount_cents: 5_000, active: true };
+    const before = await form({ title, collect_payment: true, prices: [price], payment_method_ids: rows.map((row) => row.id) }, false);
+    const create = ai((name) => changes([title, { do: "price_amount", item: `${name(title)}.p1`, how: "raise_by", number: "10" }])(name));
+    const { reply } = await say(create, text("season price up 10"));
+    expect(reply.card.card.rows).toMatchObject([{ before: "Season, $50.00", after: "Season, $60.00" }]);
+    const current = await load(before.id);
+    await builderEdit(before.id, { prices: [{ ...current.draft.prices[0], amount_cents: 7_000 }] });
+    const result = (await applyAction(as(), reply.card.actionId)) as Json;
+    expect(result).toMatchObject({ code: "ASSISTANT_CONFLICT", fresh: { shown: { card: { rows: [{ before: "Season, $70.00", after: "Season, $80.00" }] } } } });
+    expect(await applyAction(as(), result.fresh.shown.actionId)).toMatchObject({ ok: true });
+    expect((await load(before.id)).draft.prices).toMatchObject([{ amount_cents: 8_000 }]);
+  });
+
+  it("says so in plain words when the AI can't be reached or its answer can't be used, and counts the money right", async () => {
+    const before = await form({ title: named() });
+    const good = ai(changes([before.draft.title, { do: "close" }]));
+    const failing = (error: unknown) => vi.fn(async (_body: Body): Promise<unknown> => { throw error; });
+    const answering = (message: Json) => vi.fn(async (_body: Body): Promise<unknown> => ({ usage: USAGE, content: [], ...message }));
+    const highest = (call: { most: number; cost: number | null }) => call.cost === call.most;
+    const run = async (create: ReturnType<typeof ai> | null) => {
+      await db.query("delete from onzio_private.assistant_ai_calls");
+      return { result: await say(create, text("close it")), calls: await spent() };
+    };
+    expect(await run(null)).toMatchObject({ result: { code: "ASSISTANT_DOWN", status: 503 }, calls: [] });
+    const timeout = await run(failing(new Anthropic.APIConnectionTimeoutError()));
+    expect(timeout.result).toMatchObject({ code: "ASSISTANT_DOWN" });
+    expect(timeout.calls.map(highest)).toEqual([true]);
+    expect(await run(failing(refusedBy(401)))).toMatchObject({ result: { code: "ASSISTANT_DOWN" }, calls: [{ cost: 0 }] });
+    expect(await run(failing(refusedBy(400, "Your credit balance is too low")))).toMatchObject({ result: { code: "ASSISTANT_TOTAL_LIMIT", status: 429 }, calls: [{ cost: 0 }] });
+    for (const message of [{ stop_reason: "refusal" }, { stop_reason: "max_tokens" }, { stop_reason: "end_turn", content: [{ type: "text", text: "sure" }] }]) {
+      expect(await run(answering(message))).toMatchObject({ result: { ok: true, reply: { kind: "unclear", card: null } }, calls: [{ cost: COST }] });
+    }
+    // Busy: asked once more, and only then given up. Both tries are one call in the count.
+    const busyOnce = vi.fn(good).mockRejectedValueOnce(refusedBy(529));
+    expect(await run(busyOnce)).toMatchObject({ result: { ok: true, reply: { kind: "card" } }, calls: [{ cost: COST }] });
+    const busy = failing(refusedBy(429));
+    expect(await run(busy)).toMatchObject({ result: { code: "ASSISTANT_DOWN" }, calls: [{ cost: 0 }] });
+    expect(busy).toHaveBeenCalledTimes(2);
+  });
+
+  it("stops before the AI at the month's limit, for the club and for everyone, and starts again the next month", async () => {
+    const before = await form({ title: named() });
+    const create = ai(changes([before.draft.title, { do: "close" }]));
+    const take = (clubId: string, most: number) => beginAiCall({ clubId, messageId: randomUUID(), userId: OWNER, most, giveUpAfterSeconds: 60 });
+    const first = await take(CLUB, SPEND_LIMITS.club / 2);
+    expect(first).toMatchObject({ status: "started", half: "club" });
+    expect(await take(CLUB, SPEND_LIMITS.club / 2 - 100)).toMatchObject({ status: "started", half: null });
+    expect(await say(create, text("close it"))).toMatchObject({ code: "ASSISTANT_CLUB_LIMIT", status: 429 });
+    expect(create).not.toHaveBeenCalled();
+    // The real cost takes the place of the highest one, once.
+    if (first.status !== "started") throw new Error("not started");
+    await settleAiCall(CLUB, first.callId, 1_000);
+    await settleAiCall(CLUB, first.callId, 0);
+    expect((await spent())[0].cost).toBe(1_000);
+    expect(await say(create, text("close it"))).toMatchObject({ ok: true });
+
+    await db.query(
+      `insert into onzio_private.assistant_ai_calls (club_id, message_id, actor_id, month, most_microusd, created_at)
+       values ($1, gen_random_uuid(), gen_random_uuid(), date_trunc('month', now() at time zone 'UTC')::date, $2, now())`, [CLUB_IDS.bravo, SPEND_LIMITS.total - SPEND_LIMITS.club / 2],
+    );
+    expect(await say(create, text("close it"))).toMatchObject({ code: "ASSISTANT_TOTAL_LIMIT", status: 429 });
+    await db.query("update onzio_private.assistant_ai_calls set month = (month - interval '1 month')::date");
+    expect(await say(create, text("close it"))).toMatchObject({ ok: true });
+  });
+
+  it("lets one of ten messages at the same moment take the last of a limit", async () => {
+    const most = Math.floor(SPEND_LIMITS.club * 0.6);
+    const results = await Promise.all(Array.from({ length: 10 }, () => beginAiCall({ clubId: CLUB, messageId: randomUUID(), userId: OWNER, most, giveUpAfterSeconds: 60 })));
+    expect(results.map((result) => result.status).sort()).toEqual([...Array(9).fill("club_limit"), "started"]);
+  });
+
+  it("keeps staff away from the count", async () => {
+    const staff = (as().supabase as unknown as { schema: (name: string) => { rpc: (fn: string, args: Json) => Promise<{ error: Json | null }> } }).schema("onzio");
+    const args = { p_club_id: CLUB, p_message_id: randomUUID(), p_actor_id: OWNER, p_most_microusd: 1, p_club_limit_microusd: 9, p_total_limit_microusd: 9, p_give_up_after: "1 second" };
+    expect((await staff.rpc("begin_assistant_ai_call", args)).error).toMatchObject({ code: "42501" });
+    expect((await staff.rpc("settle_assistant_ai_call", { p_club_id: CLUB, p_call_id: randomUUID(), p_cost_microusd: 0 })).error).toMatchObject({ code: "42501" });
+    for (const role of ["anon", "authenticated", "service_role"]) {
+      expect((await db.query("select has_table_privilege($1, 'onzio_private.assistant_ai_calls', 'select, insert, update, delete') as can", [role])).rows[0].can, role).toBe(false);
+    }
   });
 });

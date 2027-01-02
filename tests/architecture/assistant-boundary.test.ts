@@ -17,9 +17,9 @@ const code = (path: string) =>
   readFileSync(resolve(ROOT, path), "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/.*$/gm, "$1");
 
 describe("the assistant never reaches the database directly", () => {
-  it("finds the engine and its four routes", () => {
+  it("finds the engine and its five routes", () => {
     expect(files).toContain("lib/assistant/service.ts");
-    expect(files.filter((path) => path.endsWith("/route.ts"))).toHaveLength(4);
+    expect(files.filter((path) => path.endsWith("/route.ts"))).toHaveLength(5);
   });
 
   it.each(files)("%s", (path) => {
@@ -44,7 +44,7 @@ describe("the assistant never reaches the database directly", () => {
 
   it("keeps the AI's part away from everything that writes or reads, and its SDK on the server", () => {
     const chat = files.filter((path) => path.startsWith("lib/assistant/chat/"));
-    expect(chat).toHaveLength(5);
+    expect(chat).toHaveLength(6);
     for (const path of chat) {
       expect(code(path), path).not.toMatch(/assistant\/service|form-mutations|assistant-log-service|data-client|console\./);
       // forms-service.ts is only there for the shape of a form.
@@ -53,14 +53,24 @@ describe("the assistant never reaches the database directly", () => {
     const everything = ["app", "components", "hooks", "lib"].flatMap((dir) =>
       readdirSync(resolve(ROOT, dir), { recursive: true, encoding: "utf8" }).filter((name) => /\.tsx?$/.test(name) && !name.includes("__tests__")).map((name) => join(dir, name)));
     const using = (pattern: RegExp) => everything.filter((path) => pattern.test(code(path)));
-    expect(using(/@anthropic-ai\/sdk/)).toEqual(["lib/assistant/chat/model.ts"]);
-    // No route and no screen reaches it yet (package C1).
-    expect(using(/assistant\/chat\//).filter((path) => !path.startsWith("lib/assistant/chat/"))).toEqual([]);
+    expect(using(/^import (?!type ).*@anthropic-ai\/sdk/m)).toEqual(["lib/assistant/chat/model.ts"]);
+    const running = (path: string) => (code(path).match(/^import (?!type ).*assistant\/chat\/.*$/gm) ?? []).length > 0;
+    expect(using(/assistant\/chat\//).filter((path) => !path.startsWith("lib/assistant/chat/") && running(path)).sort())
+      .toEqual(["app/api/admin/signups/assistant/chat/route.ts", "lib/assistant/converse.ts"]);
+  });
+
+  it("never logs or keeps what staff typed: the files that hold it log fixed codes only", () => {
+    for (const path of ["lib/assistant/converse.ts", "app/api/admin/signups/assistant/chat/route.ts", "lib/signups/assistant-spend-service.ts"]) {
+      const text = code(path);
+      for (const line of text.match(/console\..*/g) ?? []) expect(line, path).toMatch(/console\.(?:error|warn)\((?:event\("|JSON\.stringify\(\{ event: ")/);
+      expect(text, path).not.toMatch(/catch\s*\(/);
+    }
+    for (const path of files.filter((file) => file.startsWith(SCREENS))) expect(code(path), path).not.toMatch(/localStorage|sessionStorage|console\./);
   });
 
   it("keeps the routes on the engine alone: every form and log call is in lib/assistant/service.ts", () => {
     for (const path of files.filter((file) => file !== "lib/assistant/service.ts")) {
-      expect(code(path), path).not.toMatch(/form-mutations|assistant-log-service|recordAssistantOutcome/);
+      expect(code(path), path).not.toMatch(/(?<!type .*)(?:form-mutations|assistant-log-service)|recordAssistantOutcome/);
     }
   });
 });

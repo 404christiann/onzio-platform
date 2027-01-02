@@ -1,7 +1,7 @@
 import type { AskAbout, CannotTopic } from "@/lib/assistant/chat/answer-shape";
 import type { ChatCard, ChatClub, ChatRequest, ChatTurn } from "@/lib/assistant/chat/club-data";
 import type { PlannedCard } from "@/lib/assistant/chat/translate";
-import type { PendingItem, StatusChoice } from "@/lib/assistant/picker";
+import type { PendingItem, StatusChoice } from "@/lib/assistant/pick-schema";
 import { type FieldType, type ParticipantScope } from "@/lib/signups/forms-schema";
 
 import { buildClub, CLUBS, type ClubName, type ClubSpec, type FormSpec } from "./clubs";

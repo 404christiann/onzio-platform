@@ -113,7 +113,7 @@ export function isKickoffPast(
   return kickoff.getTime() + graceMinutes * 60_000 <= now.getTime();
 }
 
-export type ClubDateStyle = "short" | "weekday-short" | "weekday-day" | "weekday-day-month" | "month-year" | "long";
+export type ClubDateStyle = "short" | "weekday-short" | "weekday-day" | "weekday-day-month" | "month-year" | "long" | "weekday-long";
 
 const PLAIN_DATE_FORMATS: Record<ClubDateStyle, Intl.DateTimeFormatOptions> = {
   short: { month: "short", day: "numeric" },
@@ -122,6 +122,7 @@ const PLAIN_DATE_FORMATS: Record<ClubDateStyle, Intl.DateTimeFormatOptions> = {
   "weekday-day-month": { weekday: "short", day: "2-digit", month: "short" },
   "month-year": { month: "long", year: "numeric" },
   long: { month: "long", day: "numeric", year: "numeric" },
+  "weekday-long": { weekday: "long", month: "long", day: "numeric", year: "numeric" },
 };
 
 const plainDateFormatters = new Map<ClubDateStyle, Intl.DateTimeFormat>();
@@ -129,7 +130,8 @@ const plainDateFormatters = new Map<ClubDateStyle, Intl.DateTimeFormat>();
 /**
  * A stored plain date for people to read, never shifted a day:
  *  short "Dec 31" · weekday-short "Sat, Nov 14" · weekday-day "Sat 14" · weekday-day-month "Sat 14 Mar" ·
- *  month-year "March 2026" · long "March 14, 2026". Null for an unreadable date.
+ *  month-year "March 2026" · long "March 14, 2026" ·
+ *  weekday-long "Saturday, March 14, 2026". Null for an unreadable date.
  */
 export function formatClubDate(date: string, style: ClubDateStyle = "short"): string | null {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date ?? "")) return null;

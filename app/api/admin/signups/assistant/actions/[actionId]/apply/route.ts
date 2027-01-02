@@ -11,7 +11,7 @@ import { signupsErrorMessage } from "@/lib/signups/rpc-errors";
 export const dynamic = "force-dynamic";
 
 // POST, with no body: apply a change card as it was shown. Safe to send again: it never writes twice. When the form
-// changed since the preview, answers 409 with a fresh card for the same change, or the reason there is none.
+// changed since the preview, answers 409 with a fresh card for what was asked, or the reason there is none.
 
 export async function POST(request: Request, { params }: { params: Promise<{ actionId: string }> }) {
   const auth = await requireSignupsAdminAuthorization(request, { requireContentMutation: true, requireAssistant: true });
@@ -29,7 +29,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ act
     return signupsJson(
       {
         error: { code, message: signupsErrorMessage(code) },
-        fresh: fresh.ok ? { actionId: fresh.actionId, card: fresh.card } : null,
+        fresh: fresh.ok ? fresh.shown : null,
         reason: fresh.ok ? null : { code: fresh.code, message: signupsErrorMessage(fresh.code) },
       },
       status,

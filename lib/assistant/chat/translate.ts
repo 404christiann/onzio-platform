@@ -1,7 +1,8 @@
 import type { AskAbout, CannotTopic, ChatAction, ChatAnswer } from "@/lib/assistant/chat/answer-shape";
 import type { ChatClub, NamedForm, Names } from "@/lib/assistant/chat/club-data";
 import { parseAssistantChange } from "@/lib/assistant/change-schema";
-import { MAX_PENDING, sameList, settingsChangeFor, type PendingItem, type PickerForm, type StatusChoice } from "@/lib/assistant/picker";
+import { MAX_PENDING, type Adjust, type PendingItem, type StatusChoice } from "@/lib/assistant/pick-schema";
+import { adjusted, sameList, settingsChangeFor, type PickerForm } from "@/lib/assistant/picker";
 import { formatClubDate } from "@/lib/club-time";
 import { formDateFromInstant, isFormDate } from "@/lib/signups/form-dates";
 import { formatCents, parseDollarsToCents, PARTICIPANT_SCOPES, slugifyTitle, type FieldType, type ParticipantScope } from "@/lib/signups/forms-schema";
@@ -63,21 +64,16 @@ function cents(text: string): number {
   return amount;
 }
 
-function newAmount(now: number, how: Extract<ChatAction, { do: "price_amount" }>["how"], number: string): number {
+/** The new price, and how to work it out again if someone changes the price in the meantime. */
+function newAmount(now: number, how: Extract<ChatAction, { do: "price_amount" }>["how"], number: string): { amount: number; adjust?: Adjust } {
   // A percentage has the shape of an amount too: "12.5" is read as 1250 hundredths.
-  const value = cents(number);
-  switch (how) {
-    case "set": return value;
-    case "raise_by": return now + value;
-    case "lower_by": return now - value;
-    case "raise_percent": return Math.round((now * (10_000 + value)) / 10_000);
-    case "lower_percent": return Math.round((now * (10_000 - value)) / 10_000);
-  }
+  const by = cents(number);
+  return how === "set" ? { amount: by } : { amount: adjusted(now, { how, by }), adjust: { how, by } };
 }
 
 const sameWords = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
-type PriceParts = { name: Once<string>; amount: Once<number>; on: Once<boolean>; remove: boolean };
+type PriceParts = { name: Once<string>; amount: Once<number>; adjust?: Adjust; on: Once<boolean>; remove: boolean };
 type QuestionParts = {
   label: Once<string>;
   required: Once<boolean>;
@@ -94,6 +90,7 @@ class FormParts {
   private readonly title = new Once<string>();
   private readonly link = new Once<string>();
   private readonly spots = new Once<number | null>();
+  private spotsAdjust?: Adjust;
   private readonly firstDay = new Once<string | null>();
   private readonly lastDay = new Once<string | null>();
   private readonly prices = new Map<string, PriceParts>();
@@ -185,7 +182,8 @@ class FormParts {
         if (action.how === "set") return this.spots.set(action.number, "the spot limit");
         // There is no limit to change, so none it stays.
         if (draft.capacity === null) return this.spots.set(null, "the spot limit");
-        return this.spots.set(draft.capacity + (action.how === "raise_by" ? action.number : -action.number), "the spot limit");
+        this.spotsAdjust = { how: action.how, by: action.number };
+        return this.spots.set(adjusted(draft.capacity, this.spotsAdjust), "the spot limit");
       }
       case "first_day":
       case "last_day": {
@@ -199,7 +197,9 @@ class FormParts {
       case "price_amount": {
         const now = find(this.named.prices, action.item).amount_cents;
         const { about, parts } = this.price(action.item);
-        return parts.amount.set(newAmount(now, action.how, action.number), about);
+        const { amount, adjust } = newAmount(now, action.how, action.number);
+        parts.adjust = adjust;
+        return parts.amount.set(amount, about);
       }
       case "price_name": {
         const { about, parts } = this.price(action.item);
@@ -308,7 +308,7 @@ class FormParts {
     if (link.value === draft.slug) this.same("that is already the link.");
     else if (link.value !== undefined) picks.push({ field: "slug", value: link.value });
     if (spots.value === draft.capacity) this.same(spots.value === null ? "there is already no spot limit." : `the spot limit is already ${spots.value}.`);
-    else if (spots.value !== undefined) picks.push({ field: "capacity", value: spots.value });
+    else if (spots.value !== undefined) picks.push({ field: "capacity", value: spots.value, ...(this.spotsAdjust ? { adjust: this.spotsAdjust } : {}) });
     // A stored moment that is not the edge of a day reads as null, and is not the same as having none.
     if (firstDay.value !== undefined) {
       if (firstDay.value === day(opensAt, "open") && (firstDay.value !== null || opensAt === null)) this.same(`the first day is ${say(firstDay.value)}.`);
@@ -333,7 +333,7 @@ class FormParts {
     for (const price of this.named.prices.values()) {
       const parts = this.prices.get(price.id);
       if (!parts) continue;
-      const { name, amount, on, remove } = parts;
+      const { name, amount, adjust, on, remove } = parts;
       if (remove) {
         if (name.value !== undefined || amount.value !== undefined || on.value !== undefined) throw contradiction(`the price "${price.label}"`);
         picks.push({ field: "price.remove", priceId: price.id });
@@ -344,7 +344,7 @@ class FormParts {
       if (on.value === price.active) this.same(`"${price.label}" is already turned ${price.active ? "on" : "off"}.`);
       const update = {
         ...(name.value !== undefined && name.value !== price.label ? { label: name.value } : {}),
-        ...(amount.value !== undefined && amount.value !== price.amount_cents ? { amountCents: amount.value } : {}),
+        ...(amount.value !== undefined && amount.value !== price.amount_cents ? { amountCents: amount.value, ...(adjust ? { adjust } : {}) } : {}),
         ...(on.value !== undefined && on.value !== price.active ? { active: on.value } : {}),
       };
       if (Object.keys(update).length > 0) picks.push({ field: "price.update", priceId: price.id, ...update });

@@ -19,7 +19,7 @@ export default async function SignupsAssistantPage() {
   }
   return (
     <AssistantScreen
-      forms={forms.filter((form) => !form.archived)}
+      hasForms={forms.some((form) => !form.archived)}
       canEdit={canEdit}
       userId={userId}
       timeZone={portal.timeZone}

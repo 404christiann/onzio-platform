@@ -1,7 +1,7 @@
 # Onzio assistant chat (Plan 3)
 
-Status: approved January 2, 2027 (UTC). Written against `main` at `7d84dd6d` (#315). Nothing in this document is built, except
-package C1, the understanding and its test, and where it says "today". It adds to [onzio-assistant.md](onzio-assistant.md), whose rules all still hold.
+Status: approved January 2, 2027 (UTC). Written against `main` at `7d84dd6d` (#315). Package C1,
+the understanding and its test, and package C2, the typed chat, are built. C3, talking, is not. "Today" means before C2. It adds to [onzio-assistant.md](onzio-assistant.md), whose rules all still hold.
 
 ## What it is
 
@@ -33,7 +33,7 @@ words ──> one request ──> read the club's forms ──> one model call �
    ids of its cards](#what-it-remembers-between-messages). The route uses the same gate as the preview: owner or admin,
    fresh session, club allowed to edit, switch on.
 2. The server reads the settings of every form that is not archived, and the club's waivers and ways to pay. This is a new
-   read for all forms at once: first the form rows with their revisions, then all their parts side by side. Today's
+   read for all forms at once, in one query, so that every part of a form is from the same moment. Today's
    `loadFormDetail` makes six queries for each form. Then it checks the [limits](#limits-on-use-and-spend).
 3. It makes **one** model call with the instructions, today's date, those settings, the conversation and the earlier
    cards. The model has no tools.
@@ -202,7 +202,7 @@ starts at the second press and adds 0.3 seconds.
 | Where the time goes | Half within | 95% within | What makes it that fast |
 | --- | --- | --- | --- |
 | To our server and back | 0.1 s | 0.3 s | One trip. Today's picker makes three in a row for a card |
-| Who is asking, the club's forms, earlier cards, the spend counter | 0.2 s | 0.4 s | About five steps in a row, each a few reads side by side. The server runs in the same region as the database |
+| Who is asking, the club's forms, earlier cards, the spend counter | 0.2 s | 0.4 s | About five steps in a row, each a few reads side by side. The server should run in the same region as the database, which is [not checked yet](#not-verified) |
 | The model | 1.5 s | 2.85 s | One call, a short answer, and as little thinking as still passes the test |
 | The card, and its row in the log | 0.1 s | 0.25 s | Made from the forms already read. Only spots taken and prices in use are looked up |
 | Drawing it | 0.1 s | 0.2 s | The card's code is already on the page |
@@ -233,13 +233,13 @@ settings tested there.
 - The mascot reacts at once. That is good manners, and does not count towards the target.
 
 **C1 measured the model part of 320 cases:** Claude Sonnet 5.6 with low thinking has half within 1.10 seconds and 95% within
-1.80, without caching. That is inside the target. The other rows of the table are for C2.
+1.80, without caching. That is inside the target. The other rows are measured after C2 is live and before any club gets it.
 
 **How we measure it:**
 
 - **C1** times the model part of every test case, with the tokens it wrote, for each model.
-- **C2** times every row of the table on a production build in the real region, with 50 requests from a laptop and 50 from
-  a phone on mobile data, before any club gets it.
+- **After C2 is live,** we time every row of the table on a production build in the real region, with 50 requests from a laptop and 50 from
+  a phone on mobile data, before any club gets it. That costs about $2, and Christian is told first.
 - **After release,** each request reports how long each row took, as numbers only. We look at the middle, the slowest 5%
   and the slowest 1%.
 
@@ -337,7 +337,7 @@ that reason is listed [below](#limits-and-workarounds-checked).
 | Microphone | 60 seconds, then it stops and keeps the words | Privacy: a forgotten microphone should not keep listening |
 
 - A counter in the database takes the highest possible cost of a message before the model is called: its real size plus
-  the longest answer, for each try. It is corrected to the known cost afterwards; a call with no answer keeps its highest
+  the longest answer. One amount covers the second try too, because a request that is turned away as busy costs nothing. It is corrected to the known cost afterwards; a call with no answer keeps its highest
   cost. If the server stops in between, the higher number stays. Two messages at once cannot both slip under a limit.
 - **Normal use should never reach a limit.** At half of either one, an event is recorded that we can set an alert on, so we
   can raise it or find the cause before staff are stopped. At what Sonnet costs, $10 is about 500 requests for one club.
@@ -518,11 +518,10 @@ final words.
 
 | Code | Fate |
 | --- | --- |
-| The engine, change objects, card, log, Apply, Undo, history and their routes | Kept. The preview also takes picks, a form already read, and where the request came from |
+| The engine, change objects, card, log, Apply, Undo, history and their routes | Kept. The preview takes picks instead of a finished change, and is used for the next card in a row |
 | `ChangeCard`, `AssistantHistory`, `UndoReopenDialog`, `useAssistantUndo`, the mascots | Kept |
-| `lib/assistant/picker.ts`: picks, merging, rechecking, `settingsChangeFor`, `pendingText` | Kept. The chat uses them, on the server |
-| `lib/assistant/picker.ts`: `choicesFor` | Kept for its reasons why a change is not possible; its search words go |
-| `lib/assistant/picker.ts`: `searchOptions` | Removed in C2 |
+| `lib/assistant/picker.ts`: picks, rechecking, `settingsChangeFor`, `pendingText` | Kept. The chat uses them, on the server. A pick also keeps a difference such as "+$10", to work it out again after a conflict |
+| `lib/assistant/picker.ts`: `choicesFor`, `searchOptions`, `addPending` | Removed in C2. The reasons why a change is not possible come from `buildChange`, which checks every change anyway, and merging is in `chat/translate.ts` |
 | `OptionPicker.tsx`, `ChangeEditor.tsx` (611 lines) | Removed in C2, with their tests |
 | `AssistantScreen.tsx` | The form, choice and edit steps go, and so does reading the form around each preview. The card, conflict and Undo handling stays |
 
@@ -549,12 +548,12 @@ Each package still needs its own `go` before anything reaches production.
 
 ## Not verified
 
-- No model was called. Token counts, cost, speed and how well each model understands are estimates until C1. Whether the
-  speed target can be met is not known.
-- Whether the server and the database run in the same region today. C2 checks this first; if they do not, moving the
-  server is a setting that needs its own `go`.
+- Whether the speed target is met from pressing send to the card. Only the model's part is measured.
+- Whether the server and the database run in the same region. This is checked in production before the timing above; if
+  they do not, moving the server is a setting that needs its own `go`.
+- The chat with the real model behind the finished screen. C2's tests use a stand-in for it.
 - Whether Deepgram refuses requests once prepaid credit is used up on the plan we would use.
 - Either speech service's accuracy on club names and noisy fields, how soon it has the final words, Deepgram's price with
   the opt-out, how long OpenAI keeps audio, and whether OpenAI can hand out a short pass like Deepgram's.
 - Recording in Safari on an iPhone, and that the speech service accepts what it records.
-- The look of the chat was not compared with the live Onzio website for this document.
+- The look of the chat was matched to the website's code, not to the live page.

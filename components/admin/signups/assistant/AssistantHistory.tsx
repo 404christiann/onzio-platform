@@ -21,8 +21,8 @@ type EntryProps = {
   undo: AssistantUndo;
   /** Changes whose Undo was never answered, until the history is read again. */
   left: string[];
-  /** The change whose card is on screen above, which already says how its Undo went. */
-  shownAbove: string | null;
+  /** The changes whose cards are in the chat above, which already say how their Undo went. */
+  shownAbove: (string | null)[];
 };
 
 function Entry({ item, userId, timeZone, canEdit, undo, left, shownAbove }: EntryProps & { item: HistoryItem }) {
@@ -45,7 +45,7 @@ function Entry({ item, userId, timeZone, canEdit, undo, left, shownAbove }: Entr
         </summary>
         <CardRows card={item.card} />
       </details>
-      {state && item.id !== shownAbove && <p role="status" className={styles.entryNote}>{state.message}</p>}
+      {state && !shownAbove.includes(item.id) && <p role="status" className={styles.entryNote}>{state.message}</p>}
       {canEdit && (item.canUndo || state?.phase === "unconfirmed") && (
         <button
           type="button"

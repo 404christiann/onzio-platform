@@ -2,16 +2,8 @@ import { describe, expect, it } from "vitest";
 
 import { parseAssistantChange } from "@/lib/assistant/change-schema";
 import { buildChange } from "@/lib/assistant/form-change";
-import {
-  addPending,
-  choicesFor,
-  recheckPending,
-  searchOptions,
-  settingsChangeFor,
-  statusChangeFor,
-  type PendingItem,
-  type PickerForm,
-} from "@/lib/assistant/picker";
+import type { PendingItem } from "@/lib/assistant/pick-schema";
+import { namesFor, recheckPending, settingsChangeFor, statusChangeFor, type PickerForm } from "@/lib/assistant/picker";
 import { EMPTY_FORM_DRAFT, type FormDraft, type FormFieldDraft } from "@/lib/signups/forms-schema";
 
 const FORM = "11111111-1111-4111-8111-111111111111";
@@ -45,67 +37,10 @@ const build = (input: PickerForm, pending: PendingItem[]) => {
   if (!built.ok || !("fields" in built.rpcRequest)) throw new Error("not built");
   return built.rpcRequest;
 };
-const unavailable = (input: PickerForm, id: string, pending: PendingItem[] = []) =>
-  choicesFor(input, pending).find((choice) => choice.id === id)?.unavailable;
-
-describe("choices", () => {
-  it("offers Open or Close to fit the form", () => {
-    const ids = (input: PickerForm) => choicesFor(input, []).map((choice) => choice.id);
-    expect(ids(data())).toContain("open");
-    expect(ids(data())).not.toContain("close");
-    for (const availability of ["open", "scheduled"] as const) {
-      expect(ids(data({}, { availability }))).toContain("close");
-      expect(ids(data({}, { availability }))).not.toContain("open");
-    }
-    expect(unavailable(data({}, { closeDatePassed: true }), "open")).toMatch(/last day/);
-  });
-
-  it("keeps price changes off a free form, and says where to turn payment on", () => {
-    for (const id of ["price.add", "price.update", "price.remove", "paymentMethods"]) expect(unavailable(data(), id)).toMatch(/form builder/);
-    expect(unavailable(data({ collect_payment: true }), "price.add")).toBeUndefined();
-  });
-
-  it("does not mix opening, closing or archiving with other changes", () => {
-    const pending: PendingItem[] = [{ field: "title", value: "New" }];
-    for (const id of ["open", "archive"]) {
-      expect(unavailable(data(), id)).toBeUndefined();
-      expect(unavailable(data(), id, pending)).toBeTruthy();
-    }
-  });
-
-  it("will not remove the questions every form needs", () => {
-    expect(unavailable(data({ fields: EMPTY_FORM_DRAFT.fields }), "question.remove")).toBeTruthy();
-    expect(unavailable(data(), "question.remove")).toBeUndefined();
-  });
-});
-
-describe("search", () => {
-  it("matches the start of any word, in any order", () => {
-    const find = (text: string) => searchOptions(choicesFor(data(), []), text).map((choice) => choice.id);
-    expect(find("deadline")).toEqual(["closeDate"]);
-    expect(find("quest mov")).toEqual(["question.move"]);
-    expect(find("")).toHaveLength(choicesFor(data(), []).length);
-    expect(find("zzz")).toEqual([]);
-  });
-});
+/** What the picks were about on the first form, checked on the form as it is now. */
+const recheck = (seen: PickerForm, now: PickerForm, pending: PendingItem[]) => recheckPending(namesFor(seen.form, pending), now.form, pending);
 
 describe("the change object", () => {
-  it("replaces an earlier pick about the same thing, and keeps every new one", () => {
-    let pending: PendingItem[] = [];
-    for (const item of [
-      { field: "title", value: "One" },
-      { field: "title", value: "Two" },
-      { field: "price.update", priceId: PRICE, amountCents: 100 },
-      { field: "price.remove", priceId: PRICE },
-      { field: "question.add", label: "A", type: "short_text", required: false, scope: "all" },
-      { field: "question.add", label: "B", type: "short_text", required: false, scope: "all" },
-      { field: "question.move", key: "size", after: null },
-      { field: "question.remove", key: "size" },
-    ] satisfies PendingItem[]) pending = addPending(pending, item);
-    expect(pending.map((item) => item.field)).toEqual(["title", "price.remove", "question.add", "question.add", "question.remove"]);
-    expect(pending[0]).toMatchObject({ value: "Two" });
-  });
-
   it("puts a moved question where staff asked, whatever order they picked things in", () => {
     const keys = build(data(), [
       { field: "question.remove", key: "size" },
@@ -124,7 +59,7 @@ describe("the change object", () => {
     expect(keys(add("One", "size"), { field: "question.remove", key: "size" }, { field: "question.move", key: "school", after: null }))
       .toEqual(["school", "participant_name", "contact_email", "one"]);
     const gone = data({ fields: data().form.draft.fields.filter((field) => field.field_key !== "size") });
-    expect(recheckPending(data(), gone, [add("One", "size"), add("Top", null), add("Last")]))
+    expect(recheck(data(), gone, [add("One", "size"), add("Top", null), add("Last")]))
       .toMatchObject({ kept: [{ label: "Top" }, { label: "Last" }], dropped: ["New question after Shirt size: One: the question it was going after is gone."] });
   });
 
@@ -150,14 +85,14 @@ describe("the change object", () => {
 
   it("opens, closes and archives on a card of its own", () => {
     for (const kind of ["open", "close", "archive"] as const) {
-      expect(parseAssistantChange(statusChangeFor(data(), kind))).toEqual({ version: 1, formId: FORM, kind });
+      expect(parseAssistantChange(statusChangeFor(data().form, kind))).toEqual({ version: 1, formId: FORM, kind });
     }
   });
 });
 
 describe("picks on a form that changed since", () => {
   const dropdown = (options: string[]): FormFieldDraft => ({ ...question("size", "Shirt size"), field_type: "dropdown", options });
-  const check = (now: PickerForm, item: PendingItem) => recheckPending(data(), now, [{ field: "title", value: "New" }, item]);
+  const check = (now: PickerForm, item: PendingItem) => recheck(data(), now, [{ field: "title", value: "New" }, item]);
 
   it("drops a pick whose question or price is gone, says so, and keeps the rest", () => {
     const now = data({ fields: EMPTY_FORM_DRAFT.fields });
@@ -183,5 +118,25 @@ describe("picks on a form that changed since", () => {
     const now = data({ fields: [dropdown(["S", "M"])] });
     const change = settingsChangeFor(now, [{ field: "question.update", key: "size", options: ["S"], optionsSeen: ["S", "M"] }]);
     expect(parseAssistantChange(change)).toEqual(change);
+  });
+
+  const price = (amount: number) => ({ id: PRICE, label: "Season", amount_cents: amount, active: true });
+  it("works a difference out again on the number the form has now", () => {
+    const now = data({ collect_payment: true, prices: [price(6_000)], capacity: 50 } as Partial<FormDraft>);
+    const { kept, dropped } = recheck(now, now, [
+      { field: "price.update", priceId: PRICE, amountCents: 5_500, adjust: { how: "raise_by", by: 1_000 } },
+      { field: "capacity", value: 45, adjust: { how: "raise_by", by: 5 } },
+    ]);
+    expect(dropped).toEqual([]);
+    expect(kept).toMatchObject([{ amountCents: 7_000 }, { value: 55 }]);
+    expect(recheck(now, now, [{ field: "price.update", priceId: PRICE, amountCents: 1, adjust: { how: "lower_percent", by: 1_050 } }]).kept).toMatchObject([{ amountCents: 5_370 }]);
+    // An amount that staff named stays what they named.
+    expect(recheck(now, now, [{ field: "price.update", priceId: PRICE, amountCents: 5_500 }]).kept).toMatchObject([{ amountCents: 5_500 }]);
+    expect(JSON.stringify(settingsChangeFor(now, kept))).not.toContain("adjust");
+  });
+
+  it("drops a difference in spots when the form has no limit any more", () => {
+    const now = data({ capacity: null } as Partial<FormDraft>);
+    expect(recheck(now, now, [{ field: "capacity", value: 45, adjust: { how: "raise_by", by: 5 } }])).toEqual({ kept: [], dropped: ["Spots: 45: there is no spot limit any more."] });
   });
 });

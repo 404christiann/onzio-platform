@@ -58,10 +58,10 @@ describe("what the server works out", () => {
     const amount = (how: "set" | "raise_by" | "lower_by" | "raise_percent" | "lower_percent", number: string) =>
       picks(prices, { do: "price_amount", item: "f1.p1", how, number });
     expect(amount("set", "45.5")).toEqual([{ field: "price.update", priceId: early, amountCents: 4550 }]);
-    expect(amount("raise_by", "10")).toEqual([{ field: "price.update", priceId: early, amountCents: 26_000 }]);
-    expect(amount("lower_by", "0.01")).toEqual([{ field: "price.update", priceId: early, amountCents: 24_999 }]);
-    expect(amount("raise_percent", "3.33")).toEqual([{ field: "price.update", priceId: early, amountCents: 25_833 }]);
-    expect(amount("lower_percent", "12.5")).toEqual([{ field: "price.update", priceId: early, amountCents: 21_875 }]);
+    expect(amount("raise_by", "10")).toEqual([{ field: "price.update", priceId: early, amountCents: 26_000, adjust: { how: "raise_by", by: 1_000 } }]);
+    expect(amount("lower_by", "0.01")).toEqual([{ field: "price.update", priceId: early, amountCents: 24_999, adjust: { how: "lower_by", by: 1 } }]);
+    expect(amount("raise_percent", "3.33")).toEqual([{ field: "price.update", priceId: early, amountCents: 25_833, adjust: { how: "raise_percent", by: 333 } }]);
+    expect(amount("lower_percent", "12.5")).toEqual([{ field: "price.update", priceId: early, amountCents: 21_875, adjust: { how: "lower_percent", by: 1_250 } }]);
     expect(run(prices, ["f1", [{ do: "price_amount", item: "f1.p1", how: "lower_by", number: "250" }]])).toEqual({ kind: "unusable", problem: "bad_value" });
     expect(run(prices, ["f1", [{ do: "price_amount", item: "f1.p1", how: "set", number: "-5" }]])).toEqual({ kind: "unusable", problem: "bad_amount" });
   });

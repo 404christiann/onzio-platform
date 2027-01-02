@@ -77,12 +77,14 @@ describe("the assistant page", () => {
     expect(await visit(ON)).toBe("/admin/login?error=not_authorized");
   });
 
-  it("offers the forms that are not archived", async () => {
+  it("says whether the club has a form to change, and an archived one does not count", async () => {
     for (const role of ["owner", "admin"]) {
       mocks.role = role;
       const props = await visit(ON);
-      expect(props).toMatchObject({ canEdit: true, userId: "user-1", forms: [{ id: "live" }] });
+      expect(props).toMatchObject({ canEdit: true, userId: "user-1", hasForms: true });
     }
+    mocks.forms.mockResolvedValue([form("old", true)]);
+    expect(await visit(ON)).toMatchObject({ hasForms: false });
   });
 
   it("shows the ball, and the trophy only to a league", async () => {

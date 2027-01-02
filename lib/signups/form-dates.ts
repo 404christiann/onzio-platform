@@ -1,4 +1,4 @@
-import { clubTimeZoneOrDefault, clubToday, formatClubDate, formatClubTime } from "@/lib/club-time";
+import { clubTimeZoneOrDefault, clubToday, formatClubDate, formatClubTime, type ClubDateStyle } from "@/lib/club-time";
 import type { FormStatus } from "@/lib/signups/forms-schema";
 
 // A sign-up form's open and close dates. Staff pick whole days in the club's calendar; the database stores the
@@ -80,9 +80,9 @@ export function formatFormMoment(instant: string, timeZone: string): string {
 }
 
 /** What a screen calls a stored date: the day, "March 14, 2027", or the full moment when it is not a whole day. */
-export function formatFormDate(instant: string, edge: FormDateEdge, timeZone: string): string {
+export function formatFormDate(instant: string, edge: FormDateEdge, timeZone: string, style: ClubDateStyle = "long"): string {
   const date = formDateFromInstant(instant, edge, timeZone);
-  return (date && formatClubDate(date, "long")) ?? formatFormMoment(instant, timeZone);
+  return (date && formatClubDate(date, style)) ?? formatFormMoment(instant, timeZone);
 }
 
 export type FormDates = { opensAt: string | null; closesAt: string | null };
@@ -91,9 +91,9 @@ export type FormDates = { opensAt: string | null; closesAt: string | null };
  * "through March 14, 2027", or "until March 15, 2027, 3:00 AM Eastern Time" for a moment that is not the end of a day:
  * that one already names its time and zone, and the form closes at it.
  */
-export function formatLastDay(closesAt: string, timeZone: string): string {
+export function formatLastDay(closesAt: string, timeZone: string, style: ClubDateStyle = "long"): string {
   const word = formDateFromInstant(closesAt, "close", timeZone) === null ? "until" : "through";
-  return `${word} ${formatFormDate(closesAt, "close", timeZone)}`;
+  return `${word} ${formatFormDate(closesAt, "close", timeZone, style)}`;
 }
 
 /** Where a form stands for families, before its programs, tryouts and spots are considered. */

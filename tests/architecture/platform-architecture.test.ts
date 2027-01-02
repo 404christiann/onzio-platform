@@ -273,6 +273,9 @@ describe("tenant and privileged-boundary architecture contract", () => {
       /^lib\/signups\/close-due-forms\.ts$/,
       // SIGNUPS A2, the same cron: onzio.reconcile_assistant_actions is granted to service_role only.
       /^lib\/signups\/reconcile-assistant-actions\.ts$/,
+      // SIGNUPS C2: the assistant's spending count. Its two functions are granted to service_role only, so that staff
+      // cannot lower their own count.
+      /^lib\/signups\/assistant-spend-service\.ts$/,
       /^lib\/supabase-service-role\.ts$/,
     ];
     const violations: string[] = [];

@@ -34,6 +34,9 @@ export type AssistantCard = {
   kind: "settings" | "open" | "close" | "archive";
   formId: string;
   formTitle: string;
+  /** Titles can repeat, so the card also says which form it is. Cards from before the chat have neither. */
+  formSlug?: string;
+  formStatus?: FormAvailability;
   rows: CardRow[];
   notes: CardNote[];
   /** The publish checklist, on a card that opens the form. */
@@ -50,6 +53,8 @@ export type CardContext = {
 };
 
 const NONE = "None";
+/** With the weekday, so that a wrong Friday is easy to see. */
+const DAY = "weekday-long";
 
 function priceText(price: Pick<SaveFormPriceRequest, "label" | "amount_cents" | "active">): string {
   return `${price.label}, ${formatCents(price.amount_cents)}${price.active ? "" : " (turned off)"}`;
@@ -139,8 +144,8 @@ function questionRows(form: FormDetail, next: SaveFormRequest): { rows: CardRow[
 /** The first and last day families can sign up, in one sentence. */
 function windowNote(opensAt: string | null, closesAt: string | null, timeZone: string): CardNote {
   const zone = timeZoneLabel(timeZone);
-  const opens = opensAt && formatFormDate(opensAt, "open", timeZone);
-  const closes = closesAt && formatLastDay(closesAt, timeZone);
+  const opens = opensAt && formatFormDate(opensAt, "open", timeZone, DAY);
+  const closes = closesAt && formatLastDay(closesAt, timeZone, DAY);
   const days = opens && closes
     ? `from ${opens} ${closes}`
     : opens ? `from ${opens}, with no last day` : closes ? closes : "on any day";
@@ -212,7 +217,7 @@ export function settingsCard(
 
   const opensAt = next.opens_at === undefined ? form.opensAt : next.opens_at;
   const closesAt = next.closes_at === undefined ? form.closesAt : next.closes_at;
-  const day = (instant: string | null, edge: "open" | "close") => (instant ? formatFormDate(instant, edge, context.timeZone) : "No date");
+  const day = (instant: string | null, edge: "open" | "close") => (instant ? formatFormDate(instant, edge, context.timeZone, DAY) : "No date");
   const datesBefore = rows.length;
   if (!sameMoment(form.opensAt, opensAt)) {
     rows.push({ setting: "openDate", label: "Opens", before: day(form.opensAt, "open"), after: day(opensAt, "open") });

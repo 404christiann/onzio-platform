@@ -178,8 +178,13 @@ export async function loadFormDetail(supabase: UserClient, clubId: string, formI
   for (const [name, result] of [["form_fields", fields], ["form_prices", prices], ["form_payment_methods", methods], ["form_waivers", waivers]] as const) {
     if (result.error) throw new SignupsReadError(name);
   }
-  const rows = (result: { data: unknown }) => (result.data ?? []) as Record<string, unknown>[];
+  const rows = (result: { data: unknown }) => (result.data ?? []) as Row[];
+  return detailFromRows(form, { fields: rows(fields), prices: rows(prices), methods: rows(methods), waivers: rows(waivers) }, referencedPriceIds);
+}
 
+type Row = Record<string, unknown>;
+
+function detailFromRows(form: Row, parts: Record<"fields" | "prices" | "methods" | "waivers", Row[]>, referencedPriceIds: string[]): FormDetail {
   return {
     id: String(form.id),
     revision: revisionOf(form.revision),
@@ -194,13 +199,38 @@ export async function loadFormDetail(supabase: UserClient, clubId: string, formI
       participant_mode: oneOf(PARTICIPANT_MODES, form.participant_mode, "both"),
       capacity: typeof form.capacity === "number" ? form.capacity : null,
       collect_payment: form.collect_payment === true,
-      fields: rows(fields).map(fieldFromRow),
-      prices: rows(prices).map(priceFromRow),
-      payment_method_ids: rows(methods).map((row) => String(row.method_id)).sort(),
-      waiver_ids: rows(waivers).map((row) => String(row.waiver_id)),
+      fields: parts.fields.map(fieldFromRow),
+      prices: parts.prices.map(priceFromRow),
+      payment_method_ids: parts.methods.map((row) => String(row.method_id)).sort(),
+      waiver_ids: parts.waivers.map((row) => String(row.waiver_id)),
     },
     referencedPriceIds,
   };
+}
+
+/**
+ * Every form of the club that is not archived, newest change first, with all its parts. One query, so each form's parts
+ * and its revision are from the same moment, and it takes one trip however many forms there are. Which prices sign-ups
+ * use is left out: listReferencedPriceIds knows, for one form.
+ */
+export async function loadFormDetails(supabase: UserClient, clubId: string): Promise<FormDetail[]> {
+  const { data, error } = await supabase
+    .schema("onzio")
+    .from("forms")
+    .select(
+      `${FORM_COLUMNS}, form_fields(field_key, label, field_type, options, required, is_core, participant_scope, position), ` +
+      "form_prices(id, label, amount_cents, active, position), form_payment_methods(method_id), form_waivers(waiver_id, position)",
+    )
+    .eq("club_id", clubId)
+    .is("archived_at", null)
+    .order("updated_at", { ascending: false })
+    .order("id", { ascending: true })
+    .order("position", { referencedTable: "form_fields", ascending: true })
+    .order("position", { referencedTable: "form_prices", ascending: true })
+    .order("position", { referencedTable: "form_waivers", ascending: true });
+  if (error) throw new SignupsReadError("forms");
+  return ((data ?? []) as unknown as (Row & Record<"form_fields" | "form_prices" | "form_payment_methods" | "form_waivers", Row[]>)[]).map((row) =>
+    detailFromRows(row, { fields: row.form_fields, prices: row.form_prices, methods: row.form_payment_methods, waivers: row.form_waivers }, []));
 }
 
 /** What decides whether families can sign up, at one revision of a form. */

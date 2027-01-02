@@ -148,6 +148,9 @@ function checkDates(form: FormDetail, request: SaveFormRequest, now: Date): void
   }
 }
 
+const aboutForm = (form: FormDetail) =>
+  ({ formId: form.id, formTitle: form.draft.title, formSlug: form.draft.slug, formStatus: form.availability });
+
 function buildSettings(form: FormDetail, items: readonly SettingsChange[], context: CardContext, now: Date): BuiltChange {
   let wanted: FormDraft = form.draft;
   const removedKeys: string[] = [];
@@ -183,7 +186,7 @@ function buildSettings(form: FormDetail, items: readonly SettingsChange[], conte
   return {
     ok: true,
     rpcRequest: request,
-    card: { version: 1, kind: "settings", formId: form.id, formTitle: form.draft.title, ...card, checklist: [], blockers },
+    card: { version: 1, kind: "settings", ...aboutForm(form), ...card, checklist: [], blockers },
   };
 }
 
@@ -208,8 +211,7 @@ function buildStatus(form: FormDetail, kind: "open" | "close" | "archive", conte
     card: {
       version: 1,
       kind,
-      formId: form.id,
-      formTitle: form.draft.title,
+      ...aboutForm(form),
       ...statusCard(form, after, context),
       checklist: checks.filter((check) => check.applies).map(({ label, passed }) => ({ label, passed })),
       blockers: publishBlockers(checks),
