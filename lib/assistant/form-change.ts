@@ -84,11 +84,13 @@ function applySetting(draft: FormDraft, item: SettingsChange, form: FormDetail, 
       return { ...draft, prices: removePriceFromDraft(draft.prices, priceIndex(draft, item.priceId), form.referencedPriceIds) };
     case "question.add": {
       if ((item.type === "dropdown") !== (item.options !== undefined)) throw new Refused(refuse("INVALID_ASSISTANT_REQUEST", 400));
+      const toIndex = item.toIndex ?? draft.fields.length;
+      if (toIndex > draft.fields.length) throw new Refused(refuse("INVALID_ASSISTANT_REQUEST", 400));
       // A key removed on this card is not reused, so a new question never picks up old answers.
       const key = fieldKeyFromLabel(item.label, [...draft.fields.map((field) => field.field_key), ...removedKeys]);
       return {
         ...draft,
-        fields: [...draft.fields, {
+        fields: draft.fields.toSpliced(toIndex, 0, {
           field_key: key,
           label: item.label,
           field_type: item.type,
@@ -96,7 +98,7 @@ function applySetting(draft: FormDraft, item: SettingsChange, form: FormDetail, 
           required: item.required,
           is_core: false,
           participant_scope: item.scope,
-        }],
+        }),
       };
     }
     case "question.update": {

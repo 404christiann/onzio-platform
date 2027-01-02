@@ -125,6 +125,13 @@ describe("what the card says", () => {
     expect(made.rows[1].after).toContain("S, M");
   });
 
+  it("question added in the middle, and a change from the log without a place still goes last", () => {
+    const add = (toIndex?: number) => card(form(), { field: "question.add", label: "Shirt size", type: "short_text", required: false, scope: "all", ...(toIndex === undefined ? {} : { toIndex }) });
+    expect(add(1).rows.at(-1)).toMatchObject({ setting: "questionOrder", after: "Player name, Shirt size, Last team, Notes" });
+    expect(add().rows.map((row) => row.setting)).toEqual(["question"]);
+    expect(add(3).rows.map((row) => row.setting)).toEqual(["question"]);
+  });
+
   it("dropdown options that read alike but differ are still a change, and the card tells them apart", () => {
     const on = form({ fields: [draft.fields[0], question("size", "Size", { field_type: "dropdown", options: ["A, B", "C"] })] });
     const made = card(on, { field: "question.update", key: "size", options: ["A", "B, C"] });

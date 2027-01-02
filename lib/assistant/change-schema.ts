@@ -39,6 +39,8 @@ const settingsChange = z.discriminatedUnion("field", [
     options: options.optional(),
     required: z.boolean(),
     scope: z.enum(PARTICIPANT_SCOPES),
+    /** Its place among the questions. Left out, it goes last; changes logged before there was a choice have none. */
+    toIndex: z.number().int().min(0).max(FORM_LIMITS.fields - 1).optional(),
   }),
   z.strictObject({
     field: z.literal("question.update"),

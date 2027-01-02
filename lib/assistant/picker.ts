@@ -36,8 +36,11 @@ type Ticks = { add: string[]; remove: string[] };
 type PendingList = ({ field: "waivers" } & Ticks) | ({ field: "paymentMethods" } & Ticks);
 /** New choices replace the whole list, so they only hold while the question still has the choices staff saw. */
 type PendingQuestionUpdate = Extract<SettingsChange, { field: "question.update" }> & { optionsSeen?: string[] };
+/** A new question's place, kept the same way as a move's. Left out, it goes last. */
+type PendingQuestionAdd = Omit<Extract<SettingsChange, { field: "question.add" }>, "toIndex"> & { after?: string | null };
 export type PendingItem =
-  | Exclude<SettingsChange, { field: "question.move" | "question.update" | "waivers" | "paymentMethods" }>
+  | PendingQuestionAdd
+  | Exclude<SettingsChange, { field: "question.add" | "question.move" | "question.update" | "waivers" | "paymentMethods" }>
   | PendingMove
   | PendingList
   | PendingQuestionUpdate;
@@ -179,6 +182,8 @@ export function recheckPending(seen: PickerForm, now: PickerForm, pending: reado
       if (!current) problem = "that question is gone";
       else if (item.field === "question.move" && item.after !== null && !question(item.after)) problem = "the question it was going after is gone";
       else if (item.field === "question.update" && item.options && !sameList(current.options, item.optionsSeen ?? [])) problem = "its choices are different now";
+    } else if (item.field === "question.add" && item.after && !question(item.after)) {
+      problem = "the question it was going after is gone";
     }
     if (problem === null) kept.push(item);
     else dropped.push(`${pendingText(seen, item)}: ${problem}.`);
@@ -194,8 +199,23 @@ export function settingsChangeFor(data: PickerForm, pending: readonly PendingIte
   const edits: SettingsChange[] = [];
   const moves: PendingMove[] = [];
   const removals: SettingsChange[] = [];
+  // The questions in the order the server will have, with the anchor of each new one: two after the same question keep
+  // the order they were picked in.
+  let order: { key: string | null; after?: string | null }[] = data.form.draft.fields.map((field) => ({ key: field.field_key }));
+  const placeAfter = (after: string | null) => (after === null ? 0 : order.findIndex((entry) => entry.key === after) + 1);
   for (const item of pending) {
-    if (item.field === "question.move") moves.push(item);
+    if (item.field === "question.add") {
+      const { after, ...question } = item;
+      if (after === undefined) {
+        order = [...order, { key: null }];
+        edits.push(question);
+        continue;
+      }
+      let toIndex = placeAfter(after);
+      while (order[toIndex]?.key === null && order[toIndex].after === after) toIndex += 1;
+      order = order.toSpliced(toIndex, 0, { key: null, after });
+      edits.push({ ...question, toIndex });
+    } else if (item.field === "question.move") moves.push(item);
     else if (item.field === "question.remove" || item.field === "price.remove") removals.push(item);
     else if (item.field === "waivers") edits.push({ field: "waivers", waiverIds: mergedList(data.form.draft.waiver_ids, item) });
     else if (item.field === "paymentMethods") edits.push({ field: "paymentMethods", methodIds: mergedList(data.form.draft.payment_method_ids ?? [], item) });
@@ -204,14 +224,10 @@ export function settingsChangeFor(data: PickerForm, pending: readonly PendingIte
       edits.push(update);
     } else edits.push(item);
   }
-  let order: (string | null)[] = [
-    ...data.form.draft.fields.map((field) => field.field_key),
-    ...edits.filter((item) => item.field === "question.add").map(() => null),
-  ];
   const placed = moves.map((move): SettingsChange => {
-    const rest = order.filter((key) => key !== move.key);
-    const toIndex = move.after === null ? 0 : rest.indexOf(move.after) + 1;
-    order = rest.toSpliced(toIndex, 0, move.key);
+    order = order.filter((entry) => entry.key !== move.key);
+    const toIndex = placeAfter(move.after);
+    order = order.toSpliced(toIndex, 0, { key: move.key });
     return { field: "question.move", key: move.key, toIndex };
   });
   return { version: 1, formId: data.form.id, kind: "settings", set: [...edits, ...placed, ...removals] };
@@ -237,7 +253,9 @@ export function pendingText(data: PickerForm, item: PendingItem): string {
     case "price.add": return `New price: ${item.label}, ${formatCents(item.amountCents)}`;
     case "price.update": return `Change price: ${price(item.priceId)}`;
     case "price.remove": return `Remove price: ${price(item.priceId)}`;
-    case "question.add": return `New question: ${item.label}`;
+    case "question.add":
+      if (item.after === undefined) return `New question: ${item.label}`;
+      return item.after === null ? `New question at the top: ${item.label}` : `New question after ${question(item.after)}: ${item.label}`;
     case "question.update": return `Change question: ${question(item.key)}`;
     case "question.remove": return `Remove question: ${question(item.key)}`;
     case "question.move":

@@ -42,6 +42,22 @@ describe("the assistant never reaches the database directly", () => {
     }
   });
 
+  it("keeps the AI's part away from everything that writes or reads, and its SDK on the server", () => {
+    const chat = files.filter((path) => path.startsWith("lib/assistant/chat/"));
+    expect(chat).toHaveLength(5);
+    for (const path of chat) {
+      expect(code(path), path).not.toMatch(/assistant\/service|form-mutations|assistant-log-service|data-client|console\./);
+      // forms-service.ts is only there for the shape of a form.
+      for (const line of code(path).match(/^import .*(?:-service).*$/gm) ?? []) expect(line, path).toMatch(/^import type /);
+    }
+    const everything = ["app", "components", "hooks", "lib"].flatMap((dir) =>
+      readdirSync(resolve(ROOT, dir), { recursive: true, encoding: "utf8" }).filter((name) => /\.tsx?$/.test(name) && !name.includes("__tests__")).map((name) => join(dir, name)));
+    const using = (pattern: RegExp) => everything.filter((path) => pattern.test(code(path)));
+    expect(using(/@anthropic-ai\/sdk/)).toEqual(["lib/assistant/chat/model.ts"]);
+    // No route and no screen reaches it yet (package C1).
+    expect(using(/assistant\/chat\//).filter((path) => !path.startsWith("lib/assistant/chat/"))).toEqual([]);
+  });
+
   it("keeps the routes on the engine alone: every form and log call is in lib/assistant/service.ts", () => {
     for (const path of files.filter((file) => file !== "lib/assistant/service.ts")) {
       expect(code(path), path).not.toMatch(/form-mutations|assistant-log-service|recordAssistantOutcome/);
