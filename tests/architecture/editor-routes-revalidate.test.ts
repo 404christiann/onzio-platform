@@ -38,6 +38,8 @@ const ALLOWLIST: Record<string, string> = {
     "every form write goes through lib/signups/form-mutations.ts, which already calls revalidateClub after a committed write.",
   "app/api/admin/signups/assistant/actions/[actionId]/undo/route.ts":
     "every form write goes through lib/signups/form-mutations.ts, which already calls revalidateClub after a committed write.",
+  "app/api/admin/signups/assistant/chat/route.ts":
+    "writes one row to the assistant's log and one to its spending count; nothing on the form or the site changes.",
   "app/api/admin/signups/assistant/preview/route.ts":
     "writes one row to the assistant's log; nothing on the form or the site changes.",
 };

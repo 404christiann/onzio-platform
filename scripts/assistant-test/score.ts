@@ -1,6 +1,7 @@
 import type { ChatClub } from "@/lib/assistant/chat/club-data";
 import type { ChatOutcome, PlannedCard, QuestionOption } from "@/lib/assistant/chat/translate";
-import { settingsChangeFor, type PendingItem } from "@/lib/assistant/picker";
+import type { PendingItem } from "@/lib/assistant/pick-schema";
+import { settingsChangeFor } from "@/lib/assistant/picker";
 
 import { caseClub, plannedCard, type Card, type TestCase, type Want } from "./case";
 

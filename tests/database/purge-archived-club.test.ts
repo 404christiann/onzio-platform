@@ -223,6 +223,9 @@ begin
     values (c, su_form, su_form, gen_random_uuid(), '{}', jsonb_build_object('kind', 'close', 'formId', su_form),
       jsonb_build_object('form_id', su_form, 'expected_revision', 1), '{}', 1);
   insert into onzio.assistant_action_events (club_id, action_id, status, actor_id) values (c, su_form, 'previewed', gen_random_uuid());
+  -- SIGNUPS C2 what the assistant's AI cost: the club delete's cascade removes it.
+  insert into onzio_private.assistant_ai_calls (club_id, message_id, actor_id, month, most_microusd, created_at)
+    values (c, gen_random_uuid(), gen_random_uuid(), date_trunc('month', now() at time zone 'UTC')::date, 1, now());
   insert into onzio.form_fields (club_id, form_id, field_key, label, field_type) values (c, su_form, 'name', 'Name', 'name');
   insert into onzio.form_prices (club_id, id, form_id, label, amount_cents) values (c, su_price, su_form, 'Full', 1000);
   insert into onzio.club_payment_methods (club_id, id, kind, label, instructions) values (c, su_method, 'manual', 'Cash', 'Pay at the field');

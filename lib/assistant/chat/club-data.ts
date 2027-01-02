@@ -1,5 +1,5 @@
 import type { ChatAction } from "@/lib/assistant/chat/answer-shape";
-import type { PendingItem, StatusChoice } from "@/lib/assistant/picker";
+import type { PendingItem, StatusChoice } from "@/lib/assistant/pick-schema";
 import { clubToday } from "@/lib/club-time";
 import { formDateFromInstant, formatFormMoment } from "@/lib/signups/form-dates";
 import {

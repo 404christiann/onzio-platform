@@ -1,5 +1,8 @@
+import type { ToCome } from "@/lib/assistant/chat-reply";
 import type { AssistantCard } from "@/lib/assistant/card";
+import type { CannotTopic } from "@/lib/assistant/chat/answer-shape";
 import type { AssistantChange } from "@/lib/assistant/change-schema";
+import type { PendingItem, PickNames, StatusChoice } from "@/lib/assistant/pick-schema";
 import { revalidateClub } from "@/lib/revalidate-club";
 import { SignupsReadError, type RpcResult } from "@/lib/signups/payment-methods-service";
 import { mapSignupsRpcError, type SignupsDatabaseError, type SignupsMappedError } from "@/lib/signups/rpc-errors";
@@ -14,8 +17,21 @@ type UserClient = Awaited<ReturnType<typeof createClient>>;
 
 export type AssistantActionStatus = "previewed" | "applied" | "undone" | "conflicted";
 
-/** What staff asked for. Choices only: text typed into a search is never sent or stored. */
-export type AssistantRequest = { source: "picker"; choices: unknown };
+/**
+ * What staff asked for, kept as picks. The message itself is not stored, but words from it that became part of a change are,
+ * such as a new title, question, choice or price name. They are stored once the card is shown, applied or not, and stay as
+ * long as the club does. Its owners and admins can read them.
+ */
+export type ChatCardRequest = {
+  source: "chat";
+  asked: StatusChoice | PendingItem[];
+  /** What the prices and questions in it were called. */
+  names: PickNames;
+  /** On the first card of a message: what else it led to, so that the same message sent again gets the same answer. */
+  reply?: { toCome: ToCome[]; already: string[]; cannot: CannotTopic[] };
+};
+/** Cards from before the chat, made with the lists. */
+export type AssistantRequest = ChatCardRequest | { source: "picker"; choices: unknown };
 
 export type AssistantActionEvent = {
   status: AssistantActionStatus;
@@ -108,6 +124,20 @@ export async function loadAssistantAction(
     .maybeSingle();
   if (error) throw new SignupsReadError("assistant_actions");
   return data ? actionFromRow(data as unknown as ActionRow) : null;
+}
+
+/** PostgREST takes the ids in the address, which has a longest length. */
+const IDS_A_QUERY = 100;
+
+/** These cards, as far as they are this club's and this person's. In no order. */
+export async function loadOwnAssistantActions(supabase: UserClient, clubId: string, actorId: string, ids: readonly string[]): Promise<AssistantAction[]> {
+  const parts = Array.from({ length: Math.ceil(ids.length / IDS_A_QUERY) }, (_, index) => ids.slice(index * IDS_A_QUERY, (index + 1) * IDS_A_QUERY));
+  const results = await Promise.all(parts.map((part) =>
+    supabase.schema("onzio").from("assistant_actions").select(ACTION_COLUMNS).eq("club_id", clubId).eq("actor_id", actorId).in("id", part)));
+  return results.flatMap(({ data, error }) => {
+    if (error) throw new SignupsReadError("assistant_actions");
+    return ((data ?? []) as unknown as ActionRow[]).map(actionFromRow);
+  });
 }
 
 export const ASSISTANT_HISTORY_LIMIT = 50;

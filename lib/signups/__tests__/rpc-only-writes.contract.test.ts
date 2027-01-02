@@ -58,8 +58,10 @@ const CRON_FILES: Record<string, string> = {
   "lib/signups/close-due-forms.ts": "close_due_forms",
   "lib/signups/reconcile-assistant-actions.ts": "reconcile_assistant_actions",
 };
+// SIGNUPS C2: what the assistant's AI may spend. Staff must not be able to lower their own count, so it is the server's.
+const SPEND_FILE = "lib/signups/assistant-spend-service.ts";
 // The forms and ways-to-pay files; waiver modules and routes (a separate package) keep their own RPCs.
-const formFiles = files.filter((path) => !/\/waivers?[-/]/.test(path) && !PAYMENT_FILES.includes(path) && !(path in CRON_FILES));
+const formFiles = files.filter((path) => !/\/waivers?[-/]/.test(path) && !PAYMENT_FILES.includes(path) && !(path in CRON_FILES) && path !== SPEND_FILE);
 
 describe("sign-ups writes go through the M1b RPCs only", () => {
   it("finds the sign-ups modules and routes", () => {
@@ -142,6 +144,13 @@ describe("sign-ups writes go through the M1b RPCs only", () => {
     const moduleEnd = `${path.split("/").at(-1)!.replace(".ts", "")}"`;
     const importers = ["app", "lib", "components"].flatMap(sources).filter((file) => code(file).includes(moduleEnd));
     expect(importers).toEqual(["app/api/cron/signup-forms-close/route.ts"]);
+  });
+
+  it("lets the assistant's spending count call its own two functions and nothing else, from the chat only", () => {
+    expect(Array.from(code(SPEND_FILE).matchAll(/\.(rpc|from)\(\s*"([a-z_]+)"/g), (match) => `${match[1]}:${match[2]}`))
+      .toEqual(["rpc:begin_assistant_ai_call", "rpc:settle_assistant_ai_call"]);
+    expect(code(SPEND_FILE).match(/\.(?:rpc|from)\(/g)).toHaveLength(2);
+    expect(["app", "lib", "components"].flatMap(sources).filter((file) => /assistant-spend-service"/.test(code(file)))).toEqual(["lib/assistant/converse.ts"]);
   });
 
   it("finds the P6 Stripe payment modules", () => {

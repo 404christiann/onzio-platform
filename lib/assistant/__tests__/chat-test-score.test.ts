@@ -4,7 +4,8 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import type { ChatOutcome } from "@/lib/assistant/chat/translate";
-import { Budget, CAP_USD, costOf } from "@/scripts/assistant-test/budget";
+import { costOf } from "@/lib/assistant/chat/cost";
+import { Budget, CAP_USD } from "@/scripts/assistant-test/budget";
 import { caseClub, plannedCard, type Card, type TestCase, type Want } from "@/scripts/assistant-test/case";
 import { percentile, scoreCase, summarize, type Danger } from "@/scripts/assistant-test/score";
 

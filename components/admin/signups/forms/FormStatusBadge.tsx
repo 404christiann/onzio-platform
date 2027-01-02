@@ -11,6 +11,8 @@ const STATUS = {
   archived: { label: "Archived", className: "bg-muted text-muted-foreground" },
 } as const satisfies Record<FormAvailability, { label: string; className: string }>;
 
+export const AVAILABILITY_LABELS = Object.fromEntries(Object.entries(STATUS).map(([id, { label }]) => [id, label])) as Record<FormAvailability, string>;
+
 export function FormStatusBadge({ availability }: { availability: FormAvailability }) {
   const { label, className } = STATUS[availability];
   return (

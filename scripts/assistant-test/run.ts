@@ -9,11 +9,12 @@ import Anthropic from "@anthropic-ai/sdk";
 
 import { ANSWER_JSON_SCHEMA, type ChatAnswer } from "@/lib/assistant/chat/answer-shape";
 import { nameEverything } from "@/lib/assistant/chat/club-data";
+import { costOf, mostOf } from "@/lib/assistant/chat/cost";
 import { INSTRUCTIONS } from "@/lib/assistant/chat/instructions";
 import { askModel, CHAT_MODELS, MAX_ANSWER_TOKENS, modelRequest, type ChatModelConfig, type Thinking } from "@/lib/assistant/chat/model";
 import { translateAnswer, type ChatOutcome } from "@/lib/assistant/chat/translate";
 
-import { Budget, CAP_USD, costOf, mostOf } from "./budget";
+import { Budget, CAP_USD } from "./budget";
 import { caseClub, caseRequest, type TestCase } from "./case";
 import { CASES, KEPT_ROUND, type CaseSet } from "./cases";
 import { DANGERS, percentile, scoreCase, summarize, type Danger, type Score } from "./score";

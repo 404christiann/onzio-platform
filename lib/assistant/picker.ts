@@ -1,182 +1,67 @@
 import type { AssistantChange, SettingsChange } from "@/lib/assistant/change-schema";
+import type { Adjust, PendingItem, PickNames, StatusChoice } from "@/lib/assistant/pick-schema";
 import { formatClubDate } from "@/lib/club-time";
 import { formatCents, type PaymentMethodOption, type WaiverOption } from "@/lib/signups/forms-schema";
 import type { FormDetail } from "@/lib/signups/forms-service";
 
-// The assistant's guided picker: which changes a form can take right now, and the change object for what staff picked.
-// Pure, for the browser. It only decides what to offer; the server checks every change again and works out the card.
+// The picks behind a change card: what staff asked for, and the change object it makes on a form as it is now. Pure.
 
-/** What the picker knows about one form, as GET /api/admin/signups/forms/[formId] answers it. */
+/** One form and what the club can attach to it. */
 export type PickerForm = {
   form: FormDetail;
-  paymentMethods: PaymentMethodOption[];
-  waivers: WaiverOption[];
+  paymentMethods: readonly PaymentMethodOption[];
+  waivers: readonly WaiverOption[];
   timeZone: string;
 };
 
-export type StatusChoice = "open" | "close" | "archive";
-type SingleField = "title" | "slug" | "capacity" | "openDate" | "closeDate" | "waivers" | "paymentMethods";
-type ItemField = "price.add" | "price.update" | "price.remove" | "question.add" | "question.update" | "question.remove" | "question.move";
-export type SettingChoice = SingleField | ItemField;
-export type ChoiceId = StatusChoice | SettingChoice;
-
-export type Choice = {
-  id: ChoiceId;
-  label: string;
-  /** Other words staff may type for it. */
-  keywords: string;
-  /** Why it can't be picked now. */
-  unavailable?: string;
-};
-
-/** A question's new place is kept as "after which question", because its number depends on the card's other changes. */
-type PendingMove = { field: "question.move"; key: string; after: string | null; /** Behind everything, new questions too. `after` is then not used. */ last?: true };
-/** A list is kept as what staff ticked and unticked, so what someone else attached in the meantime stays. */
-type Ticks = { add: string[]; remove: string[] };
-type PendingList = ({ field: "waivers" } & Ticks) | ({ field: "paymentMethods" } & Ticks);
-/** New choices replace the whole list, so they only hold while the question still has the choices staff saw. */
-type PendingQuestionUpdate = Extract<SettingsChange, { field: "question.update" }> & { optionsSeen?: string[] };
-/** A new question's place, kept the same way as a move's. Left out, it goes last. */
-type PendingQuestionAdd = Omit<Extract<SettingsChange, { field: "question.add" }>, "toIndex"> & { after?: string | null };
-export type PendingItem =
-  | PendingQuestionAdd
-  | Exclude<SettingsChange, { field: "question.add" | "question.move" | "question.update" | "waivers" | "paymentMethods" }>
-  | PendingMove
-  | PendingList
-  | PendingQuestionUpdate;
-
-/** The most changes one card takes (change-schema.ts). */
-export const MAX_PENDING = 20;
-
-const removedKeys = (pending: readonly PendingItem[]) =>
-  pending.flatMap((item) => (item.field === "question.remove" ? [item.key] : []));
-const removedPrices = (pending: readonly PendingItem[]) =>
-  pending.flatMap((item) => (item.field === "price.remove" ? [item.priceId] : []));
-
-/** The questions a next change can still be about. */
-export const openQuestions = (data: PickerForm, pending: readonly PendingItem[]) =>
-  data.form.draft.fields.filter((field) => !removedKeys(pending).includes(field.field_key));
-
-/** The prices a next change can still be about. */
-export const openPrices = (data: PickerForm, pending: readonly PendingItem[]) =>
-  data.form.draft.prices.filter((price) => price.id !== null && !removedPrices(pending).includes(price.id));
-
-export function choicesFor(data: PickerForm, pending: readonly PendingItem[]): Choice[] {
-  const { form, paymentMethods, waivers } = data;
-  const isOpen = form.availability === "open" || form.availability === "scheduled";
-  const alone = pending.length > 0 ? "Finish the changes you picked first." : undefined;
-  const free = form.draft.collect_payment ? undefined : "This form is free. Turn on payment in the form builder first.";
-  const prices = openPrices(data, pending);
-  const questions = openQuestions(data, pending);
-  const noPrices = free ?? (prices.length === 0 ? "This form has no prices yet." : undefined);
-  const noQuestions = questions.length === 0 ? "This form has no questions yet." : undefined;
-
-  const status: Choice[] = isOpen
-    ? [{ id: "close", label: "Close sign-ups", keywords: "stop end shut", unavailable: alone }]
-    : [{
-        id: "open",
-        label: "Open sign-ups",
-        keywords: "publish start go live",
-        unavailable: alone ?? (form.closeDatePassed ? "Its last day to sign up has passed. Change that first." : undefined),
-      }];
-  return [
-    ...status,
-    { id: "title", label: "Change the title", keywords: "name rename" },
-    { id: "slug", label: "Change the link", keywords: "web address url" },
-    { id: "capacity", label: "Change the number of spots", keywords: "capacity limit cap full" },
-    { id: "openDate", label: "Change the first day to sign up", keywords: "open date start schedule" },
-    { id: "closeDate", label: "Change the last day to sign up", keywords: "close date deadline end schedule" },
-    { id: "price.add", label: "Add a price", keywords: "fee cost payment early bird", unavailable: free },
-    { id: "price.update", label: "Change a price", keywords: "fee cost amount turn on off payment", unavailable: noPrices },
-    { id: "price.remove", label: "Remove a price", keywords: "delete fee cost payment", unavailable: noPrices },
-    { id: "question.add", label: "Add a question", keywords: "ask field" },
-    { id: "question.update", label: "Change a question", keywords: "edit field required optional choices", unavailable: noQuestions },
-    {
-      id: "question.remove",
-      label: "Remove a question",
-      keywords: "delete field",
-      unavailable: noQuestions ?? (questions.every((field) => field.is_core) ? "Every question left is one each form needs." : undefined),
-    },
-    {
-      id: "question.move",
-      label: "Move a question",
-      keywords: "order reorder field",
-      unavailable: noQuestions ?? (questions.length < 2 ? "There is only one question." : undefined),
-    },
-    {
-      id: "waivers",
-      label: "Choose waivers",
-      keywords: "sign agreement attach remove",
-      unavailable: waivers.length === 0 ? "Your club has no waivers yet." : undefined,
-    },
-    {
-      id: "paymentMethods",
-      label: "Choose ways to pay",
-      keywords: "card stripe cash check method",
-      unavailable: free ?? (paymentMethods.length === 0 ? "Your club has no ways to pay yet." : undefined),
-    },
-    { id: "archive", label: "Archive this form", keywords: "hide delete retire", unavailable: alone },
-  ];
-}
-
-/** The options where every word typed starts a word of the label or its keywords. An empty search keeps everything. */
-export function searchOptions<T extends { label: string; keywords?: string }>(options: readonly T[], search: string): T[] {
-  const words = search.toLowerCase().split(/\s+/).filter(Boolean);
-  return options.filter((option) => {
-    const text = ` ${option.label} ${option.keywords ?? ""}`.toLowerCase();
-    return words.every((word) => text.includes(` ${word}`));
-  });
-}
-
-/** What a change is about, or null for something new. Picking the same thing again replaces the earlier pick; something new never replaces. */
-export function subjectOf(item: PendingItem): string | null {
-  switch (item.field) {
-    case "price.add":
-    case "question.add":
-      return null;
-    case "price.update":
-    case "price.remove":
-      return `price:${item.priceId}`;
-    case "question.update":
-    case "question.remove":
-      return `question:${item.key}`;
-    case "question.move":
-      return `move:${item.key}`;
-    default:
-      return item.field;
-  }
-}
-
-export function addPending(pending: readonly PendingItem[], item: PendingItem): PendingItem[] {
-  const about = subjectOf(item);
-  const kept = pending.filter((earlier) => {
-    if (about !== null && subjectOf(earlier) === about) return false;
-    // Moving a question that is now going away would do nothing.
-    return !(item.field === "question.remove" && earlier.field === "question.move" && earlier.key === item.key);
-  });
-  return [...kept, item];
-}
-
 export const sameList = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((value, index) => value === b[index]);
 
-/** The list with what staff ticked and unticked, and everything else as it is now. */
+type Ticks = { add: readonly string[]; remove: readonly string[] };
+
+/** The list with what staff added and removed, and everything else as it is now. */
 export function mergedList(now: readonly string[], { add, remove }: Ticks): string[] {
   return [...now.filter((id) => !remove.includes(id)), ...add.filter((id) => !now.includes(id))];
 }
 
+/** The number staff mean by a difference, on the number as it is now. */
+export function adjusted(now: number, { how, by }: Adjust): number {
+  switch (how) {
+    case "raise_by": return now + by;
+    case "lower_by": return now - by;
+    case "raise_percent": return Math.round((now * (10_000 + by)) / 10_000);
+    case "lower_percent": return Math.round((now * (10_000 - by)) / 10_000);
+  }
+}
+
+/** What the prices and questions these picks are about are called on this form. */
+export function namesFor(form: FormDetail, pending: readonly PendingItem[]): PickNames {
+  const ids = new Set(pending.flatMap((item) => ("priceId" in item ? [item.priceId] : [])));
+  const keys = new Set(pending.flatMap((item) => [...("key" in item ? [item.key] : []), ...("after" in item && item.after ? [item.after] : [])]));
+  return {
+    prices: Object.fromEntries(form.draft.prices.flatMap((price) => (price.id !== null && ids.has(price.id) ? [[price.id, price.label]] : []))),
+    questions: Object.fromEntries(form.draft.fields.filter((field) => keys.has(field.field_key)).map((field) => [field.field_key, field.label])),
+  };
+}
+
 /**
- * The picks that still make sense on the form as it is now, and a sentence for each one that does not, because someone
- * removed or changed what it was about. `seen` is the copy of the form the picks were made on, for the names.
+ * The picks that still make sense on the form as it is now, with a difference such as "+$10" worked out on the number it
+ * has now, and a sentence for each one that does not, because someone removed or changed what it was about.
  */
-export function recheckPending(seen: PickerForm, now: PickerForm, pending: readonly PendingItem[]): { kept: PendingItem[]; dropped: string[] } {
-  const { fields, prices } = now.form.draft;
+export function recheckPending(names: PickNames, form: FormDetail, pending: readonly PendingItem[]): { kept: PendingItem[]; dropped: string[] } {
+  const { fields, prices, capacity } = form.draft;
   const question = (key: string) => fields.find((field) => field.field_key === key);
   const kept: PendingItem[] = [];
   const dropped: string[] = [];
   for (const item of pending) {
     let problem: string | null = null;
-    if ((item.field === "price.update" || item.field === "price.remove") && !prices.some((price) => price.id === item.priceId)) {
-      problem = "that price is gone";
+    let next = item;
+    if (item.field === "price.update" || item.field === "price.remove") {
+      const price = prices.find((candidate) => candidate.id === item.priceId);
+      if (!price) problem = "that price is gone";
+      else if (item.field === "price.update" && item.adjust) next = { ...item, amountCents: adjusted(price.amount_cents, item.adjust) };
+    } else if (item.field === "capacity" && item.adjust) {
+      if (capacity === null) problem = "there is no spot limit any more";
+      else next = { ...item, value: adjusted(capacity, item.adjust) };
     } else if (item.field === "question.update" || item.field === "question.remove" || item.field === "question.move") {
       const current = question(item.key);
       if (!current) problem = "that question is gone";
@@ -185,8 +70,8 @@ export function recheckPending(seen: PickerForm, now: PickerForm, pending: reado
     } else if (item.field === "question.add" && item.after && !question(item.after)) {
       problem = "the question it was going after is gone";
     }
-    if (problem === null) kept.push(item);
-    else dropped.push(`${pendingText(seen, item)}: ${problem}.`);
+    if (problem === null) kept.push(next);
+    else dropped.push(`${pendingText(names, item)}: ${problem}.`);
   }
   return { kept, dropped };
 }
@@ -230,22 +115,24 @@ export function settingsChangeFor(data: PickerForm, pending: readonly PendingIte
     else if (item.field === "question.update") {
       const { optionsSeen: _seen, ...update } = item;
       edits.push(update);
+    } else if (item.field === "price.update" || item.field === "capacity") {
+      const { adjust: _adjust, ...update } = item;
+      edits.push(update);
     } else edits.push(item);
   }
   return { version: 1, formId: data.form.id, kind: "settings", set: [...edits, ...placed, ...removals] };
 }
 
-export const statusChangeFor = (data: PickerForm, kind: StatusChoice): AssistantChange => ({ version: 1, formId: data.form.id, kind });
+export const statusChangeFor = (form: FormDetail, kind: StatusChoice): AssistantChange => ({ version: 1, formId: form.id, kind });
 
 const ticks = ({ add, remove }: Ticks) =>
   [add.length > 0 && `${add.length} added`, remove.length > 0 && `${remove.length} removed`].filter(Boolean).join(", ");
 
-/** One picked change in a few words, for the list staff build up before they see the card. */
-export function pendingText(data: PickerForm, item: PendingItem): string {
-  const { draft } = data.form;
-  const price = (id: string) => draft.prices.find((candidate) => candidate.id === id)?.label ?? "a price";
-  const question = (key: string) => draft.fields.find((candidate) => candidate.field_key === key)?.label ?? "a question";
-  const day = (value: string | null) => (value ? formatClubDate(value, "long") ?? value : "no date");
+/** One pick in a few words, for a card that is still to come or a pick that no longer fits. */
+export function pendingText(names: PickNames, item: PendingItem): string {
+  const price = (id: string) => names.prices[id] ?? "a price";
+  const question = (key: string) => names.questions[key] ?? "a question";
+  const day = (value: string | null) => (value ? formatClubDate(value, "weekday-long") ?? value : "no date");
   switch (item.field) {
     case "title": return `Title: ${item.value}`;
     case "slug": return `Link: /signup/${item.value}`;
@@ -267,3 +154,9 @@ export function pendingText(data: PickerForm, item: PendingItem): string {
     case "paymentMethods": return `Ways to pay: ${ticks(item)}`;
   }
 }
+
+const STATUS_TEXT: Record<StatusChoice, string> = { open: "Open sign-ups", close: "Close sign-ups", archive: "Archive the form" };
+
+/** Everything one card is about, in a few words each. */
+export const askedText = (names: PickNames, asked: StatusChoice | readonly PendingItem[]): string[] =>
+  typeof asked === "string" ? [STATUS_TEXT[asked]] : asked.map((item) => pendingText(names, item));

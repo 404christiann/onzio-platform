@@ -76,6 +76,15 @@ function failure(error: unknown): { ok: false; reason: ModelFailure; status: num
   return { ok: false, reason, status };
 }
 
+/**
+ * The connection to Anthropic, or null when this server has no key. Its own log is off, because at some settings it
+ * writes what was sent.
+ */
+export function chatClient(): Pick<Anthropic, "messages"> | null {
+  const apiKey = process.env.ANTHROPIC_API_KEY?.trim();
+  return apiKey ? new Anthropic({ apiKey, authToken: null, logLevel: "off" }) : null;
+}
+
 /** Asks once. Trying again is for the caller to decide, so that time and cost are counted for each call. */
 export async function askModel(
   client: Pick<Anthropic, "messages">,

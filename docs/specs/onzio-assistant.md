@@ -1,5 +1,8 @@
 # Onzio assistant (Plan 2, v1)
 
+> The guided picker described here was replaced by the typed chat ([onzio-assistant-chat.md](onzio-assistant-chat.md), C2).
+> The change objects, card, log, Apply, Undo and history are as described.
+
 Status: decisions settled, waiting for approval to merge. Written against `main` at `2fcb7387` (#309).
 This document changes no code. Nothing in it is built yet, except where it says "today".
 

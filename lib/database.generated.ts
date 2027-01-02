@@ -5137,6 +5137,18 @@ export type Database = {
           revision_before: string
         }[]
       }
+      begin_assistant_ai_call: {
+        Args: {
+          p_actor_id: string
+          p_club_id: string
+          p_club_limit_microusd: number
+          p_give_up_after: string
+          p_message_id: string
+          p_most_microusd: number
+          p_total_limit_microusd: number
+        }
+        Returns: Json
+      }
       cancel_signup: {
         Args: {
           p_club_id: string
@@ -5681,6 +5693,10 @@ export type Database = {
       set_public_page_visibility: {
         Args: { p_club_id: string; p_page_key: string; p_visible: boolean }
         Returns: Json
+      }
+      settle_assistant_ai_call: {
+        Args: { p_call_id: string; p_club_id: string; p_cost_microusd: number }
+        Returns: boolean
       }
       sign_waiver: {
         Args: {

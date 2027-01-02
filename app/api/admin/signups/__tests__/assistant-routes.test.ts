@@ -5,31 +5,38 @@ const mocks = vi.hoisted(() => ({
   requireFreshClubSession: vi.fn(),
   getClubContext: vi.fn(),
   readAdminPortal: vi.fn(),
-  previewChange: vi.fn(),
+  previewAsked: vi.fn(),
   applyAction: vi.fn(),
   undoAction: vi.fn(),
   listHistory: vi.fn(),
+  answerMessage: vi.fn(),
 }));
+vi.mock("next/server", async (original) => ({ ...(await original<object>()), after: vi.fn() }));
 vi.mock("@/lib/supabase-server", () => ({ createClient: mocks.createClient }));
 vi.mock("@/lib/auth-session", () => ({ requireFreshClubSession: mocks.requireFreshClubSession }));
 vi.mock("@/lib/club-context", () => ({ getClubContext: mocks.getClubContext }));
 vi.mock("@/lib/admin-portal", () => ({ readAdminPortal: mocks.readAdminPortal }));
 vi.mock("@/lib/assistant/service", () => ({
-  previewChange: mocks.previewChange, applyAction: mocks.applyAction, undoAction: mocks.undoAction, listHistory: mocks.listHistory,
+  previewAsked: mocks.previewAsked, applyAction: mocks.applyAction, undoAction: mocks.undoAction, listHistory: mocks.listHistory,
 }));
+
+vi.mock("@/lib/assistant/converse", () => ({ answerMessage: mocks.answerMessage }));
 
 import * as historyRoute from "@/app/api/admin/signups/assistant/actions/route";
 import * as applyRoute from "@/app/api/admin/signups/assistant/actions/[actionId]/apply/route";
 import * as undoRoute from "@/app/api/admin/signups/assistant/actions/[actionId]/undo/route";
+import * as chatRoute from "@/app/api/admin/signups/assistant/chat/route";
 import * as previewRoute from "@/app/api/admin/signups/assistant/preview/route";
 
-// The assistant's four routes: who gets in, and what each answer looks like. The engine itself is tested against the
+// The assistant's five routes: who gets in, and what each answer looks like. The engine itself is tested against the
 // database in tests/database/signups-assistant-engine.test.ts.
 
 const ACTION = "44444444-4444-4444-8444-444444444444";
 const FORM = "33333333-3333-4333-8333-333333333333";
 const CARD = { version: 1, rows: [] };
-const engine = [mocks.previewChange, mocks.applyAction, mocks.undoAction, mocks.listHistory];
+const ASKED = { operationId: ACTION, formId: FORM, asked: "open", names: { prices: {}, questions: {} } };
+const SHOWN = { actionId: ACTION, card: CARD };
+const engine = [mocks.previewAsked, mocks.applyAction, mocks.undoAction, mocks.listHistory, mocks.answerMessage];
 
 const request = (path: string, body?: unknown, headers: Record<string, string> = {}) =>
   new Request(`https://alpha.example/api/admin/signups/assistant/${path}`, {
@@ -40,7 +47,8 @@ const request = (path: string, body?: unknown, headers: Record<string, string> =
 const params = (actionId = ACTION) => ({ params: Promise.resolve({ actionId }) });
 type Headers = Record<string, string>;
 const WRITES = [
-  ["preview", (headers?: Headers) => previewRoute.POST(request("preview", { operationId: ACTION, change: {} }, headers))],
+  ["preview", (headers?: Headers) => previewRoute.POST(request("preview", ASKED, headers))],
+  ["chat", (headers?: Headers) => chatRoute.POST(request("chat", {}, headers))],
   ["apply", (headers?: Headers) => applyRoute.POST(request(`actions/${ACTION}/apply`, undefined, headers), params())],
   ["undo", (headers?: Headers) => undoRoute.POST(request(`actions/${ACTION}/undo`, {}, headers), params())],
 ] as const;
@@ -92,22 +100,24 @@ describe("who gets in", () => {
 
 describe("answers", () => {
   it("preview returns the card and its id, and refuses a malformed operation id", async () => {
-    mocks.previewChange.mockResolvedValue({ ok: true, actionId: ACTION, card: CARD });
-    const change = { version: 1 };
-    expect(await answer(await previewRoute.POST(request("preview", { operationId: ACTION.toUpperCase(), change })))).toEqual({ status: 200, body: { actionId: ACTION, card: CARD } });
-    expect(mocks.previewChange).toHaveBeenCalledWith(expect.anything(), { actionId: ACTION, change });
-    expect((await previewRoute.POST(request("preview", { operationId: "x", change }))).status).toBe(400);
+    mocks.previewAsked.mockResolvedValue({ ok: true, shown: SHOWN });
+    expect(await answer(await previewRoute.POST(request("preview", { ...ASKED, operationId: ACTION.toUpperCase() })))).toEqual({ status: 200, body: SHOWN });
+    const { operationId, ...asked } = ASKED;
+    expect(mocks.previewAsked).toHaveBeenCalledWith(expect.anything(), { actionId: operationId, ...asked });
+    for (const wrong of [{ operationId: "x" }, { asked: "delete" }, { asked: [] }, { asked: [{ field: "waivers", waiverIds: [] }] }, { change: {} }]) {
+      expect((await previewRoute.POST(request("preview", { ...ASKED, ...wrong }))).status).toBe(400);
+    }
     expect((await previewRoute.POST(request("preview"))).status).toBe(400);
   });
 
   it("apply answers a conflict with the fresh card, or with the reason there is none", async () => {
     const conflict = { ok: false, code: "ASSISTANT_CONFLICT", status: 409 };
-    mocks.applyAction.mockResolvedValueOnce({ ...conflict, fresh: { ok: true, actionId: FORM, card: CARD } });
-    expect(await answer(await WRITES[1][1]())).toMatchObject({
+    mocks.applyAction.mockResolvedValueOnce({ ...conflict, fresh: { ok: true, shown: { ...SHOWN, actionId: FORM } } });
+    expect(await answer(await WRITES[2][1]())).toMatchObject({
       status: 409, body: { error: { code: "ASSISTANT_CONFLICT", message: "This form changed since the preview." }, fresh: { actionId: FORM, card: CARD }, reason: null },
     });
     mocks.applyAction.mockResolvedValueOnce({ ...conflict, fresh: { ok: false, code: "FORM_ARCHIVED", status: 422 } });
-    expect(await answer(await WRITES[1][1]())).toMatchObject({ status: 409, body: { fresh: null, reason: { code: "FORM_ARCHIVED" } } });
+    expect(await answer(await WRITES[2][1]())).toMatchObject({ status: 409, body: { fresh: null, reason: { code: "FORM_ARCHIVED" } } });
   });
 
   it("undo confirms a reopen only on confirmReopen: true, and says what would come back", async () => {
@@ -126,7 +136,7 @@ describe("answers", () => {
   it("says a write is unconfirmed, not failed, when the server loses track of it", async () => {
     mocks.applyAction.mockRejectedValue(new Error("private detail"));
     mocks.undoAction.mockRejectedValue(new Error("private detail"));
-    for (const [, call] of WRITES.slice(1)) {
+    for (const [, call] of WRITES.slice(2)) {
       const result = await answer(await call());
       expect(result).toMatchObject({ status: 503, body: { error: { code: "ASSISTANT_UNCONFIRMED" } } });
       expect(JSON.stringify(result)).not.toContain("private detail");
@@ -140,5 +150,18 @@ describe("answers", () => {
     for (const mock of engine) expect(mock).not.toHaveBeenCalled();
     await historyRoute.GET(request(`actions?formId=${FORM}`));
     expect(mocks.listHistory).toHaveBeenCalledWith(expect.anything(), FORM);
+  });
+
+  it("chat answers with the reply, with the reason, or with one fixed code that never repeats what staff typed", async () => {
+    mocks.answerMessage.mockResolvedValueOnce({ ok: true, reply: { kind: "nothing" } });
+    expect(await answer(await WRITES[1][1]())).toEqual({ status: 200, body: { kind: "nothing" } });
+    mocks.answerMessage.mockResolvedValueOnce({ ok: false, code: "ASSISTANT_CLUB_LIMIT", status: 429 });
+    expect(await answer(await WRITES[1][1]())).toMatchObject({ status: 429, body: { error: { code: "ASSISTANT_CLUB_LIMIT" } } });
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    mocks.answerMessage.mockRejectedValueOnce(new Error("what staff typed"));
+    const result = await answer(await WRITES[1][1]());
+    expect(result).toMatchObject({ status: 503, body: { error: { code: "ASSISTANT_DOWN" } } });
+    expect(JSON.stringify([result, log.mock.calls])).not.toContain("what staff typed");
+    log.mockRestore();
   });
 });

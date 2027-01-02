@@ -28,7 +28,7 @@ export type AdminSessionIdentity = {
 
 export type AdminSaveFailureReason = "validation" | "conflict" | "network" | "server" | "unknown";
 
-/** Props are short static labels (tab ids, editor names). Never ids, emails, names or URLs. */
+/** Props are short static labels (tab ids, editor names) and counts. Never ids, emails, names or URLs. */
 type AdminEventProps = {
   admin_tab_viewed: { tab: string };
   admin_content_saved: { editor: string };
@@ -41,6 +41,13 @@ type AdminEventProps = {
   admin_modal_opened: { modal: string };
   /** The Onzio assistant: what kind of change and how it ended. Never a title, a value or a form. */
   admin_assistant_change: { kind: "settings" | "open" | "close" | "archive"; outcome: "previewed" | "applied" | "conflicted" | "undone" };
+  /** One message to the assistant: what came of it and how long each step took. Never a word of it. */
+  admin_assistant_message: {
+    outcome: "card" | "question" | "nothing" | "cannot" | "unclear" | "refused" | "limit" | "failed";
+    cards: number; total_ms: number; read_ms?: number; limits_ms?: number; model_ms?: number; card_ms?: number;
+  };
+  /** The assistant's AI passed half of a month's limit, for one club or for all of them. */
+  admin_assistant_half_spent: { limit: "club" | "total" };
 };
 
 export type AdminEvent = keyof AdminEventProps;
