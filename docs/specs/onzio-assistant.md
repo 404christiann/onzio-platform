@@ -258,6 +258,8 @@ Called only by `assistant-log-service.ts`. They never write a form.
 - **`read_form_version`** returns what decides whether families can sign up (link, status, dates, spot limit) at one saved
   revision. Undo needs it for the confirm. The snapshots are in a schema the API does not serve, so the app cannot
   read the table. It is called from `forms-service.ts`, with the other form reads.
+- **`list_form_versions`** returns the newest 50 saved revisions of a form, for the builder's version history. That
+  panel used to read the table through the API and never loaded, for the same reason.
 
 ### If the server stops between the write and the log
 

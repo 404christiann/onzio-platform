@@ -18,12 +18,19 @@ const state = vi.hoisted(() => ({
   sent: [] as string[],
   lost: {} as Record<string, "request" | "answer">,
   revalidateClub: vi.fn(),
+  userId: "",
+  clubId: "",
 }));
 vi.mock("@/lib/supabase-server", () => ({ createClient: async () => state.staff }));
 // The module id is built from two parts so this test file never contains the privileged-boundary literal.
 vi.mock("@/lib/supabase-" + "service-role", () => ({ createServiceRoleClient: () => state.service }));
+// Only the version history test goes through a route. Who gets in is tested with the routes.
+vi.mock("@/lib/auth-session", () => ({ requireFreshClubSession: async () => ({ userId: state.userId }) }));
+vi.mock("@/lib/club-context", () => ({ getClubContext: async () => ({ id: state.clubId, lifecycle: "active", role: "owner" }) }));
+vi.mock("@/lib/admin-portal", () => ({ readAdminPortal: async () => ({ flags: { signups_v2: true }, timeZone: "America/New_York" }) }));
 vi.mock("@/lib/revalidate-club", () => ({ revalidateClub: state.revalidateClub }));
 
+import { GET as versionHistoryGET } from "@/app/api/admin/signups/forms/[formId]/snapshots/route";
 import { applyAction, listHistory, previewChange, undoAction } from "@/lib/assistant/service";
 import type { SignupsAdminContext } from "@/lib/signups/admin-auth";
 import { formDateInstant } from "@/lib/signups/form-dates";
@@ -78,6 +85,8 @@ function signedIn(userId: string) {
 
 function as(userId = OWNER): SignupsAdminContext {
   state.staff = signedIn(userId);
+  state.userId = userId;
+  state.clubId = CLUB;
   return { supabase: state.staff, userId, club: { id: CLUB }, portal: { timeZone: ZONE } } as unknown as SignupsAdminContext;
 }
 
@@ -420,6 +429,56 @@ describe("Undo asks before it can make a form public, now or later", () => {
     const action = await applied(status(draft.id, "open"));
     expect(await undo(action)).toMatchObject({ ok: true, staysClosed: false });
     expect((await load(draft.id)).status).toBe("draft");
+  });
+});
+
+// The builder's version history, through its own route and the same API settings as supabase/config.toml, which do not
+// serve the schema the versions are stored in.
+describe("the builder's version history", () => {
+  const open = async (formId: string) => {
+    const response = await versionHistoryGET(new Request(`https://alpha.example/api/admin/signups/forms/${formId}/snapshots`), { params: Promise.resolve({ formId }) });
+    return { status: response.status, body: await response.json() };
+  };
+
+  it("lists a form's versions, newest first, with what the panel shows of each", async () => {
+    const { id, revision } = await form();
+    await builderEdit(id, { title: "Renamed" });
+    await applied(status(id, "archive"));
+    const { status: code, body } = await open(id);
+    expect(code).toBe(200);
+    expect(body.snapshots.map(({ createdAt, ...version }: Json) => {
+      expect(Date.parse(createdAt)).not.toBeNaN();
+      return version;
+    })).toEqual([
+      { revision: revision + 2, reason: "archive", title: "Renamed", status: "closed", archived: true, fieldCount: 1, priceCount: 0 },
+      { revision: revision + 1, reason: "save", title: "Renamed", status: "open", archived: false, fieldCount: 1, priceCount: 0 },
+      { revision, reason: "publish", title: "Spring camp", status: "open", archived: false, fieldCount: 1, priceCount: 0 },
+      { revision: revision - 1, reason: "save", title: "Spring camp", status: "draft", archived: false, fieldCount: 1, priceCount: 0 },
+    ]);
+  });
+
+  it("says when the daily job closed the form, and answers 404 for a form that is not the club's", async () => {
+    const { id, revision } = await form();
+    // A version with nobody behind it, as close_due_forms saves it.
+    await db.query(
+      `insert into onzio_private.form_snapshots (club_id, form_id, revision, snapshot, reason)
+       select club_id, form_id, revision + 1, snapshot, 'close' from onzio_private.form_snapshots where form_id = $1 and revision = $2`,
+      [id, revision],
+    );
+    expect((await open(id)).body.snapshots[0]).toMatchObject({ revision: revision + 1, reason: "close_by_date" });
+    expect(await open(randomUUID())).toMatchObject({ status: 404, body: { error: { code: "FORM_NOT_FOUND" } } });
+  });
+
+  it("lists the newest 50", async () => {
+    const { id, revision } = await form();
+    await db.query(
+      `insert into onzio_private.form_snapshots (club_id, form_id, revision, snapshot)
+       select club_id, form_id, revision + step, snapshot from onzio_private.form_snapshots, generate_series(1, 60) step where form_id = $1 and revision = $2`,
+      [id, revision],
+    );
+    const { snapshots: listed } = (await open(id)).body;
+    expect(listed).toHaveLength(50);
+    expect([listed[0].revision, listed[49].revision]).toEqual([revision + 60, revision + 11]);
   });
 });
 

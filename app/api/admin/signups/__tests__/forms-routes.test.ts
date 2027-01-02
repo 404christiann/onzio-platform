@@ -344,50 +344,32 @@ describe("reads", () => {
 });
 
 describe("snapshot history", () => {
-  const snapshotRow = {
-    revision: 3,
-    reason: "publish",
-    actor_id: USER_ID,
-    created_at: "2026-12-18T10:00:00Z",
-    snapshot: { form: { title: "Fall", status: "open", archived_at: null }, fields: [{}, {}], prices: [{}] },
+  const version = {
+    revision: 3, reason: "publish", actor_id: USER_ID, created_at: "2026-12-18T10:00:00Z",
+    title: "Fall", status: "open", archived_at: null, field_count: 2, price_count: 1,
   };
 
-  it("authorizes and proves club ownership with the user-scoped client before the scoped service-role read", async () => {
-    tables.forms = { data: { id: FORM_ID }, error: null };
-    tables["service:form_snapshots"] = { data: [snapshotRow], error: null };
+  it("asks the database as the signed-in person, for this club and form only", async () => {
+    mocks.rpc.mockResolvedValue({ data: [version], error: null });
     const response = await snapshotsRoute.GET(request(`forms/${FORM_ID}/snapshots`), params());
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({
       snapshots: [{ revision: 3, reason: "publish", createdAt: "2026-12-18T10:00:00Z", title: "Fall", status: "open", archived: false, fieldCount: 2, priceCount: 1 }],
     });
-
-    expect(mocks.readAdminPortal.mock.invocationCallOrder[0]).toBeLessThan(mocks.createServiceRoleClient.mock.invocationCallOrder[0]);
-    expect(mocks.from.mock.invocationCallOrder[0]).toBeLessThan(mocks.createServiceRoleClient.mock.invocationCallOrder[0]);
-    expect(queries.forms[0].calls).toEqual([["select", "id"], ["eq", "club_id", CLUB_ID], ["eq", "id", FORM_ID], ["maybeSingle"]]);
-    expect(mocks.serviceSchema).toHaveBeenCalledWith("onzio_private");
-    expect(queries["service:form_snapshots"][0].calls).toEqual([
-      ["select", "revision, reason, actor_id, created_at, snapshot"],
-      ["eq", "club_id", CLUB_ID],
-      ["eq", "form_id", FORM_ID],
-      ["order", "revision", { ascending: false }],
-      ["limit", 50],
-    ]);
+    expect(mocks.rpc).toHaveBeenCalledExactlyOnceWith("list_form_versions", { p_club_id: CLUB_ID, p_form_id: FORM_ID });
+    expect(mocks.createServiceRoleClient).not.toHaveBeenCalled();
   });
 
-  it("never reaches the service role for a form outside the club", async () => {
-    tables.forms = { data: null, error: null };
+  it("answers 404 for a form outside the club, and for a malformed form id without asking", async () => {
+    mocks.rpc.mockResolvedValue({ data: null, error: null });
     expect(await errorCode(await snapshotsRoute.GET(request(`forms/${FORM_ID}/snapshots`), params()))).toEqual({ status: 404, code: "FORM_NOT_FOUND" });
-    expect(mocks.createServiceRoleClient).not.toHaveBeenCalled();
-  });
-
-  it("never reaches the service role for a malformed form id", async () => {
+    mocks.rpc.mockClear();
     expect((await snapshotsRoute.GET(request("forms/x/snapshots"), params("x"))).status).toBe(404);
-    expect(mocks.createServiceRoleClient).not.toHaveBeenCalled();
+    expect(mocks.rpc).not.toHaveBeenCalled();
   });
 
-  it("fails closed when the ownership read errors", async () => {
-    tables.forms = { data: null, error: { message: "boom" } };
+  it("fails closed when the read errors", async () => {
+    mocks.rpc.mockResolvedValue({ data: null, error: { message: "boom" } });
     expect((await snapshotsRoute.GET(request(`forms/${FORM_ID}/snapshots`), params())).status).toBe(500);
-    expect(mocks.createServiceRoleClient).not.toHaveBeenCalled();
   });
 });

@@ -124,13 +124,8 @@ describe("sign-ups writes go through the M1b RPCs only", () => {
     }
   });
 
-  it("keeps the service role inside forms-service, for the snapshot read only", () => {
-    const users = formFiles.filter((path) => /supabase-service-r[o]le|createServiceRoleClient/.test(code(path)));
-    expect(users).toEqual(["lib/signups/forms-service.ts"]);
-    const service = code("lib/signups/forms-service.ts");
-    expect(service.match(/createServiceRoleClient\(\)/g)).toHaveLength(1);
-    const read = service.slice(service.indexOf("createServiceRoleClient()"));
-    expect(read).toMatch(/^createServiceRoleClient\(\)\s*\.schema\("onzio_private"\)\s*\.from\("form_snapshots"\)\s*\.select\(/);
+  it("never uses the service role from the forms and ways-to-pay code", () => {
+    expect(formFiles.filter((path) => /supabase-service-r[o]le|createServiceRoleClient/.test(code(path)))).toEqual([]);
   });
 
   it("lets the assistant's log call its own three RPCs and no form RPC", () => {

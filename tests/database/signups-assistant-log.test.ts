@@ -150,6 +150,7 @@ describe("who can reach the log", () => {
       expect((await refused(() => one("select onzio.record_assistant_outcome($1, $2, 'applied')", [ALPHA, action.id]))).code).toBe("42501");
       expect((await refused(() => one("select onzio.sync_assistant_actions($1)", [ALPHA]))).code).toBe("42501");
       expect((await refused(() => one("select onzio.read_form_version($1, $2, $3)", [ALPHA, action.formId, action.revision]))).code).toBe("42501");
+      expect((await refused(() => one("select onzio.list_form_versions($1, $2)", [ALPHA, action.formId]))).code).toBe("42501");
       expect((await refused(() => one(CREATE, createValues(randomUUID(), { id: action.formId, revision: action.revision })))).code).toBe("42501");
     }
     // Under their own club, the other club's action and form do not exist.
@@ -157,9 +158,10 @@ describe("who can reach the log", () => {
     expect((await refused(() => one("select onzio.record_assistant_outcome($1, $2, 'applied')", [BRAVO, action.id]))).message).toBe("ASSISTANT_ACTION_NOT_FOUND");
     expect((await refused(() => one(CREATE, createValues(randomUUID(), { id: action.formId, revision: action.revision }, { club: BRAVO })))).message).toBe("SNAPSHOT_NOT_FOUND");
     expect((await one("select onzio.read_form_version($1, $2, $3) as r", [BRAVO, action.formId, action.revision])).r).toBeNull();
+    expect((await one("select onzio.list_form_versions($1, $2) as r", [BRAVO, action.formId])).r).toBeNull();
   });
 
-  it("gives staff the four staff functions and the service role the sweep, and nothing else to anyone", async () => {
+  it("gives staff the five staff functions and the service role the sweep, and nothing else to anyone", async () => {
     const { rows } = await db.query(
       `select n.nspname || '.' || p.proname as name, p.prosecdef as definer, p.proconfig as config,
          array(select r from unnest(array['anon', 'authenticated', 'service_role']) r where has_function_privilege(r, p.oid, 'execute')) as roles,
@@ -167,12 +169,13 @@ describe("who can reach the log", () => {
        from pg_proc p join pg_namespace n on n.oid = p.pronamespace
        where n.nspname in ('onzio', 'onzio_private')
          and p.proname in ('create_assistant_action', 'record_assistant_outcome', 'sync_assistant_actions',
-           'reconcile_assistant_actions', 'assistant_rpc_name', 'repair_assistant_events', 'read_form_version')
+           'reconcile_assistant_actions', 'assistant_rpc_name', 'repair_assistant_events', 'read_form_version', 'list_form_versions')
        order by 1`,
     );
     const both = (name: string, roles: string) => [[`onzio.${name}`, false, roles], [`onzio_private.${name}`, true, roles]];
     expect(rows.map((row) => [row.name, row.definer, row.roles.join()])).toEqual([
-      ...both("create_assistant_action", "authenticated"), ...both("reconcile_assistant_actions", "service_role"),
+      ...both("create_assistant_action", "authenticated"), ...both("list_form_versions", "authenticated"),
+      ...both("reconcile_assistant_actions", "service_role"),
       ...both("record_assistant_outcome", "authenticated"), ...both("read_form_version", "authenticated"),
       ...both("sync_assistant_actions", "authenticated"),
       ["onzio_private.assistant_rpc_name", false, ""], ["onzio_private.repair_assistant_events", false, ""],

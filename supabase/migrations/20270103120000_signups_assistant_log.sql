@@ -17,6 +17,8 @@
 --   5. read_form_version (owners and admins): what decides whether families can sign up, at one saved revision of a
 --      form. Undo needs it to know whether to ask first. The snapshots are in onzio_private, which the API does not
 --      serve, so they cannot be read from a table.
+--   6. list_form_versions (owners and admins): the newest 50 saved revisions of a form, for the builder's version
+--      history. It read the table through the API, which answers 406 for that schema, so the panel never loaded.
 --
 -- No existing function or table changes. The rows hold form settings and choices only, never text typed into a
 -- search, and nothing about a family.
@@ -30,7 +32,7 @@
 -- ROLLBACK (nothing runs automatically). Put the older build back first. That is enough: it ignores all of this.
 -- To remove it, in one new migration:
 --   1. Drop the onzio and then the onzio_private versions of create_assistant_action, record_assistant_outcome,
---      sync_assistant_actions, reconcile_assistant_actions and read_form_version, then onzio_private.repair_assistant_events and
+--      sync_assistant_actions, reconcile_assistant_actions, read_form_version and list_form_versions, then onzio_private.repair_assistant_events and
 --      onzio_private.assistant_rpc_name.
 --   2. Drop onzio.assistant_action_events, then onzio.assistant_actions. This loses the history. The forms, their
 --      versions and the builder's version history stay.
@@ -357,6 +359,45 @@ begin
 end;
 $$;
 
+-- For the builder's version history. Null when the form is not the club's.
+create function onzio_private.list_form_versions(p_club_id uuid, p_form_id uuid) returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+begin
+  perform onzio_private.assert_signups_admin(p_club_id);
+  if not exists (select 1 from onzio.forms f where f.club_id = p_club_id and f.id = p_form_id) then
+    return null;
+  end if;
+  return (
+    select coalesce(pg_catalog.jsonb_agg(
+      pg_catalog.jsonb_build_object(
+        'revision', s.revision,
+        'reason', s.reason,
+        'actor_id', s.actor_id,
+        'created_at', s.created_at,
+        'title', s.snapshot -> 'form' -> 'title',
+        'status', s.snapshot -> 'form' -> 'status',
+        'archived_at', s.snapshot -> 'form' -> 'archived_at',
+        'field_count', case when pg_catalog.jsonb_typeof(s.snapshot -> 'fields') = 'array'
+          then pg_catalog.jsonb_array_length(s.snapshot -> 'fields') else 0 end,
+        'price_count', case when pg_catalog.jsonb_typeof(s.snapshot -> 'prices') = 'array'
+          then pg_catalog.jsonb_array_length(s.snapshot -> 'prices') else 0 end
+      ) order by s.revision desc
+    ), '[]'::jsonb)
+    from (
+      select v.revision, v.reason, v.actor_id, v.created_at, v.snapshot
+      from onzio_private.form_snapshots v
+      where v.club_id = p_club_id and v.form_id = p_form_id
+      order by v.revision desc
+      limit 50
+    ) s
+  );
+end;
+$$;
+
 -- 5. API wrappers and grants ----------------------------------------------------------------------------
 
 create function onzio.create_assistant_action(
@@ -411,6 +452,15 @@ as $$
   select onzio_private.read_form_version(p_club_id, p_form_id, p_revision)
 $$;
 
+create function onzio.list_form_versions(p_club_id uuid, p_form_id uuid) returns jsonb
+language sql
+stable
+security invoker
+set search_path = ''
+as $$
+  select onzio_private.list_form_versions(p_club_id, p_form_id)
+$$;
+
 revoke all on function
   onzio_private.assistant_rpc_name(text),
   onzio_private.repair_assistant_events(uuid, uuid),
@@ -420,6 +470,8 @@ revoke all on function
   onzio_private.reconcile_assistant_actions(),
   onzio_private.read_form_version(uuid, uuid, bigint),
   onzio.read_form_version(uuid, uuid, bigint),
+  onzio_private.list_form_versions(uuid, uuid),
+  onzio.list_form_versions(uuid, uuid),
   onzio.create_assistant_action(uuid, uuid, uuid, bigint, jsonb, jsonb, jsonb, jsonb),
   onzio.record_assistant_outcome(uuid, uuid, text),
   onzio.sync_assistant_actions(uuid),
@@ -431,6 +483,8 @@ grant execute on function
   onzio_private.sync_assistant_actions(uuid),
   onzio_private.read_form_version(uuid, uuid, bigint),
   onzio.read_form_version(uuid, uuid, bigint),
+  onzio_private.list_form_versions(uuid, uuid),
+  onzio.list_form_versions(uuid, uuid),
   onzio.create_assistant_action(uuid, uuid, uuid, bigint, jsonb, jsonb, jsonb, jsonb),
   onzio.record_assistant_outcome(uuid, uuid, text),
   onzio.sync_assistant_actions(uuid)

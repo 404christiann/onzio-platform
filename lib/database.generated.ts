@@ -5289,6 +5289,10 @@ export type Database = {
         Args: { p_club_id: string }
         Returns: number
       }
+      list_form_versions: {
+        Args: { p_club_id: string; p_form_id: string }
+        Returns: Json
+      }
       list_hero_video_pending: {
         Args: never
         Returns: {
