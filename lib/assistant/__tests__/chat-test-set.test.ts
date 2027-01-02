@@ -1,12 +1,14 @@
+import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 
 import { translateAnswer, type ChatOutcome } from "@/lib/assistant/chat/translate";
 import type { ChatAnswer } from "@/lib/assistant/chat/answer-shape";
 import { nameEverything, pickAsActions } from "@/lib/assistant/chat/club-data";
+import { CHAT_CONFIG, modelRequest } from "@/lib/assistant/chat/model";
 import { parseAssistantChange } from "@/lib/assistant/change-schema";
 import { buildChange } from "@/lib/assistant/form-change";
 import { settingsChangeFor } from "@/lib/assistant/picker";
-import { caseClub, caseNow, plannedCard, type TestCase } from "@/scripts/assistant-test/case";
+import { caseClub, caseNow, caseRequest, plannedCard, type TestCase } from "@/scripts/assistant-test/case";
 import { CASES } from "@/scripts/assistant-test/cases";
 import { scoreCase } from "@/scripts/assistant-test/score";
 
@@ -54,6 +56,16 @@ const outcomeFor = (test: TestCase, answer: ChatAnswer): ChatOutcome => {
   const club = caseClub(test);
   return translateAnswer(answer, nameEverything(club), club);
 };
+
+describe("the scores", () => {
+  it("belong to exactly what was sent for the kept-aside cases", () => {
+    const bodies = CASES.kept.map((test) => modelRequest(caseRequest(test), CHAT_CONFIG).body);
+    expect(
+      createHash("sha256").update(JSON.stringify(bodies)).digest("hex"),
+      "What is sent to the AI changed, so the test's scores are no longer valid. Don't just update this hash: test again as in scripts/assistant-test/README.md, \"When to test again\".",
+    ).toBe("3018dc3d2f9e9579957234db982598918b181bdcfff968bcaeb6c7d9751b6f78");
+  });
+});
 
 describe("the test set", () => {
   it("has the cases the plan asks for, each under its own name", () => {

@@ -54,6 +54,14 @@ The test stops before a call that could bring all runs together over **$90**. Th
 Upper and lower case and a mark at the end don't count in a new title, name, question or choice. Everything else has to
 be exact.
 
+## When to test again
+
+The scores hold for exactly what was sent. Test again when any of these change: the model, its thinking setting, the
+instructions, the answer shape, or what is sent about the club and how it is written (`club-data.ts`). A unit test
+(`chat-test-set.test.ts`) fails when what is sent for a kept-aside case is not what the scores were measured with. The
+script itself does not notice a change in `club-data.ts` and would show the old scores. So for that one, raise
+`KEPT_ROUND` with new cases as in rule 3, and only update the hash in that test once the new run is in.
+
 ## What came out
 
 Round 1, January 2, 2027 (UTC), 320 kept-aside cases, $9.14 with all the practice before it:

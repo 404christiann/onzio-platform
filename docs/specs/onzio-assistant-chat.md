@@ -430,7 +430,7 @@ one thinking setting, not three.
 
 The cases are about 500 messages. Three thinking settings on the practice cases cost about $25 for all three models, and
 the kept-aside cases about $30, so a full round is about $55. The test gets a ceiling of $90, and we stop and ask before
-going over. It runs by hand when the model, the instructions or the answer shape change, and never in the automatic
+going over. It runs by hand when the model, its thinking setting, the instructions, the answer shape or what is sent change, and never in the automatic
 checks, which use recorded answers and need no key.
 
 **Round 1 chose Claude Sonnet 5.6 with low thinking:** 98.8% right and no dangerous mistake, after one expected result was

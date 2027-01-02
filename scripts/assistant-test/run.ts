@@ -31,7 +31,10 @@ const BUSY_WAITS_MS = [5_000, 15_000, 45_000, 90_000];
 type Line = { id: string; ms: number; usage: Anthropic.Usage; answer: ChatAnswer | null; problem: string | null };
 
 const hash = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex").slice(0, 10);
-/** Everything a score depends on. A change to any of it is a new run. */
+/**
+ * Tells runs apart. It does not cover how the club's data is written for the AI (club-data.ts), which a score depends on
+ * too: chat-test-set.test.ts fails when anything that is sent for the kept-aside cases changes.
+ */
 const fingerprint = (config: ChatModelConfig) => hash([INSTRUCTIONS, ANSWER_JSON_SCHEMA, MAX_ANSWER_TOKENS, config]);
 
 function runFile(set: CaseSet, config: ChatModelConfig) {
