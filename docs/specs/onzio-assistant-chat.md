@@ -81,7 +81,7 @@ Models are good at meaning and poor at bookkeeping, so the model is never asked 
 | A short name, such as `form 2` or `price 1`, that exists only in this request | Looks up the real id. An unknown name is refused, so the model can never name another club's form |
 | An amount in dollars, such as `45.00` | Converts it to cents |
 | "Raise by $10", "10% off", as an operation and a number | Calculates the new price, rounded to the cent |
-| A day from a list in its instructions, or `YYYY-MM-DD` | Checks it is a real day. The list gives the next 14 days with their weekday, in the club's time zone |
+| A day from a list in its instructions, or `YYYY-MM-DD` | Checks it is a real day. The list gives the next 14 days with their weekday, and the one or two days each weekday can mean, in the club's time zone |
 | "Put it after this question", for a new or an existing one | Works out the position |
 | "Add XL", "drop small", "rename M to Medium" for a dropdown | Builds the whole list of choices, and sets `optionsSeen` so today's recheck works |
 | "Add this waiver", "drop cash" | Works out the whole list, keeping what is there |

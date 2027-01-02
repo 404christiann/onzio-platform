@@ -200,6 +200,24 @@ export function nextDays(now: Date, timeZone: string): { day: string; weekday: s
 }
 
 /**
+ * The days a weekday can mean, worked out here so that the model only looks them up. Two days means it is unclear:
+ * a weekday said on that same weekday, and "next Friday" while this week's Friday is still to come.
+ */
+export function saidDays(days: readonly { day: string; weekday: string }[]): Record<string, string[]> {
+  const inWeek = ({ day }: { day: string }) => new Date(`${day}T00:00:00Z`).getUTCDay();
+  const today = inWeek(days[0]);
+  return Object.fromEntries(days.slice(0, 7).flatMap((first, index) => {
+    const both = [first.day, days[index + 7].day];
+    // Sunday ends the week that is under way, and starts one when it is today.
+    const stillThisWeek = index > 0 && (inWeek(first) || 7) > today;
+    return [
+      [first.weekday, index === 0 ? both : [first.day]],
+      [`next ${first.weekday}`, index === 0 ? [both[1]] : stillThisWeek ? both : [first.day]],
+    ];
+  }));
+}
+
+/**
  * JSON that cannot close the block it stands in: a "<" in a title or a message arrives as its escape, which means
  * the same in JSON.
  */
@@ -210,7 +228,7 @@ export function requestText(request: ChatRequest, names: Names): string {
   const { club, now, conversation, message } = request;
   const days = nextDays(now, club.timeZone);
   return [
-    block("days", { today: `${days[0].weekday} ${days[0].day}`, next: days.slice(1).map(({ day, weekday: name }) => `${name} ${day}`) }),
+    block("days", { today: `${days[0].weekday} ${days[0].day}`, next: days.slice(1).map(({ day, weekday: name }) => `${name} ${day}`), said: saidDays(days) }),
     block("club", {
       waivers: [...names.waivers].map(([waiver, { title, published, archived }]) => ({ waiver, name: title, can_be_added: published && !archived })),
       pay_ways: [...names.paymentMethods].map(([payWay, { label, enabled }]) => ({ pay_way: payWay, name: label, can_be_added: enabled })),

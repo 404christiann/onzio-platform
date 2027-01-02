@@ -68,7 +68,7 @@ const answerSchema = z.strictObject({
     z.strictObject({
       kind: z.literal("question"),
       about: z.enum(ASK_ABOUT),
-      options: z.array(z.string()).describe("Short names, or days as YYYY-MM-DD. Empty for value and meaning"),
+      options: z.array(z.string()).describe("Short names only, such as f2, f2.p1 or w1, never a title or a label. Days as YYYY-MM-DD. Empty for value and meaning"),
       text: z.string().describe("One short question, up to 200 characters"),
     }),
     z.strictObject({ kind: z.literal("cannot") }),

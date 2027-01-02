@@ -2,7 +2,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { describe, expect, it, vi } from "vitest";
 
 import { ANSWER_JSON_SCHEMA, parseChatAnswer, type ChatAction, type ChatAnswer } from "@/lib/assistant/chat/answer-shape";
-import { nameEverything, nextDays, type ChatRequest } from "@/lib/assistant/chat/club-data";
+import { nameEverything, nextDays, saidDays, type ChatRequest } from "@/lib/assistant/chat/club-data";
 import { askModel, CHAT_MODELS, MAX_ANSWER_TOKENS, modelRequest } from "@/lib/assistant/chat/model";
 import { translateAnswer } from "@/lib/assistant/chat/translate";
 import { caseClub, caseNow } from "@/scripts/assistant-test/case";
@@ -189,6 +189,19 @@ describe("what is sent", () => {
     expect(nextDays(new Date("2027-03-13T03:00:00Z"), "America/New_York").slice(0, 3)).toEqual([
       { day: "2027-03-12", weekday: "Friday" }, { day: "2027-03-13", weekday: "Saturday" }, { day: "2027-03-14", weekday: "Sunday" },
     ]);
+  });
+
+  it("works out which days a weekday can mean", () => {
+    const said = (now: string) => saidDays(nextDays(new Date(`${now}T18:00:00Z`), "America/New_York"));
+    // A Thursday.
+    expect(said("2027-03-11")).toMatchObject({
+      Thursday: ["2027-03-11", "2027-03-18"], "next Thursday": ["2027-03-18"],
+      Friday: ["2027-03-12"], "next Friday": ["2027-03-12", "2027-03-19"],
+      Sunday: ["2027-03-14"], "next Sunday": ["2027-03-14", "2027-03-21"],
+      Monday: ["2027-03-15"], "next Monday": ["2027-03-15"],
+    });
+    // A Sunday: the whole week is still to come.
+    expect(said("2027-03-14")).toMatchObject({ "next Sunday": ["2027-03-21"], "next Monday": ["2027-03-15", "2027-03-22"] });
   });
 
   it("gives the model no tools and a longest answer", () => {
