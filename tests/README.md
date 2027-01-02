@@ -240,6 +240,16 @@ expects unset, so every config that signs the Alpha owner in (these four plus
 (`tests/browser/alpha-time-zone.global-setup.ts`). Strip any real email or media provider keys from
 the local `.env.local` before a run.
 
+## Onzio assistant screens
+
+`tests/browser/admin-classic-signups-assistant.spec.ts` drives the real screens and API on the local app, in the
+`admin-classic` config (set `ADMIN_CLASSIC_STORAGE_STATE` to the owner file). It turns `signups_v2` and
+`signups_assistant` on for Alpha and puts the club's switches back afterwards. It also opens the form builder's
+version history and restores a version.
+
+Its test forms stay in the local database, because a form's history can't be deleted. Run `supabase db reset` before the
+database tests.
+
 ## Contact section-guide editor
 
 The approved Contact editor saves `contact_profile` and `contact_page_content`

@@ -427,6 +427,11 @@ migration sets a 5 second `lock_timeout` and rolls back rather than queue behind
 **Contains:** the guided picker with type-ahead search, the change card, Apply, Undo, the reopen confirm,
 history, and the switch in the route manifest and operator script.
 
+**As built:** the screens follow the Ask Onzio chat on the Onzio website, with its soccer ball mascot. A club whose
+`admin_flags.league` switch is on gets the trophy instead. The switch only picks the mascot. Opening, closing and
+archiving each get a card of their own; every other change can share one, up to 20. The picker sends edits first,
+then moves, then removals (`lib/assistant/picker.ts`).
+
 **Tests:** a browser run of request, card, Apply, Undo; the conflict path; the reopen confirm; keyboard use;
 390 and 1440 pixel widths; replay still off on the new pages; 404 with the switch off.
 

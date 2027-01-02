@@ -77,6 +77,7 @@ export async function loadSponsorInsightsPage(): Promise<SponsorInsightsPageCont
 export type SignupsAdminPageContext = SponsorInsightsPageContext & {
   /** False while the club cannot change content (suspended); pages render read-only. */
   canEdit: boolean;
+  userId: string;
 };
 
 /**
@@ -98,5 +99,5 @@ export const loadSignupsAdminPage = cache(async (): Promise<SignupsAdminPageCont
   const portal = await readAdminPortal(supabase, club.id);
   const access = adminAccessFor(club, portal);
   if (!canSeeSignupsV2(access)) redirect("/admin");
-  return { supabase, club, portal, access, canEdit: canMutateClubContent(club) };
+  return { supabase, club, portal, access, canEdit: canMutateClubContent(club), userId };
 });

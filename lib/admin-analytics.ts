@@ -39,6 +39,8 @@ type AdminEventProps = {
   admin_checkout_started: Record<string, never>;
   admin_billing_portal_opened: Record<string, never>;
   admin_modal_opened: { modal: string };
+  /** The Onzio assistant: what kind of change and how it ended. Never a title, a value or a form. */
+  admin_assistant_change: { kind: "settings" | "open" | "close" | "archive"; outcome: "previewed" | "applied" | "conflicted" | "undone" };
 };
 
 export type AdminEvent = keyof AdminEventProps;
