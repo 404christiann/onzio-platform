@@ -8,7 +8,7 @@ This document changes no code. Nothing in it is built yet, except where it says 
 Staff ask for a change to a sign-up form. The server shows a change card with old and new values side by
 side. Staff press Apply, and can press Undo afterwards. There is no AI in v1.
 
-Typing or saying a request to an AI is Plan 3, proposed in [onzio-assistant-chat.md](onzio-assistant-chat.md).
+Typing or saying a request to an AI is Plan 3, in [onzio-assistant-chat.md](onzio-assistant-chat.md).
 
 ## Rules
 

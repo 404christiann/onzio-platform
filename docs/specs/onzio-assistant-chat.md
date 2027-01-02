@@ -1,6 +1,6 @@
 # Onzio assistant chat (Plan 3)
 
-Status: proposed, not approved. Written against `main` at `7d84dd6d` (#315). Nothing in this document is built, except
+Status: approved January 2, 2027 (UTC). Written against `main` at `7d84dd6d` (#315). Nothing in this document is built, except
 where it says "today". It adds to [onzio-assistant.md](onzio-assistant.md), whose rules all still hold.
 
 ## What it is
@@ -166,7 +166,7 @@ first and uploading afterwards would be simpler, but adds the upload and the who
 After the second press the words are sent straight away. That is safe because nothing changes before Apply: a misheard
 "fifty" for "fifteen" shows on the card.
 
-| | Live speech service (proposed) | The browser's own speech |
+| | Live speech service (chosen) | The browser's own speech |
 | --- | --- | --- |
 | Works in | Any browser that can record | Not Firefox by default; partly in Chrome and Safari; sources disagree on Edge ([support table](https://caniuse.com/speech-recognition)) |
 | Where the audio goes | To one company we choose and can name | [The browser decides](https://developer.mozilla.org/en-US/docs/Web/API/Web_Speech_API/Using_the_Web_Speech_API). It can be the browser maker's servers |
@@ -259,7 +259,7 @@ These are estimates, not measurements. One request is taken as one model call of
 included, with no caching discount. That is high on purpose: the speed target allows far fewer out. A club with 40 forms would send about twice as much. Voice adds about $0.15 to $0.43
 per 100 requests of 15 seconds. Package C1 replaces this table with measured numbers.
 
-**Proposed: the model that understands best, not the cheapest that passes.** All three take the
+**We use the model that understands best, not the cheapest that passes.** All three take the
 [test](#how-we-know-it-understands-people). Among those that pass, the one with the most right answers wins. If two are
 within 3 points, which 320 cases cannot tell apart, the faster one wins. Price only decides between two that are equal on
 both. The gap between the cheapest and the dearest is a few dollars per club per month, and one wrong card costs more
@@ -324,7 +324,7 @@ form text, and nothing families write is sent, so the risk is small. It is still
 Every limit here protects money or privacy. None is there because something is slow or unreliable. What was there for
 that reason is listed [below](#limits-and-workarounds-checked).
 
-| Limit | Proposed | Why it stays |
+| Limit | Amount | Why it stays |
 | --- | --- | --- |
 | All clubs together | $50 a month | Money: a bug or a stolen login could run up a bill |
 | One club | $10 a month | Money: one club cannot use up the others' share |
@@ -422,7 +422,7 @@ model. Then each of the three models takes the kept-aside cases once. If none pa
 cases become practice and new ones are written before the next try.
 
 The cases are about 500 messages. Three thinking settings on the practice cases cost about $25 for all three models, and
-the kept-aside cases about $30, so a full round is about $55. The test gets a ceiling of $100, and we stop and ask before
+the kept-aside cases about $30, so a full round is about $55. The test gets a ceiling of $90, and we stop and ask before
 going over. It runs by hand when the model, the instructions or the answer shape change, and never in the automatic
 checks, which use recorded answers and need no key.
 
@@ -522,15 +522,19 @@ Before C2 is released, we check that no club is using the lists.
 Remembering earlier conversations, answering questions about sign-ups, creating forms, site text, languages other than
 English, and the AI speaking out loud. Requests in Spanish may well work, but are not promised until tested.
 
-## Decisions for Christian
+## Decisions by Christian
 
-| # | Question | Proposed |
+Made on January 2, 2027 (UTC).
+
+| # | Question | Decided |
 | --- | --- | --- |
 | 1 | May a paid speech company hear what staff say, so talking works in every browser? | Yes, one that keeps no audio, added after typing works |
-| 2 | How much may it spend? | $50 a month in total, $10 per club, and up to $100 once for the test |
+| 2 | How much may it spend? | $50 a month in total, $10 per club, and up to $90 once for the test |
 
-No longer a question, unless Christian disagrees: the lists are deleted, also when the AI is down. He asked for them to
-go, and keeping a second way around is the kind of workaround this plan avoids.
+The lists are deleted, also when the AI is down. He asked for them to go, and keeping a second way around is the kind of
+workaround this plan avoids.
+
+Each package still needs its own `go` before anything reaches production.
 
 ## Not verified
 
