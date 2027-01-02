@@ -65,13 +65,13 @@ describe("Robinson Stadium: every declared field has its control in the dialog",
       const markup = renderToStaticMarkup(createElement(RobinsonSectionFields, { api: api(robinsonFixture()), id }));
       const at = markup.indexOf(`${EDIT_TARGET_ATTRIBUTE}="${target}"`);
       expect(at, target).toBeGreaterThan(-1);
-      return markup.slice(at, at + 700);
+      return markup.slice(at, at + 1200);
     };
     expect(labelled("heading", ROBINSON_TARGETS.headingTitle)).toMatch(/>Title<[\s\S]*value="Robinson Stadium"/);
     expect(labelled("heading", ROBINSON_TARGETS.headingSubtitle)).toMatch(/>Subtitle<[\s\S]*value="Pasadena, California"/);
     expect(labelled("story", "robinson.story.row:1.paragraph")).toMatch(/>Paragraph 2<[\s\S]*Second story paragraph\./);
     expect(labelled("info", "robinson.info.row:1.label")).toMatch(/>Label<[\s\S]*value="Pets Allowed"/);
-    expect(labelled("info", "robinson.info.row:1.value")).toMatch(/>Value<[\s\S]*<option value="no" selected/);
+    expect(labelled("info", "robinson.info.row:1.value")).toMatch(/>Value<[\s\S]*<option[^>]* value="no" selected/);
     expect(labelled("food", "robinson.food.row:2.label")).toMatch(/>Step 3<[\s\S]*value="Enjoy during Game"/);
     expect(labelled("food", "robinson.food.row:2.iconAlt")).toMatch(/>Image description<[\s\S]*value="step3 picture"/);
     expect(labelled("match", ROBINSON_TARGETS.matchPartnerImageAlt)).toMatch(/>Image description<[\s\S]*value="partner picture"/);

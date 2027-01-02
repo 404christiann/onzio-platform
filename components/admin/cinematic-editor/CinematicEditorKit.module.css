@@ -584,6 +584,7 @@
 .field input,
 .field select {
   min-height: 44px;
+  line-height: 22px;
 }
 
 /* Room for AdminSelect's caret, so a long choice never runs underneath it. */

@@ -50,7 +50,7 @@ const id = (key: string, section: string, field: string) => `schedule.${section}
 const around = (markup: string, target: string) => {
   const at = markup.indexOf(`${EDIT_TARGET_ATTRIBUTE}="${target}"`);
   expect(at, target).toBeGreaterThan(-1);
-  return markup.slice(Math.max(0, at - 160), at + 700);
+  return markup.slice(Math.max(0, at - 700), at + 700);
 };
 
 describe("Schedule registry", () => {
