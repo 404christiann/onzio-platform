@@ -21,6 +21,9 @@ if ((BASH_VERSINFO[0] < 4)); then
   exit 69
 fi
 
+# Exported shell functions in the caller's environment could shadow the commands used below.
+while read -r _ _ fn; do builtin unset -f "$fn"; done < <(builtin declare -Fx)
+
 # db.yml jobs.db `run:` steps, in order, except the multi-line export step (CI_DB_ENV).
 CI_DB_RUN=(
   "npm ci"
@@ -155,6 +158,16 @@ scrub_caller_env() {
   done < <(compgen -e)
 }
 
+# Run a command with the allowlisted variables and nothing else. Unlike unsetting, this also drops
+# variables whose names are not valid shell identifiers.
+clean_run() {
+  local name vars=()
+  while IFS= read -r name; do
+    env_allowed "$name" && vars+=("$name=${!name-}")
+  done < <(compgen -e)
+  env -i "${vars[@]}" "$@"
+}
+
 # Any env file in the checkout (tracked, since the worktree is fresh) other than *.example.
 refuse_env_files() { # dir
   local found f
@@ -184,6 +197,7 @@ WT=""
 TMP_ROOT=""
 REPO=""
 LOG_DIR=""
+WARNINGS=()
 
 step_log() { local i; for i in "${!STEPS[@]}"; do [[ "${STEPS[$i]}" == "$1" ]] && printf '%s/%02d-%s.log' "$LOG_DIR" "$((i + 1))" "$1"; done; }
 
@@ -193,60 +207,82 @@ run_step() {
   log="$(step_log "$name")"
   echo "==> $name: $cmd"
   echo "    log: $log"
-  if [[ "$mode" == db ]]; then
-    # export (not `env NAME=value`) so the values never appear in a process argument list
-    (cd "$WT" && export "${DB_ENV[@]}" NO_COLOR=1 CI=true && bash -c "$cmd") >"$log" 2>&1
-  else
-    (cd "$WT" && export NO_COLOR=1 CI=true && bash -c "$cmd") >"$log" 2>&1
-  fi
+  local extra=(NO_COLOR=1 CI=true)
+  [[ "$mode" == db ]] && extra+=("${DB_ENV[@]}")
+  # extra goes through fd 3, not `env NAME=value`, so the values never appear in a process argument list
+  (cd "$WT" && clean_run bash -c \
+    'while IFS= read -r pair; do export "$pair"; done <&3; exec 3<&-; exec bash -c "$1"' ci-local "$cmd" \
+    3< <(printf '%s\n' "${extra[@]}")) >"$log" 2>&1
   rc=$?
   if [[ $rc -eq 0 ]]; then STATUS[$name]=PASS; else STATUS[$name]=FAIL; echo "    FAIL (exit $rc)" >&2; fi
   return "$rc"
 }
 
+# supabase/config.toml fixes project_id, so containers and volumes are shared with any other checkout
+# of this repo. Never take over or wipe someone else's stack or saved data. Docker errors refuse too.
+refuse_existing_stack() {
+  local project_id by_label by_name volumes
+  project_id="$(sed -nE 's/^project_id[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' "$WT/supabase/config.toml" | head -n 1)"
+  [[ -n "$project_id" ]] || { echo "could not read project_id from supabase/config.toml"; return 1; }
+  by_label="$(docker ps -a -q --filter "label=com.supabase.cli.project=$project_id")" \
+    && by_name="$(docker ps -a -q --filter "name=supabase_db_$project_id")" \
+    && volumes="$(docker volume ls -q --filter "name=supabase_db_$project_id")" \
+    || { echo "could not list docker containers and volumes, so an existing stack cannot be ruled out"; return 1; }
+  if [[ -n "$by_label$by_name" ]]; then
+    echo "a local Supabase stack for project '$project_id' already exists (running or stopped)."
+    echo "Stop it from its own checkout first (supabase stop), then rerun. This script will not reuse or destroy it."
+    return 1
+  fi
+  if [[ -n "$volumes" ]]; then
+    echo "a saved local database volume for project '$project_id' exists (supabase_db_$project_id)."
+    echo "A run would reset it. Remove it yourself (supabase stop --no-backup from its checkout) if it is disposable, then rerun."
+    return 1
+  fi
+}
+
 preflight() {
-  local log project_id
+  local log endpoint version
   log="$(step_log preflight)"
   {
     command -v docker >/dev/null || { echo "docker is not installed or not on PATH"; return 1; }
     docker info >/dev/null 2>&1 || { echo "docker is installed but the daemon is not reachable (docker info failed)"; return 1; }
+    endpoint="$(docker context inspect --format '{{.Endpoints.docker.Host}}' 2>/dev/null)"
+    [[ "$endpoint" == unix://* ]] || { echo "the docker daemon is not a local unix:// socket; this script only uses a local daemon"; return 1; }
     command -v supabase >/dev/null || { echo "the supabase CLI is not installed or not on PATH (db.yml pins $PINNED_SUPABASE_CLI)"; return 1; }
     command -v node >/dev/null || { echo "node is not installed"; return 1; }
     [[ "$(node -v)" == v22.* ]] || { echo "node $(node -v) found; CI uses node 22"; return 1; }
-    [[ "$(supabase --version 2>/dev/null)" == "$PINNED_SUPABASE_CLI" ]] \
-      || echo "warning: supabase CLI $(supabase --version 2>/dev/null) differs from db.yml's $PINNED_SUPABASE_CLI; db:types:check may differ from CI"
-    # supabase/config.toml fixes project_id, so containers and volumes are shared with any other
-    # checkout of this repo. Never take over or wipe someone else's stack or saved data.
-    project_id="$(sed -nE 's/^project_id[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' "$WT/supabase/config.toml" | head -n 1)"
-    [[ -n "$project_id" ]] || { echo "could not read project_id from supabase/config.toml"; return 1; }
-    if [[ -n "$(docker ps -a -q --filter "label=com.supabase.cli.project=$project_id")" ]] \
-      || [[ -n "$(docker ps -a -q --filter "name=supabase_db_$project_id")" ]]; then
-      echo "a local Supabase stack for project '$project_id' already exists (running or stopped)."
-      echo "Stop it from its own checkout first (supabase stop), then rerun. This script will not reuse or destroy it."
-      return 1
-    fi
-    if [[ -n "$(docker volume ls -q --filter "name=supabase_db_$project_id")" ]]; then
-      echo "a saved local database volume for project '$project_id' exists (supabase_db_$project_id)."
-      echo "A run would reset it. Remove it yourself (supabase stop --no-backup from its checkout) if it is disposable, then rerun."
-      return 1
-    fi
-    echo "docker, supabase CLI and node 22 present; no existing '$project_id' stack"
+    version="$(supabase --version 2>/dev/null)"
+    [[ "$version" == "$PINNED_SUPABASE_CLI" ]] \
+      || WARNINGS+=("supabase CLI $version differs from db.yml's $PINNED_SUPABASE_CLI; db:types:check may differ from CI")
+    refuse_existing_stack || return 1
+    echo "docker, supabase CLI and node 22 present; no existing stack"
   } >"$log" 2>&1
 }
 
 # Stop the stack this run started and remove the temporary worktree. Runs once (from main before
 # the verdict, or from the EXIT trap on an early exit); a second call returns the first result.
+# A Ctrl-C reaches the whole foreground process group, and a child may re-enable a signal it
+# inherited as ignored, so cleanup commands run in a group of their own.
+own_group() {
+  local pid
+  set -m
+  "$@" &
+  pid=$!
+  set +m
+  wait "$pid"
+}
 TORN_DOWN=0
 TEARDOWN_RC=0
 teardown() {
   [[ $TORN_DOWN -eq 1 ]] && return "$TEARDOWN_RC"
+  trap '' INT TERM HUP # a second Ctrl-C must not leave the stack or worktree behind
   TORN_DOWN=1
   local log=/dev/null
   [[ -n "$LOG_DIR" ]] && log="$LOG_DIR/cleanup.log"
   if [[ $STARTED_STACK -eq 1 ]]; then
     echo "==> stopping the local Supabase stack this run started" >&2
     if [[ -n "$WT" && -d "$WT" ]]; then
-      (cd "$WT" && supabase stop --no-backup) >>"$log" 2>&1 \
+      (cd "$WT" && own_group clean_run supabase stop --no-backup) >>"$log" 2>&1 \
         || { echo "ci-local: supabase stop failed; see $log" >&2; TEARDOWN_RC=1; }
     else
       echo "ci-local: cannot stop the Supabase stack: the worktree is gone" >&2; TEARDOWN_RC=1
@@ -255,7 +291,6 @@ teardown() {
   if [[ -n "$WT" && -d "$WT" ]]; then
     git -C "$REPO" worktree remove --force "$WT" >>"$log" 2>&1 \
       || { echo "ci-local: could not remove the temporary worktree; see $log" >&2; TEARDOWN_RC=1; }
-    git -C "$REPO" worktree prune >>"$log" 2>&1 || true
   fi
   if [[ -n "$TMP_ROOT" ]]; then
     rm -rf "$TMP_ROOT" || { echo "ci-local: could not remove $TMP_ROOT" >&2; TEARDOWN_RC=1; }
@@ -265,7 +300,8 @@ teardown() {
 
 cleanup() {
   local rc=$?
-  trap - EXIT INT TERM
+  trap - EXIT
+  trap '' INT TERM HUP
   teardown || [[ $rc -ne 0 ]] || rc=1
   exit "$rc"
 }
@@ -303,7 +339,7 @@ export_env() {
   STATUS[export-env]=FAIL
   echo "==> export-env: eval \"\$(supabase status -o env)\" and export the db.yml test environment"
   echo "    log: $log"
-  status_env="$(cd "$WT" && supabase status -o env 2>>"$log")" || { echo "supabase status failed" >>"$log"; return 1; }
+  status_env="$(cd "$WT" && clean_run supabase status -o env 2>>"$log")" || { echo "supabase status failed" >>"$log"; return 1; }
   # Same as db.yml. Values stay in this process and are passed only to the db steps.
   eval "$status_env"
   DB_ENV=()
@@ -323,19 +359,26 @@ export_env() {
 main() {
   [[ $# -eq 1 && -n "$1" && "$1" != -* ]] || { usage; exit 64; }
   check_tables || exit 70
-  local here sha started_utc started_pt step summary db_counts unit_counts
+  local here sha started_utc started_pt step rc summary db_counts unit_counts
   here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
   REPO="$(git -C "$here" rev-parse --show-toplevel 2>/dev/null)" || { echo "ci-local: not inside a git repository" >&2; exit 1; }
   sha="$(git -C "$REPO" rev-parse --verify --quiet "$1^{commit}")" || { echo "ci-local: '$1' does not resolve to a commit" >&2; usage; exit 1; }
 
   check_caller_env || { echo "ci-local: nothing was created" >&2; exit 1; }
+  # CI tests the PR merged into main. This sha gives the same result only if it contains current main.
+  GIT_TERMINAL_PROMPT=0 git -C "$REPO" fetch --quiet origin +refs/heads/main:refs/remotes/origin/main \
+    || { echo "ci-local: could not fetch origin main, so this sha cannot be checked against it; nothing was created" >&2; exit 1; }
+  git -C "$REPO" merge-base --is-ancestor refs/remotes/origin/main "$sha" \
+    || { echo "ci-local: refusing: $sha does not contain the current origin/main. CI tests the PR merged into main; merge main into the branch first. Nothing was created" >&2; exit 1; }
   scrub_caller_env
 
   started_utc="$(date -u '+%Y-%m-%d %H:%M:%S UTC')"
   started_pt="$(TZ=America/Los_Angeles date '+%Y-%m-%d %H:%M:%S %Z')"
   umask 077
   LOG_DIR="${CI_LOCAL_LOG_DIR:-$(mktemp -d "${TMPDIR:-/tmp}/ci-local-logs.XXXXXX")}"
-  mkdir -p "$LOG_DIR" || exit 1
+  mkdir -p "$LOG_DIR" && LOG_DIR="$(cd "$LOG_DIR" && pwd)" || exit 1
+  [[ -z "$(ls -A "$LOG_DIR")" ]] \
+    || { LOG_DIR=""; echo "ci-local: refusing: CI_LOCAL_LOG_DIR is not empty, so old results could mix with this run" >&2; exit 1; }
   for step in "${STEPS[@]}"; do STATUS[$step]=SKIPPED; done
 
   TMP_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/ci-local.XXXXXX")" || exit 1
@@ -343,18 +386,24 @@ main() {
   trap cleanup EXIT
   trap 'exit 130' INT
   trap 'exit 143' TERM
+  trap 'exit 129' HUP
 
   echo "ci-local: $sha"
   echo "ci-local: logs in $LOG_DIR"
   git -C "$REPO" worktree add --detach "$WT" "$sha" >"$LOG_DIR/worktree.log" 2>&1 \
     || { echo "ci-local: could not create the temporary worktree; see $LOG_DIR/worktree.log" >&2; exit 1; }
+  # The command lists live in this file, so they match the sha's workflows only if this IS the sha's copy.
+  cmp -s "$here/$(basename "${BASH_SOURCE[0]}")" "$WT/scripts/ci-local.sh" \
+    || { echo "ci-local: refusing: this script differs from scripts/ci-local.sh at $sha; check that sha out and run its own copy" >&2; exit 1; }
   refuse_env_files "$WT" || exit 1
 
   echo "==> preflight: docker, supabase CLI, node 22, no existing local stack"
   echo "    log: $(step_log preflight)"
-  if preflight; then STATUS[preflight]=PASS; else STATUS[preflight]=FAIL; sed 's/^/    /' "$(step_log preflight)" >&2; fi
+  preflight; rc=$?
+  for step in ${WARNINGS[@]+"${WARNINGS[@]}"}; do echo "ci-local: warning: $step" >&2; done
+  if [[ $rc -eq 0 ]]; then STATUS[preflight]=PASS; else STATUS[preflight]=FAIL; sed 's/^/    /' "$(step_log preflight)" >&2; fi
 
-  local refused=0 i cmd rc exported=0 ok=1
+  local refused=0 i cmd exported=0 ok=1
   declare -A RAN=()
   if [[ ${STATUS[preflight]} == PASS ]]; then
     # every CI_DB_RUN entry runs here; failed "clean" entries stop the loop, "db" entries always run
@@ -366,7 +415,15 @@ main() {
         if [[ $rc -eq 2 ]]; then refused=1; break; fi # non-loopback stack env: run nothing else
         [[ $rc -eq 0 ]] || break
       fi
-      [[ "$cmd" == "supabase start"* ]] && STARTED_STACK=1 # set before start so a partial start is still stopped
+      if [[ "$cmd" == "supabase start"* ]]; then
+        # check again: another checkout may have started the shared stack while npm ci ran
+        if ! refuse_existing_stack >"$(step_log "${CI_DB_STEPS[$i]}")" 2>&1; then
+          STATUS[${CI_DB_STEPS[$i]}]=FAIL
+          sed 's/^/    /' "$(step_log "${CI_DB_STEPS[$i]}")" >&2
+          break
+        fi
+        STARTED_STACK=1 # set before start so a partial start is still stopped
+      fi
       RAN[$cmd]=1
       if ! run_step "${CI_DB_STEPS[$i]}" "${CI_DB_MODE[$i]}" "$cmd" && [[ "${CI_DB_MODE[$i]}" == clean ]]; then
         [[ $i -eq 0 ]] && ok=0 # npm ci failed: nothing else can run
@@ -396,6 +453,7 @@ main() {
     echo "  started:      $started_utc / $started_pt"
     echo "  node:         $(node -v 2>/dev/null || echo missing)"
     echo "  supabase CLI: $(supabase --version 2>/dev/null || echo missing)"
+    for step in ${WARNINGS[@]+"${WARNINGS[@]}"}; do echo "  warning:      $step"; done
     for step in "${STEPS[@]}"; do printf '  %-16s %s\n' "$step" "${STATUS[$step]}"; done
     echo "  test:db:      $db_counts"
     echo "  test:unit:    $unit_counts"
@@ -408,4 +466,4 @@ main() {
   echo "ci-local: CLEAN"
 }
 
-if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then main "$@"; fi
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then main "$@"; exit; fi # exit here, so editing this file during a run changes nothing

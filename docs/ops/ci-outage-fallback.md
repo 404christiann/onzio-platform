@@ -19,9 +19,9 @@ jobs stuck queued with no runner). If Actions is up, re-run CI instead.
 
 ## Prerequisites
 
-- Docker, with the daemon running.
+- Docker, with a local daemon running (a remote `DOCKER_HOST` or context is refused).
 - Supabase CLI **2.109.1** (the version `db.yml` pins). A different version
-  gets a warning, and `db:types:check` may then give a different result than CI.
+  gets a warning on screen and in the summary, and `db:types:check` may then give a different result than CI.
 - Node 22.
 - Bash 4 or newer first on `PATH`. macOS ships 3.2, so run `brew install bash`.
   The script refuses to start on an older one.
@@ -38,8 +38,11 @@ jobs stuck queued with no runner). If Actions is up, re-run CI instead.
 scripts/ci-local.sh <sha>
 ```
 
-Use the **full PR head sha** (`gh pr view <n> --json headRefOid`) so the run
-tests exactly what CI would have tested. The script:
+Check out the PR branch and use its **full head sha** (`gh pr view <n> --json
+headRefOid`). CI tests the PR merged into `main`, so the script fetches
+`origin/main` and refuses a sha that does not contain it: merge `main` into the
+branch first. It also refuses unless it is byte-for-byte the same as the sha's
+own `scripts/ci-local.sh`, because the command lists live in that file. The script:
 
 1. checks the sha out into a temporary detached worktree, so your working copy,
    its `node_modules` and its env files are never used,
@@ -68,7 +71,7 @@ commands to prove every listed command actually executes.
 The summary at the end shows the sha, the start time in UTC and Pacific time,
 the node and Supabase CLI versions, each step as `PASS`, `FAIL` or `SKIPPED`,
 the vitest counts (passed, failed, skipped) for `test:db` and `test:unit`, and
-the log directory. The same text is saved as `summary.txt` in that directory,
+the log directory (a new one, or `CI_LOCAL_LOG_DIR`, which must be empty). The same text is saved as `summary.txt` in that directory,
 with one log per step.
 
 The run is clean only if every step is `PASS` and the script prints
@@ -78,7 +81,5 @@ summary.
 
 ## Known differences from Actions
 
-- `test:unit` compares against your local `origin/main` ref. Run
-  `git fetch origin` first so the ref is current.
 - Your machine's Docker images and npm registry cache are used, not a fresh
   runner.

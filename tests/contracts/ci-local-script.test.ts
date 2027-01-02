@@ -1,12 +1,19 @@
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe as baseDescribe, expect, it } from "vitest";
 
 // scripts/ci-local.sh stands in for the CI db and unit jobs during a GitHub Actions outage.
 // These tests pin its early exits (nothing created, nothing secret printed) and that the
 // commands it runs are still the `run:` steps of the two workflows. None of them need docker.
+
+// The script needs bash 4+. CI always runs these; a Mac with only the stock bash 3.2 skips them.
+const bashMajor = Number(spawnSync("bash", ["-c", "echo ${BASH_VERSINFO[0]}"], { encoding: "utf8" }).stdout);
+const oldBash = bashMajor < 4 && !process.env.CI;
+if (oldBash) console.warn(`ci-local tests skipped: bash ${bashMajor} found, 4 or newer needed (brew install bash)`);
+const describe = baseDescribe.skipIf(oldBash);
 
 const ROOT = resolve(import.meta.dirname, "../..");
 const SCRIPT = "scripts/ci-local.sh";
@@ -214,6 +221,9 @@ interface Harness {
   stubs: string;
   logDir: string;
   sha: string;
+  base: string;
+  mark: (name: string, text?: string) => void;
+  git: (...args: string[]) => string;
   calls: () => string[];
   envs: () => Record<string, string>;
 }
@@ -230,27 +240,39 @@ function makeHarness(label: string, edit: (script: string) => string = (s) => s)
   writeFileSync(join(repo, "scripts/ci-local.sh"), edit(readFileSync(join(ROOT, SCRIPT), "utf8")));
   writeFileSync(join(repo, "supabase/config.toml"), 'project_id = "stubbed-project"\n');
   writeFileSync(join(repo, "package.json"), "{}\n");
-  const git = (...a: string[]) =>
-    spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.invalid", ...a], { cwd: repo, encoding: "utf8" });
-  git("init", "-q");
+  const git = (...a: string[]) => {
+    const r = spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.invalid", ...a], { cwd: repo, encoding: "utf8" });
+    expect(r.status, r.stderr).toBe(0);
+    return r.stdout.trim();
+  };
+  git("init", "-q", "-b", "main");
   git("add", "-A");
   git("commit", "-q", "-m", "x");
-  const sha = git("rev-parse", "HEAD").stdout.trim();
+  const sha = git("rev-parse", "HEAD");
+  git("init", "-q", "--bare", "-b", "main", join(base, "origin.git"));
+  git("remote", "add", "origin", join(base, "origin.git"));
+  git("push", "-q", "origin", "main");
   const stub = [
     "#!/usr/bin/env bash",
     'name="$(basename "$0")"',
     'case "$name $1" in',
+    `  "docker context") cat ${base}/docker-endpoint 2>/dev/null || echo unix:///var/run/docker.sock; exit 0 ;;`,
+    `  "docker ps") [[ -e ${base}/docker-broken ]] && exit 1; cat ${base}/containers 2>/dev/null; exit 0 ;;`,
+    `  "docker volume") cat ${base}/volumes 2>/dev/null; exit 0 ;;`,
     '  "docker "*) exit 0 ;;',
     "  \"node -v\") echo v22.0.0; exit 0 ;;",
-    '  "supabase --version") echo 2.109.1; exit 0 ;;',
+    `  "supabase --version") cat ${base}/cli-version 2>/dev/null || echo 2.109.1; exit 0 ;;`,
     "esac",
     `echo "$name $*" >> ${record}/calls.log`,
     `{ echo "__CMD__=$name $*"; env; } > ${record}/$$.env`,
+    `[[ "$name $1" == "npm ci" && -e ${base}/appear-during-npm-ci ]] && echo c1 > ${base}/containers`,
+    `[[ "$name $1" == "supabase start" && -e ${base}/slow-start ]] && sleep 20`,
+    `[[ -e ${base}/fail && "$name $*" == "$(cat ${base}/fail)" ]] && exit 1`,
     'case "$name $1" in',
     '  "supabase status")',
     '    printf \'%s\\n\' \'API_URL="http://127.0.0.1:54321"\' \'ANON_KEY="stub-anon"\' \'SERVICE_ROLE_KEY="stub-service"\' \\',
     '      \'JWT_SECRET="stub-jwt"\' \'DB_URL="postgresql://postgres:postgres@127.0.0.1:54322/postgres"\' ;;',
-    `  "supabase stop") [[ -e ${base}/fail-stop ]] && exit 1 ;;`,
+    `  "supabase stop") [[ -e ${base}/fail-stop ]] && exit 1; [[ -e ${base}/slow-stop ]] && sleep 1; touch ${base}/stop-finished ;;`,
     "esac",
     "exit 0",
   ].join("\n");
@@ -259,6 +281,9 @@ function makeHarness(label: string, edit: (script: string) => string = (s) => s)
   }
   return {
     repo,
+    base,
+    git,
+    mark: (name, text = "") => writeFileSync(join(base, name), text),
     stubs,
     logDir: join(base, "logs"),
     sha,
@@ -279,7 +304,7 @@ function runHarness(h: Harness, extra: Record<string, string> = {}) {
   mkdirSync(tmp, { recursive: true });
   const r = spawnSync("bash", [join(h.repo, SCRIPT), h.sha], {
     cwd: h.repo,
-    env: { ...baseEnv(), ...SECRETS, ...extra, PATH: `${h.stubs}:${process.env.PATH}`, TMPDIR: tmp, CI_LOCAL_LOG_DIR: h.logDir },
+    env: { ...baseEnv(), ...SECRETS, PATH: `${h.stubs}:${process.env.PATH}`, TMPDIR: tmp, CI_LOCAL_LOG_DIR: h.logDir, ...extra },
     encoding: "utf8",
     timeout: 60_000,
   });
@@ -371,6 +396,141 @@ describe("ci-local.sh end to end against stubbed commands", () => {
     expect(dbEnv).toContain("SUPABASE_TEST_URL=http://127.0.0.1:54321");
     expect(h.envs()["npm run test:unit"]).not.toMatch(/^SUPABASE_/m);
     for (const value of Object.values(SECRETS)) expect(r.out).not.toContain(value);
+  });
+});
+
+describe("ci-local.sh never reports CLEAN for a failed or skipped step", () => {
+  const order = ["npm ci", "supabase start -x studio,imgproxy,edge-runtime,logflare,vector,realtime,supavisor", "supabase db reset", "supabase status -o env",
+    "npm run test:db", "npm run db:types:check", "npm run test:unit", "npx tsc --noEmit", "npm run lint"];
+  const steps = ["npm-ci", "supabase-start", "db-reset", "export-env", "test-db", "db-types-check", "test-unit", "typecheck", "lint"];
+
+  it.each(order.map((cmd, i) => [steps[i], cmd]))("step %s failing is FAIL and NOT CLEAN, and cleanup still runs", (step, cmd) => {
+    const h = makeHarness(`fail-${step}`);
+    h.mark("fail", cmd);
+    const r = runHarness(h);
+    expect(r.status).toBe(1);
+    expect(r.out).not.toContain("ci-local: CLEAN");
+    expect(r.stdout).toMatch(new RegExp(`^  ${step}\\s+FAIL$`, "m"));
+    if (step === "npm-ci") expect(r.stdout).toMatch(/^ {2}lint\s+SKIPPED$/m);
+    if (["npm-ci", "supabase-start", "db-reset", "export-env"].includes(step)) expect(r.stdout).toMatch(/^ {2}test-db\s+SKIPPED$/m);
+    expect(h.calls().includes("supabase stop --no-backup")).toBe(step !== "npm-ci");
+    expect(readdirSync(r.tmp)).toEqual([]);
+  });
+});
+
+describe("ci-local.sh leaves things it did not create alone", () => {
+  const touchesStack = (h: Harness) => h.calls().filter((c) => /^supabase (start|db|stop)/.test(c));
+
+  it.each([
+    ["an existing container", "containers", "c1\n", /already exists/],
+    ["a saved volume", "volumes", "v1\n", /saved local database volume/],
+    ["a docker listing error", "docker-broken", "", /cannot be ruled out/],
+    ["a remote docker daemon", "docker-endpoint", "ssh://somewhere\n", /only uses a local daemon/],
+  ])("refuses %s without starting, resetting or stopping anything", (_label, file, text, message) => {
+    const h = makeHarness(`existing-${file}`);
+    h.mark(file, text);
+    const r = runHarness(h);
+    expect(r.status).toBe(1);
+    expect(r.stderr).toMatch(message);
+    expect(h.calls()).toEqual([]);
+    expect(readdirSync(r.tmp)).toEqual([]);
+  });
+
+  it("refuses a stack that another checkout starts while npm ci runs", () => {
+    const h = makeHarness("appears");
+    h.mark("appear-during-npm-ci");
+    const r = runHarness(h);
+    expect(r.status).toBe(1);
+    expect(r.stderr).toMatch(/already exists/);
+    expect(r.stdout).toMatch(/^ {2}supabase-start\s+FAIL$/m);
+    expect(touchesStack(h)).toEqual([]);
+  });
+
+  it("keeps another worktree's registration when its folder is missing", () => {
+    const h = makeHarness("prune");
+    h.git("worktree", "add", "-q", "--detach", join(h.base, "other"));
+    rmSync(join(h.base, "other"), { recursive: true });
+    expect(runHarness(h).status).toBe(0);
+    expect(h.git("worktree", "list", "--porcelain")).toContain(join(h.base, "other"));
+  });
+
+  it("refuses a log directory that already holds results, and accepts a relative one", () => {
+    const h = makeHarness("logs");
+    const relative = runHarness(h, { CI_LOCAL_LOG_DIR: "../rel-logs" });
+    expect(relative.status, relative.out).toBe(0);
+    const again = runHarness(h, { CI_LOCAL_LOG_DIR: "../rel-logs" });
+    expect(again.status).toBe(1);
+    expect(again.stderr).toMatch(/not empty/);
+  });
+
+  it("stops the stack and removes the worktree on Ctrl-C, even when Ctrl-C is pressed again", async () => {
+    const h = makeHarness("signal");
+    h.mark("slow-start");
+    h.mark("slow-stop");
+    const tmp = join(h.base, "tmp");
+    mkdirSync(tmp);
+    const child = spawn("bash", [join(h.repo, SCRIPT), h.sha], {
+      cwd: h.repo,
+      env: { ...baseEnv(), PATH: `${h.stubs}:${process.env.PATH}`, TMPDIR: tmp, CI_LOCAL_LOG_DIR: h.logDir },
+      detached: true,
+      stdio: "ignore",
+    });
+    const exited = once(child, "exit");
+    const called = (prefix: string) => expect.poll(() => h.calls().some((c) => c.startsWith(prefix)), { timeout: 15_000 }).toBe(true);
+    await called("supabase start");
+    process.kill(-child.pid!, "SIGINT");
+    await called("supabase stop");
+    process.kill(-child.pid!, "SIGINT");
+    const [code] = await exited;
+    expect(code).toBe(130);
+    expect(existsSync(join(h.base, "stop-finished"))).toBe(true);
+    expect(readdirSync(tmp)).toEqual([]);
+  }, 40_000);
+});
+
+describe("ci-local.sh tests what CI would test", () => {
+  it("refuses a sha that does not contain the current origin/main", () => {
+    const h = makeHarness("behind");
+    h.git("commit", "-q", "--allow-empty", "-m", "newer main");
+    h.git("push", "-q", "origin", "main");
+    const r = runHarness(h);
+    expect(r.status).toBe(1);
+    expect(r.stderr).toMatch(/does not contain the current origin\/main/);
+    expect(h.calls()).toEqual([]);
+    expect(readdirSync(r.tmp)).toEqual([]);
+  });
+
+  it("refuses when origin/main cannot be fetched", () => {
+    const h = makeHarness("nofetch");
+    rmSync(join(h.base, "origin.git"), { recursive: true });
+    const r = runHarness(h);
+    expect(r.status).toBe(1);
+    expect(r.stderr).toMatch(/could not fetch origin main/);
+  });
+
+  it("refuses to run a copy of the script that differs from the sha's own", () => {
+    const h = makeHarness("othercopy");
+    writeFileSync(join(h.repo, SCRIPT), `${readFileSync(join(h.repo, SCRIPT), "utf8")}# edited\n`);
+    const r = runHarness(h);
+    expect(r.status).toBe(1);
+    expect(r.stderr).toMatch(/run its own copy/);
+    expect(h.calls()).toEqual([]);
+    expect(readdirSync(r.tmp)).toEqual([]);
+  });
+
+  it("shows a Supabase CLI version warning on screen and in the summary", () => {
+    const h = makeHarness("version");
+    h.mark("cli-version", "1.0.0\n");
+    const r = runHarness(h);
+    expect(r.stderr).toMatch(/warning: supabase CLI 1\.0\.0 differs/);
+    expect(readFileSync(join(h.logDir, "summary.txt"), "utf8")).toMatch(/warning:\s+supabase CLI 1\.0\.0/);
+  });
+
+  it("drops oddly named variables and exported functions too", () => {
+    const h = makeHarness("odd");
+    const r = runHarness(h, { "my-secret.token": "val-odd", "BASH_FUNC_npm%%": "() { echo val-function; }" });
+    expect(r.status, r.out).toBe(0);
+    for (const text of [r.out, ...Object.values(h.envs())]) expect(text).not.toMatch(/val-odd|val-function/);
   });
 });
 
