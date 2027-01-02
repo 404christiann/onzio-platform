@@ -68,13 +68,13 @@ describe("admin data request contract", () => {
     "registration_forms",
     "registration_form_fields",
     "registration_price_options",
-  ] as const)("allows the %s registration admin entity", (table) => {
-    expect(ADMIN_TABLE_FEATURES[table]).toBe("registrations");
+  ])("refuses the retired %s table", (table) => {
+    expect(ADMIN_TABLE_FEATURES).not.toHaveProperty(table);
     expect(
       adminDataRequestSchema.safeParse({
         table,
         operation: "select",
       }).success,
-    ).toBe(true);
+    ).toBe(false);
   });
 });

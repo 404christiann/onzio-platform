@@ -18,7 +18,6 @@ async function safety(page: Page) {
     await route.abort();
     throw new Error(`Unexpected real mutation ${request.operation}:${request.table}`);
   });
-  await page.route("**/api/admin/registrations", route => route.abort());
   await page.route("**/api/stripe/checkout", route => route.abort());
   await page.route("**/api/stripe/portal", route => route.abort());
   await page.route("**/api/stripe/connect", route => route.abort());
@@ -98,41 +97,12 @@ for (const width of [320, 390]) {
     await expect(page.getByRole("heading", { name: "No players found", exact: true })).toBeVisible();
   });
 
-  test(`${width}px Registrations empty, account failure and detail failure communicate what happened`, async ({ page }) => {
-    await page.setViewportSize({ width, height: 844 });
-    await safety(page);
-    let mode: "empty" | "list-error" | "detail-error" = "empty";
-    const formId = "40000000-0000-4000-8000-000000000032";
-    await connectionState(page);
-    await page.route("**/api/admin/data", async route => {
-      const input = route.request().postDataJSON() as ReadRequest;
-      if (input.operation !== "select") return route.fallback();
-      if (input.table === "registration_forms") return route.fulfill({ status: mode === "list-error" ? 503 : 200, json: { data: mode === "list-error" ? null : mode === "empty" ? [] : [{ id: formId, slug: "release-ui-fixture", title: "Release UI fixture", description: "Browser-only fixture", participant_mode: "adult_only", waiver_text: "Synthetic consent", status: "draft", archived_at: null, created_at: "2026-10-01T00:00:00Z" }], error: mode === "list-error" ? { code: "QA_UNAVAILABLE", message: "Forms temporarily unavailable." } : null } });
-      if (input.table === "registration_form_fields") return route.fulfill({ status: 503, json: { data: null, error: { code: "QA_UNAVAILABLE", message: "Form detail unavailable." } } });
-      if (["registrations", "registration_price_options"].includes(input.table)) return route.fulfill({ json: { data: [], error: null } });
-      return route.fallback();
-    });
-    await page.goto("/admin/registrations");
-    await expect(page.getByText("No registration forms yet.", { exact: true })).toBeVisible();
-    await page.getByRole("button", { name: "Archived · 0", exact: true }).click();
-    await expect(page.getByText("No archived forms.", { exact: true })).toBeVisible();
-    await noOverflow(page, width);
-    mode = "list-error";
-    await page.reload();
-    await expect(page.getByRole("status")).toContainText("Forms temporarily unavailable.");
-    mode = "detail-error";
-    await page.reload();
-    await page.getByRole("button", { name: "Release UI fixture 0 paid registrants", exact: true }).click();
-    await expect(page.getByRole("status")).toContainText("Could not load this form.");
-    await expect(page.getByRole("textbox", { name: "Form name", exact: true })).not.toHaveValue("Release UI fixture");
-  });
-
   test(`${width}px main management pages retain headings and actions at 200% text`, async ({ page }) => {
     test.setTimeout(120_000);
     await page.setViewportSize({ width, height: 844 });
     await safety(page);
     await connectionState(page);
-    for (const route of ["", "seasons", "standings", "registrations", "members", "payments"]) {
+    for (const route of ["", "seasons", "standings", "members", "payments"]) {
       await page.goto(`/admin/${route}`);
       await expect(page.locator("main h1")).toBeVisible();
       await expect(page.locator('[role="status"][aria-label^="Loading"]')).toHaveCount(0);
@@ -140,8 +110,7 @@ for (const width of [320, 390]) {
       await largeText(page);
       await noOverflow(page, width);
       if (route === "") {
-        await containedText(page.getByRole("main").getByText("Paid registrations", { exact: true }));
-        await containedText(page.getByRole("main").getByRole("link", { name: "View all", exact: true }), "panel");
+        await containedText(page.getByRole("main").getByText("Active players", { exact: true }));
         await containedText(page.getByRole("main").getByRole("link", { name: "View schedule", exact: true }), "panel");
       }
       if (route === "members") await containedText(page.getByText("Contact Onzio to transfer", { exact: true }), "parent");

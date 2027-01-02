@@ -34,7 +34,7 @@ describe("club Speed Insights boundary", () => {
     expect(wrapper).toContain('import { SpeedInsights } from "@vercel/speed-insights/next";');
     expect(wrapper).toContain('import { stripSpeedInsightsUrl } from "@/lib/club-speed-insights";');
     expect(wrapper.match(/<SpeedInsights\b/g)).toHaveLength(1);
-    expect(wrapper).toContain("<SpeedInsights beforeSend={stripSpeedInsightsUrl} />");
+    expect(wrapper).toContain("<SpeedInsights beforeSend={stripSpeedInsightsUrl} {...(tokenRoute ? { route: tokenRoute } : {})} />");
   });
 
   it("the club layout renders the wrapper with no props and never touches the package or the scrubber", () => {

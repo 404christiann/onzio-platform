@@ -49,10 +49,10 @@ export function robotsHostKind(
 }
 
 // Public URLs that are pages in the tenant router but must stay out of search:
-// the sponsor click redirect, registration forms, the logo asset, and individual
+// the sponsor click redirect, sign-up forms, the logo asset, and individual
 // player profiles (members of youth clubs).
 const NON_INDEXABLE_PUBLIC_PATH =
-  /^\/(?:r\/|register\/|club-logo$|club\/logo$|roster\/[0-9a-f-]{36}$)/i;
+  /^\/(?:r\/|waiver\/|signup\/|club-logo$|club\/logo$|roster\/[0-9a-f-]{36}$)/i;
 
 export function isIndexablePath(path: string): boolean {
   return isPublicTenantPath(path) && !NON_INDEXABLE_PUBLIC_PATH.test(path);

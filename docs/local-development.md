@@ -73,7 +73,7 @@ Lifecycle suspension and reconciliation flags must each be the exact string
 `true` or `false`. `RESEND_WEBHOOK_SECRET` is needed only when the local
 receiver is separately authorized and configured with Resend.
 
-Native registration and Connect routes are deliberately test-only in this
+Sign-ups payment and Connect routes are deliberately test-only in this
 review build. They require `ONZIO_ENVIRONMENT=staging`, a Stripe `sk_test_`
 key, and a separate `STRIPE_CONNECT_WEBHOOK_SECRET`. Forward connected-account
 events locally with:
@@ -82,18 +82,15 @@ events locally with:
 stripe listen --forward-connect-to localhost:3000/api/stripe/connect-webhook
 ```
 
-Registration form management, Connect account management, and registrant
+Sign-up form management, Connect account management, and sign-up
 record reads use the same fresh passwordless club session as other admin
 content: an active owner or admin membership at AAL1 is sufficient. No
 club-facing MFA step-up or Starter/Pro entitlement gate applies.
 
-When `RESEND_API_KEY` is configured, registration confirmation sends are real:
-the registrant address comes from the paid registration and active club-owner
-addresses are resolved server-side from `onzio.club_members` and Supabase Auth.
-Set `REGISTRATION_EMAIL_FROM` to a sender on a Resend-verified domain. Resend
-acceptance/failure is persisted separately for registrant and owner delivery,
-and notification failure never changes paid registration state. `CRON_SECRET`
-authenticates both cleanup routes.
+When `RESEND_API_KEY` is configured, sign-up confirmation, payment reminder
+and waiver request emails are real. Set `REGISTRATION_EMAIL_FROM` to a sender
+on a Resend-verified domain. `CRON_SECRET` authenticates the cleanup and
+payment reconcile routes.
 
 For local hostname routing, use `alpha.localhost:3000` or another verified
 seeded subdomain. Bare `localhost` is rejected unless development explicitly
@@ -105,19 +102,6 @@ ONZIO_LOCAL_TENANT_SLUG=alpha
 
 Do not run authenticated CRUD, webhook, Checkout, Portal, seed, or migration
 flows against hosted projects.
-
-The Special Kickers review form is intentionally a local-only draft. After
-the Diverse City local import exists, preview its deterministic definition or
-write it to the local database with:
-
-```bash
-npm run seed:special-kickers-registration:local
-npm run seed:special-kickers-registration:local -- --execute-local --confirm-local
-```
-
-The script rejects non-loopback Supabase hosts, refuses to replace a non-draft
-or a form with registrations, never creates a Connect account, and never opens
-or links the form to the public Programs page.
 
 ## Logging in locally as a club owner or admin
 

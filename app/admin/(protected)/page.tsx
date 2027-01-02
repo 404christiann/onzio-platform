@@ -2,7 +2,6 @@ import { readAdminPortal } from "@/lib/admin-portal";
 import {
   ChevronRight,
   IconSchedule,
-  IconRegistrations,
   IconPayments,
   IconRoster,
   type AdminIconComponent
@@ -12,27 +11,24 @@ import { Suspense } from "react";
 import { headers } from "next/headers";
 import { AdminSkeletonRegion } from "@/components/admin/AdminSkeletonRegion";
 import { Skeleton } from "@/components/ui/skeleton";
-import { AdminRegistrationMixChart } from "@/components/admin/AdminRegistrationMixChart";
 import { AdminPage } from "@/components/admin/AdminPage";
 import {
   loadAdminDashboardData,
   type DashboardEvent,
   type DashboardSection,
 } from "@/lib/admin-dashboard-data";
-import { REGISTRATION_MIX_COLORS } from "@/lib/admin-dashboard-mix";
 import { requireFreshClubSession } from "@/lib/auth-session";
 import { clubToday } from "@/lib/club-time";
 import { getClubContext } from "@/lib/club-context";
 import {
+  canSeeSignupsV2,
   getVisibleAdminQuickActions,
-  isAdminRouteHiddenForClub,
   type AdminQuickActionId,
   type AdminRouteAccessContext,
 } from "@/lib/admin-route-manifest";
 import { createClient } from "@/lib/supabase-server";
 
 const ACTION_ICONS: Record<AdminQuickActionId, AdminIconComponent> = {
-  registrations: IconRegistrations,
   "manage-roster": IconRoster,
   "manage-schedule": IconSchedule,
   payments: IconPayments,
@@ -127,7 +123,7 @@ function DashboardSkeleton() {
       </section>
 
       <section aria-label="Season numbers" className={STATS_GRID}>
-        {["Active players", "Active staff", "Matches this season", "Paid registrations"].map((label) => (
+        {["Active players", "Active staff", "Matches this season"].map((label) => (
           <div key={label} className="flex min-w-0 flex-col-reverse bg-card px-4 py-3 sm:px-5">
             <p className="mt-1 break-words text-sm text-muted-foreground">{label}</p>
             <AdminSkeletonRegion label={`Loading ${label.toLowerCase()}`}>
@@ -141,7 +137,7 @@ function DashboardSkeleton() {
       <section aria-label="Quick actions">
         <h2 className="text-sm font-semibold normal-case text-foreground">Quick actions</h2>
         <AdminSkeletonRegion label="Loading quick actions" className={`${ACTIONS_GRID} mt-3`}>
-          {Array.from({ length: 4 }, (_, index) => (
+          {Array.from({ length: 3 }, (_, index) => (
             <div key={index} className="flex min-h-12 items-center gap-3 bg-card px-4">
               <Skeleton className="size-5 shrink-0 rounded-md" />
               <Skeleton className="h-4 w-32 max-w-full" />
@@ -150,28 +146,11 @@ function DashboardSkeleton() {
         </AdminSkeletonRegion>
       </section>
 
-      <div className="grid gap-4 xl:grid-cols-2">
-        <DashboardPanel title="Registration forms">
-          <DashboardRowsSkeleton label="Loading registration forms" />
-        </DashboardPanel>
+      <div className="grid gap-4">
         <DashboardPanel title="Coming up">
           <DashboardRowsSkeleton label="Loading games and events" />
         </DashboardPanel>
       </div>
-      <DashboardPanel title="Paid registrations by form">
-        <AdminSkeletonRegion label="Loading paid registrations by form" className="grid items-center gap-6 lg:grid-cols-[160px_1fr]">
-          <Skeleton className="mx-auto size-40 rounded-full" />
-          <div className="space-y-4">
-            {Array.from({ length: 3 }, (_, index) => (
-              <div key={index} className="flex items-center gap-4 border-b border-border pb-3">
-                <Skeleton className="h-4 w-1/2" />
-                <Skeleton className="ml-auto h-4 w-10" />
-                <Skeleton className="h-4 w-12" />
-              </div>
-            ))}
-          </div>
-        </AdminSkeletonRegion>
-      </DashboardPanel>
     </AdminPage>
   );
 }
@@ -231,6 +210,7 @@ async function AdminDashboardContent() {
         club.kind === "test" ||
         club.publicAccess === "live" ||
         club.publicAccess === "grace"));
+  const portal = await readAdminPortal(supabase, club.id);
   const routeAccess: AdminRouteAccessContext = {
     role: club.role,
     presentationTemplateKey: club.presentationTemplateKey,
@@ -238,15 +218,13 @@ async function AdminDashboardContent() {
     isBillingAuthorized,
     canMutateContent,
     storeEnabled: club.storeEnabled,
+    adminFlags: portal.flags,
   };
-  const portal = await readAdminPortal(supabase, club.id);
   const quickActions = getVisibleAdminQuickActions(routeAccess);
   const { timeZone } = portal;
   const data = await loadAdminDashboardData(supabase, club.id, timeZone);
   const today = clubToday(timeZone);
-  // A club whose admin hides Registrations (Rose City) gets no registration
-  // metric, form list or mix; the rest of the dashboard is unchanged.
-  const showRegistrations = !isAdminRouteHiddenForClub(club.slug, "registrations");
+  const showSignupsPanel = canSeeSignupsV2(routeAccess);
   // The first upcoming game or event leads the page; the panel lists the rest.
   const nextEvent = data.events.status === "ready" ? (data.events.data[0] ?? null) : null;
 
@@ -262,7 +240,6 @@ async function AdminDashboardContent() {
         <MetricCard label="Active players" section={data.players} />
         <MetricCard label="Active staff" section={data.staff} />
         <MetricCard label="Matches this season" section={data.seasonMatches} />
-        {showRegistrations ? <MetricCard label="Paid registrations" section={data.paidRegistrations} /> : null}
         </dl>
       </section>
       </div>
@@ -295,36 +272,10 @@ async function AdminDashboardContent() {
         </section>
       ) : null}
 
-      <div className={showRegistrations ? "grid gap-4 xl:grid-cols-2" : "grid gap-4"}>
-        {showRegistrations ? (
-        <DashboardPanel title="Registration forms" actionHref="/admin/registrations" actionLabel="View all">
-          {data.forms.status === "error" ? (
-            <SectionError message={data.forms.message} />
-          ) : data.forms.data.length ? (
-            <ul className="divide-y divide-border">
-              {data.forms.data.slice(0, 6).map((form) => (
-                <li key={form.id} className="flex items-center justify-between gap-4 py-2 first:pt-0 last:pb-0">
-                  <div className="min-w-0">
-                    <p className="truncate text-sm font-medium text-card-foreground" title={form.title}>
-                      {form.title}
-                    </p>
-                    <p className="mt-0.5 text-xs text-muted-foreground">
-                      Created {formatDate(form.createdAt.slice(0, 10), today)}
-                    </p>
-                  </div>
-                  <span
-                    className={`shrink-0 text-xs font-medium capitalize ${
-                      form.status === "open" ? "text-success" : "text-muted-foreground"
-                    }`}
-                  >
-                    {form.status}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <EmptyState message="No registration forms yet. Create one in Registrations to start taking sign-ups." />
-          )}
+      <div className={showSignupsPanel ? "grid gap-4 xl:grid-cols-2" : "grid gap-4"}>
+        {showSignupsPanel ? (
+        <DashboardPanel title="Sign-ups" actionHref="/admin/signups" actionLabel="View all">
+          <EmptyState message="Manage sign-up forms, sign-ups and payments in Sign-ups." />
         </DashboardPanel>
         ) : null}
 
@@ -348,55 +299,6 @@ async function AdminDashboardContent() {
           )}
         </DashboardPanel>
       </div>
-
-      {showRegistrations ? (
-      <DashboardPanel title="Paid registrations by form">
-        {data.registrationMix.status === "error" ? (
-          <SectionError message={data.registrationMix.message} />
-        ) : data.registrationMix.data.length ? (
-          <div className="grid items-center gap-6 lg:grid-cols-[160px_1fr]">
-            <div className="mx-auto size-40">
-              <AdminRegistrationMixChart items={data.registrationMix.data} />
-            </div>
-            <div className="min-w-0 overflow-x-auto">
-              <table className="w-full text-left text-sm">
-                <caption className="sr-only">Paid registrations by current registration form</caption>
-                <thead>
-                  <tr className="border-b border-border text-xs text-muted-foreground">
-                    <th scope="col" className="pb-2 pr-4 font-medium">Form</th>
-                    <th scope="col" className="w-16 pb-2 pr-4 text-right font-medium">Paid</th>
-                    <th scope="col" className="w-12 pb-2 text-right font-medium">Share</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border">
-                  {data.registrationMix.data.map((item, index) => (
-                    <tr key={item.id}>
-                      <th scope="row" className="max-w-0 py-2 pr-4 font-medium text-card-foreground">
-                        <span className="flex items-center gap-2">
-                          <span
-                            className="size-2 shrink-0 rounded-full"
-                            style={{
-                              backgroundColor:
-                                REGISTRATION_MIX_COLORS[index % REGISTRATION_MIX_COLORS.length],
-                            }}
-                            aria-hidden="true"
-                          />
-                          <span className="truncate" title={item.label}>{item.label}</span>
-                        </span>
-                      </th>
-                      <td className="whitespace-nowrap py-2 pr-4 text-right tabular-nums text-card-foreground">{formatCount(item.count)}</td>
-                      <td className="whitespace-nowrap py-2 text-right tabular-nums text-muted-foreground">{item.percentage}%</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        ) : (
-          <EmptyState message="Shows up once a form takes its first payment." />
-        )}
-      </DashboardPanel>
-      ) : null}
     </AdminPage>
   );
 }

@@ -4,9 +4,8 @@ import { accepted53Commit, codeSiteParityInputSchema, compareFocusedCodeSiteSnap
   type FocusedCodeSiteSnapshot } from "../../scripts/code-site-parity-contract";
 
 const parameters = {
-  programSlug: "proof-academy-program", formSlug: "proof-academy-registration",
+  programSlug: "proof-academy-program",
   playerId: "11111111-1111-4111-8111-111111111111", fixtureId: "22222222-2222-4222-8222-222222222222",
-  confirmationToken: "a".repeat(43),
 };
 
 function snapshot(): FocusedCodeSiteSnapshot {

@@ -34,6 +34,10 @@ function implementedPatterns() {
       return `/${directory.join("/")}`;
     })
     .filter((pattern) => !CINEMATIC_ONLY_PATTERNS.has(pattern))
+    // Standalone tokenized waiver signing page, not a navigable Academy site route.
+    .filter((pattern) => pattern !== "/waiver/[token]")
+    // Public sign-up form and tokenized status pages, not navigable Academy site routes.
+    .filter((pattern) => pattern !== "/signup/[formSlug]" && pattern !== "/signup/status/[token]")
     .sort();
 }
 
@@ -46,8 +50,6 @@ const samples: Record<AcademyRouteId, string> = {
   contact: academyHref("contact"),
   programs: academyHref("programs"),
   programDetail: academyHref("programDetail", { programSlug: "upsl-mens-teams" }),
-  register: academyHref("register", { formSlug: "fall-2026" }),
-  registerConfirmation: academyHref("registerConfirmation", { formSlug: "fall-2026" }),
   roster: academyHref("roster"),
   rosterPlayer: academyHref("rosterPlayer", { playerId: uuid }),
   schedule: academyHref("schedule"),
@@ -76,7 +78,7 @@ describe("Academy route table", () => {
     expect(matchAcademyRoute("/_clubs/diverse-city/programs/upsl-mens-teams")).toBe("programDetail");
     expect(matchAcademyRoute("/%5Fclubs/diverse-city/")).toBe("home");
     expect(matchAcademyRoute("/schedule/")).toBe("schedule");
-    for (const path of ["/standings", "/programs/a/b", "/club", "/register", "/admin"]) {
+    for (const path of ["/standings", "/programs/a/b", "/club", "/register", "/register/fall-2026", "/admin"]) {
       expect(matchAcademyRoute(path)).toBeNull();
     }
   });

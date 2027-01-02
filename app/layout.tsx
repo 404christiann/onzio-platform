@@ -6,8 +6,8 @@ import {
   Inter,
   DM_Sans,
 } from "next/font/google";
-import Script from "next/script";
 import { ClubBrandingProvider } from "@/components/ClubBrandingProvider";
+import { VercelWebAnalytics } from "@/components/VercelWebAnalytics";
 import "flag-icons/css/flag-icons.min.css";
 import "@/styles/globals.css";
 
@@ -80,9 +80,7 @@ export default function RootLayout({
     >
       <body>
         <ClubBrandingProvider>{children}</ClubBrandingProvider>
-        {process.env.NODE_ENV === "production" && (
-          <Script defer src="/_vercel/insights/script.js" />
-        )}
+        {process.env.NODE_ENV === "production" && <VercelWebAnalytics />}
       </body>
     </html>
   );

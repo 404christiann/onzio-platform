@@ -10,10 +10,11 @@ import { buildProgramMutationPayload, buildProgramsPageMutationPayload, emptyPro
 import { PROGRAM_MEDIA_LIMITS } from "@/lib/program-content";
 import { defaultProgramsPageContent } from "@/lib/programs-page-content";
 import { deriveProgramSlug } from "@/lib/slugify";
-import type { PublicRegistrationForm } from "@/lib/registration-public";
+import { signupFormAction } from "@/lib/sign-up-state";
+import type { EditorSignupForms } from "@/lib/signups/linked-form-choices";
 import type { codeSiteAdminFor } from "@/lib/code-site-admin";
 import type { SlidingPanelDirection } from "@/components/ui/sliding-panel";
-import { PROGRAM_EDITOR_TAB_ORDER, PROGRAM_FIELD_TABS, PAGE_COPY_SECTION_ORDER, PAGE_COPY_SECTION_LABELS, PAGE_COPY_FIELD_SECTIONS, type MediaRole, type RegistrationFormOption, type ProgramPageView, type SavedProgramPage, type DirectorySaveRequest, type ProgramEditorTab, type PageCopySection } from "./program-editor-types";
+import { PROGRAM_EDITOR_TAB_ORDER, PROGRAM_FIELD_TABS, PAGE_COPY_SECTION_ORDER, PAGE_COPY_SECTION_LABELS, PAGE_COPY_FIELD_SECTIONS, type MediaRole, type ProgramPageView, type SavedProgramPage, type DirectorySaveRequest, type ProgramEditorTab, type PageCopySection } from "./program-editor-types";
 
 type ProgramsPolicy = NonNullable<ReturnType<typeof codeSiteAdminFor>>["programs"];
 function errorMessage(error: unknown, fallback: string): string {
@@ -35,8 +36,7 @@ export function useProgramsEditor({ clubId, clubName, programsPolicy }: { clubId
   const [programs, setPrograms] = useState<ProgramDraft[]>([]);
   const directoryDraft = useRef(programs);
   directoryDraft.current = programs;
-  const [registrationForms, setRegistrationForms] = useState<RegistrationFormOption[]>([]);
-  const [openRegistrationForms, setOpenRegistrationForms] = useState<Record<string, PublicRegistrationForm>>({});
+  const [signupForms, setSignupForms] = useState<EditorSignupForms>({ open: {}, options: [] });
   const [draft, setDraft] = useState<ProgramDraft | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -144,7 +144,7 @@ export function useProgramsEditor({ clubId, clubName, programsPolicy }: { clubId
     setLoading(true);
     setError(null);
     try {
-      const [{ data, error: loadError }, mediaResult, pageCopyResult, registrationFormsResult, previewFormsResult] =
+      const [{ data, error: loadError }, mediaResult, pageCopyResult, signupFormsResult] =
         await Promise.all([
           createClient()
             .from("programs")
@@ -155,20 +155,13 @@ export function useProgramsEditor({ clubId, clubName, programsPolicy }: { clubId
             .select("*")
             .order("sort_order", { ascending: true }),
           createClient().from("programs_page_content").select("*").limit(1),
-          createClient()
-            .from("registration_forms")
-            .select("id,title,status")
-            .order("title", { ascending: true }),
           fetch("/api/admin/programs-preview-forms", { cache: "no-store" }),
         ]);
       if (loadError) throw new Error(loadError.message);
       if (mediaResult.error) throw new Error(mediaResult.error.message);
       if (pageCopyResult.error) throw new Error(pageCopyResult.error.message);
-      if (registrationFormsResult.error) throw new Error(registrationFormsResult.error.message);
-      if (!previewFormsResult.ok) throw new Error("Unable to load registration previews");
-      const previewForms = await previewFormsResult.json() as { forms: Record<string, PublicRegistrationForm> };
-      setRegistrationForms((registrationFormsResult.data ?? []) as RegistrationFormOption[]);
-      setOpenRegistrationForms(previewForms.forms);
+      if (!signupFormsResult.ok) throw new Error("Unable to load sign-up forms");
+      setSignupForms(await signupFormsResult.json() as EditorSignupForms);
       confirmedCopy.current = programsPageToDraft(((pageCopyResult.data ?? []) as DBProgramsPageContent[])[0] ?? null);
       setPageCopy({ ...confirmedCopy.current });
       setPageCopyErrors({});
@@ -662,13 +655,11 @@ export function useProgramsEditor({ clubId, clubName, programsPolicy }: { clubId
     gallery,
   );
   const linkedForm = draft?.registrationFormId
-    ? openRegistrationForms[draft.registrationFormId]
+    ? signupForms.open[draft.registrationFormId]
     : null;
   const previewProgram = {
     ...previewProgramBase,
-    nativeRegistration: linkedForm
-      ? { form: linkedForm, label: draft?.externalCtaLabel.trim() || "Register now" }
-      : null,
+    signupForm: linkedForm ? signupFormAction(linkedForm, draft?.externalCtaLabel ?? "") : null,
   };
   const previewOtherPrograms = programs
     .filter((program) => program.id && program.status === "active" && program.id !== draft?.id)
@@ -928,7 +919,7 @@ export function useProgramsEditor({ clubId, clubName, programsPolicy }: { clubId
 
   return {
     actions: { saveAll, discardAll, discardProgramConflict },
-    registrationForms,
+    signupFormOptions: signupForms.options,
     policy: { hidesSlugField, hidesProgramCreation, hidesPageCopyEditor },
     state: { loading, error, batchSaving, pickerPending, cleanupError, hasOwnedUploads: ownedUploads.current.size > 0 },
     program: { draft, errors, dirty, saving, saved, editorLocked, activeTab, tabDirection, programConflict, unconfirmedProgram, updateDraft, selectTab, saveProgram, discardDraftChanges, derivedSlugForNewProgram, resolveProgramConflict, addHighlight, setHighlight, removeHighlight, reorderHighlight },

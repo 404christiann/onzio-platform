@@ -7,7 +7,6 @@ const source = (path: string) =>
 
 const page = source("app/admin/(protected)/page.tsx");
 const loader = source("lib/admin-dashboard-data.ts");
-const mix = source("lib/admin-dashboard-mix.ts");
 
 describe("protected admin dashboard", () => {
   it("renders only the approved dashboard modules", () => {
@@ -16,41 +15,26 @@ describe("protected admin dashboard", () => {
       "Active players",
       "Active staff",
       "Matches this season",
-      'label="Paid registrations"',
-      "Registration forms",
       "Coming up",
-      "Paid registrations by form",
     ]) {
       expect(page).toContain(heading);
     }
+    expect(page).not.toMatch(/registration/i);
+    expect(loader).not.toMatch(/registration/i);
     expect(page).not.toContain("Recent Activity");
     expect(page).not.toContain("Activity Chart");
   });
 
-  it("hides every registration surface when the club hides the Registrations route", () => {
-    expect(page).toContain(
-      'const showRegistrations = !isAdminRouteHiddenForClub(club.slug, "registrations");',
+  it("shows one static Sign-ups panel only to a club that can see Sign-ups", () => {
+    expect(page).toContain("adminFlags: portal.flags,");
+    expect(page.indexOf("const portal = await readAdminPortal(supabase, club.id);")).toBeLessThan(
+      page.indexOf("const routeAccess: AdminRouteAccessContext = {"),
     );
-    // The loading skeleton renders before the club is known and shows no data,
-    // so only the real dashboard body is checked.
-    const body = page.slice(
-      page.indexOf("async function AdminDashboardContent"),
-      page.indexOf("async function ReimaginedHomeContent"),
+    expect(page).toContain("const showSignupsPanel = canSeeSignupsV2(routeAccess);");
+    expect(page).toMatch(
+      /\{showSignupsPanel \? \(\s*<DashboardPanel title="Sign-ups" actionHref="\/admin\/signups" actionLabel="View all">/,
     );
-    const gated = [
-      /\{showRegistrations \? <MetricCard label="Paid registrations"/,
-      /\{showRegistrations \? \(\s*<DashboardPanel title="Registration forms"/,
-      /\{showRegistrations \? \(\s*<DashboardPanel title="Paid registrations by form"/,
-    ];
-    for (const pattern of gated) expect(body).toMatch(pattern);
-    // No ungated second copy of any registration surface.
-    for (const marker of [
-      '<MetricCard label="Paid registrations"',
-      '<DashboardPanel title="Registration forms"',
-      '<DashboardPanel title="Paid registrations by form"',
-    ]) {
-      expect(body.split(marker)).toHaveLength(2);
-    }
+    expect(page.split('<DashboardPanel title="Sign-ups"')).toHaveLength(2);
   });
 
   it("derives actions from the same strict route capability manifest", () => {
@@ -76,17 +60,6 @@ describe("protected admin dashboard", () => {
     expect(loader).not.toMatch(/registrant_email|answers|status_token_hash/);
   });
 
-  it("paginates paid-only mix rows and scopes them to current forms", () => {
-    expect(loader).toContain('select("form_id")');
-    expect(loader).toContain('.eq("status", "paid")');
-    // Stable ordering is required for .range() pagination to be correct.
-    expect(loader).toContain('.order("id", { ascending: true })');
-    expect(loader).toContain(".range(start, start + pageSize - 1)");
-    expect(loader).toContain('.is("archived_at", null)');
-    expect(mix).toContain("sorted.slice(0, 5)");
-    expect(mix).toContain('id: "other"');
-  });
-
   it("shows truthful section errors instead of converting failures into zeroes", () => {
     expect(loader).toContain('status: "error"');
     expect(page).toContain("SectionError");
@@ -94,39 +67,26 @@ describe("protected admin dashboard", () => {
     expect(page).not.toContain("sample");
   });
 
-  it("provides a semantic alternative to the doughnut visualization", () => {
-    expect(page).toContain("<table");
-    expect(page).toContain("<caption");
-    expect(page).toContain('scope="col"');
-    expect(page).toContain('scope="row"');
-    expect(page).toContain("AdminRegistrationMixChart");
-  });
-
   it("omits the Quick Actions section instead of substituting a message when none are authorized", () => {
     expect(page).toContain("quickActions.length ? (");
     expect(page).not.toContain("Quick actions are unavailable");
   });
 
-  it("treats a null count as unavailable and keeps Registration Mix rounding integer-only", () => {
+  it("treats a null count as unavailable", () => {
     expect(loader).toContain("result.value.count === null");
     expect(loader).not.toContain("count ?? 0");
-    expect(mix).toContain("(item.count * 100) % total");
-    expect(mix).not.toContain("(item.count / total) * 100");
-  });
-
-  it("keeps long mix and form titles truncated with the full title available", () => {
-    expect(page).toContain('className="truncate" title={item.label}');
-    expect(page).toContain("title={form.title}");
   });
 
   it("limits the classic dashboard to the contract panels with real links and no placeholder data", () => {
-    expect(page).toContain('actionHref="/admin/registrations"');
     expect(page).toContain('actionHref="/admin/schedule"');
     expect(page).not.toMatch(/Lorem|Placeholder|Math\.random/);
     const start = page.indexOf("<DashboardIntro clubName");
     const end = page.indexOf("// ADMIN-RE-05: the reimagined home");
     const classic = page.slice(start, end);
-    expect((classic.match(/<DashboardPanel title=/g) ?? []).length).toBe(3);
+    // Sign-ups (gated) and Coming up.
+    expect((classic.match(/<DashboardPanel title=/g) ?? []).length).toBe(2);
+    expect(classic.split('<DashboardPanel title="Sign-ups"')).toHaveLength(2);
+    expect(classic).toMatch(/\{showSignupsPanel \? \(\s*<DashboardPanel title="Sign-ups"/);
   });
 
   // UI-POLISH-DASHBOARD: the next game or event leads, numbers are formatted,

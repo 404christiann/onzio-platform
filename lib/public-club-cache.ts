@@ -5,7 +5,8 @@ import { clubCacheTag } from "@/lib/revalidate-club";
 // drops it after a committed admin/billing write; 300s is the backstop.
 //
 // Loaders passed in must use createPublicClient() (anon, no cookies), never the cookie or
-// service-role client, so one cached result is the same for every visitor.
+// service-role client, so one cached result is the same for every visitor. One exception:
+// loadLinkedSignupForms (lib/signup-public-service.ts), which returns the same public summary to all.
 //
 // Draft mode is a cookie, and Next already bypasses the Data Cache and Full Route Cache when it is
 // set (see app/api/admin/draft/route.ts). Do NOT read draft mode, cookies or headers on a public

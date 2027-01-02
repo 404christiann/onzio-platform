@@ -3,6 +3,7 @@
 import { usePathname } from "next/navigation";
 import { useEffect } from "react";
 
+import { useSessionReplayRoute } from "@/hooks/useSessionReplayRoute";
 import {
   adminTabForPath,
   identifyAdminSession,
@@ -24,6 +25,8 @@ export function AdminAnalyticsProvider({
   const pathname = usePathname();
   const { vercelEnv, key, host } = env;
   const { userId, clubId, clubSlug, role } = identity;
+
+  useSessionReplayRoute(pathname);
 
   useEffect(() => {
     if (initAdminAnalytics({ vercelEnv, key, host })) {

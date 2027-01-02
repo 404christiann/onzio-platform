@@ -45,7 +45,7 @@ describe("Tryouts public-page Save contract", () => {
     expect(editor).not.toMatch(/\.from\("tryouts"\)\s*\.(update|delete|insert)/);
     expect(preview).toContain("TryoutsPreviewFrame");
     expect(preview).toContain("editor={onSelect ? { selected, onSelect } : undefined}");
-    expect(read("app/api/admin/tryouts-page/route.ts")).toContain("loadLinkedOpenRegistrationForms");
+    expect(read("app/api/admin/tryouts-page/route.ts")).toContain("loadEditorSignupForms");
   });
 
   it("checks auth and tenant again at the route and database boundary", () => {

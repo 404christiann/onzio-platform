@@ -19,7 +19,7 @@ async function removeFixtures() {
   await clients.service.from("tryouts").delete().eq("id", TRYOUT_ID);
   await clients.service.from("programs").delete().eq("id", PROGRAM_ID);
   await clients.service
-    .from("registration_forms")
+    .from("forms")
     .delete()
     .in("id", [ALPHA_FORM_ID, BRAVO_FORM_ID]);
 }
@@ -29,7 +29,7 @@ beforeEach(async () => {
   await requirePlannedDatabase(clients.service);
   await removeFixtures();
 
-  const forms = await clients.service.from("registration_forms").insert([
+  const forms = await clients.service.from("forms").insert([
     {
       id: ALPHA_FORM_ID,
       club_id: CLUB_IDS.alpha,
@@ -67,7 +67,7 @@ afterEach(async () => {
   await removeFixtures();
 });
 
-describe("native registration links for programs and tryouts", () => {
+describe("sign-up form links for programs and tryouts", () => {
   it("defaults both opt-in references to null", async () => {
     const [program, tryout] = await Promise.all([
       clients.service
@@ -110,7 +110,7 @@ describe("native registration links for programs and tryouts", () => {
     expectPostgrestError(
       program.error,
       FOREIGN_KEY_VIOLATION,
-      "cross-tenant program registration form",
+      "cross-tenant program sign-up form",
     );
 
     const tryout = await clients.service
@@ -120,7 +120,7 @@ describe("native registration links for programs and tryouts", () => {
     expectPostgrestError(
       tryout.error,
       FOREIGN_KEY_VIOLATION,
-      "cross-tenant tryout registration form",
+      "cross-tenant tryout sign-up form",
     );
   });
 
@@ -132,13 +132,13 @@ describe("native registration links for programs and tryouts", () => {
     expect(link.error?.message).toBeUndefined();
 
     const deletion = await clients.service
-      .from("registration_forms")
+      .from("forms")
       .delete()
       .eq("id", ALPHA_FORM_ID);
     expectPostgrestError(
       deletion.error,
       FOREIGN_KEY_VIOLATION,
-      "linked registration form deletion",
+      "linked sign-up form deletion",
     );
   });
 });

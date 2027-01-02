@@ -96,11 +96,11 @@ describe("retired reimagined-admin addresses", () => {
     }
   });
 
-  it("sign-ups is not found where Registrations is hidden, else goes to Registrations", async () => {
-    club("owner", "rose-city");
-    expect(await open("sign-ups")).toBe("404");
-    club("member", "alpha");
-    expect(await open("sign-ups")).toBe("/admin/registrations");
+  it("sign-ups goes to Sign-ups for every club, which itself sends a club without it to the dashboard", async () => {
+    for (const [role, slug] of [["owner", "rose-city"], ["owner", "alpha"], ["member", "alpha"]]) {
+      club(role, slug);
+      expect(await open("sign-ups")).toBe("/admin/signups");
+    }
   });
 
   it("programs-and-tryouts goes to Tryouts, else Programs, else the dashboard", async () => {

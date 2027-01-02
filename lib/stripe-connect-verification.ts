@@ -46,6 +46,9 @@ const REQUIRED_CONNECT_WEBHOOK_EVENTS = [
   "checkout.session.completed",
   "charge.refunded",
   "account.updated",
+  // Sign-ups v2 manual capture and cancel (no session-level event follows them).
+  "payment_intent.succeeded",
+  "payment_intent.canceled",
 ] as const;
 
 export const PLATFORM_PROFILE_INDETERMINATE_GUIDANCE =

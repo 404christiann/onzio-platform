@@ -82,12 +82,16 @@ describe("formatDuration", () => {
 
 describe("clickRate and formatRate", () => {
   it("is null with no logo views", () => {
-    expect(clickRate(0, 0)).toBeNull();
-    expect(clickRate(5, 0)).toBeNull();
+    expect(clickRate(0, 0, "current")).toBeNull();
+    expect(clickRate(5, 0, "current")).toBeNull();
   });
-  it("is clicks per logo view", () => {
-    expect(clickRate(1, 4)).toBe(0.25);
-    expect(clickRate(0, 10)).toBe(0);
+  it("is clicks per logo view under the current click rule", () => {
+    expect(clickRate(1, 4, "current")).toBe(0.25);
+    expect(clickRate(0, 10, "current")).toBe(0);
+  });
+  it("is null under the older click rule", () => {
+    expect(clickRate(1, 4, "older")).toBeNull();
+    expect(clickRate(0, 10, "older")).toBeNull();
   });
   it("formats for people", () => {
     expect(formatRate(null)).toBe("—");

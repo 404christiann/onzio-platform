@@ -44,7 +44,6 @@ export type AdminRouteId =
   | "schedule"
   | "match-stats"
   | "standings"
-  | "registrations"
   | "analytics"
   | "branding"
   | "team-access"
@@ -59,7 +58,8 @@ export type AdminRouteId =
   | "partners"
   | "injury-report"
   | "website-pages"
-  | "insights";
+  | "insights"
+  | "signups";
 
 export type AdminRouteIconKey =
   | "dashboard"
@@ -179,7 +179,6 @@ export type AdminVisibleNavigationEntry =
     }>;
 
 export type AdminQuickActionId =
-  | "registrations"
   | "manage-roster"
   | "manage-schedule"
   | "payments";
@@ -391,13 +390,6 @@ export const ADMIN_ROUTE_MANIFEST = [
     groupId: "competition",
   },
   {
-    id: "registrations",
-    label: "Registrations",
-    href: "/admin/registrations",
-    iconKey: "registrations",
-    groupId: null,
-  },
-  {
     id: "analytics",
     label: "Analytics",
     href: "/admin/analytics",
@@ -436,6 +428,15 @@ export const ADMIN_ROUTE_MANIFEST = [
     iconKey: "insights",
     groupId: null,
     pageTitle: "Sponsor Insights",
+  },
+  // SIGNUPS P3: Sign-ups v2 (forms and ways to pay), behind admin_flags.signups_v2. SIGNUPS P8: the
+  // href is the section root, so the row stays highlighted on every Sign-ups page.
+  {
+    id: "signups",
+    label: "Sign-ups",
+    href: "/admin/signups",
+    iconKey: "registrations",
+    groupId: null,
   },
 ] as const satisfies readonly AdminRouteDefinition[];
 
@@ -509,7 +510,7 @@ export const ADMIN_NAVIGATION_MANIFEST = [
       "standings",
     ],
   },
-  { type: "link", routeId: "registrations" },
+  { type: "link", routeId: "signups" },
   { type: "link", routeId: "analytics" },
   { type: "link", routeId: "insights" },
   {
@@ -523,13 +524,6 @@ export const ADMIN_NAVIGATION_MANIFEST = [
 ] as const satisfies readonly AdminNavigationDefinition[];
 
 export const ADMIN_QUICK_ACTION_MANIFEST = [
-  {
-    id: "registrations",
-    label: "Registrations",
-    description: "Manage registration forms and registrants.",
-    routeId: "registrations",
-    capability: "content-mutation",
-  },
   {
     id: "manage-roster",
     label: "Manage Roster",
@@ -578,7 +572,6 @@ const ADMIN_ROUTE_SEARCH_KEYWORDS = {
   schedule: ["competition", "schedule", "fixtures", "matches"],
   "match-stats": ["competition", "stats", "match stats", "season stats", "season totals", "game statistics", "player statistics"],
   standings: ["competition", "standings", "table"],
-  registrations: ["registrations", "forms", "registrants"],
   analytics: ["analytics", "insights", "performance", "charts"],
   branding: ["club settings", "branding", "logo", "social links"],
   "team-access": [
@@ -590,19 +583,29 @@ const ADMIN_ROUTE_SEARCH_KEYWORDS = {
   ],
   payments: ["payments", "billing", "subscription", "invoices"],
   insights: ["sponsor insights", "sponsors", "visits", "visitors", "page views", "traffic", "monthly report"],
+  signups: [
+    "sign-ups",
+    "signups",
+    "forms",
+    "registration",
+    "ways to pay",
+    "payment methods",
+    "zelle",
+    "responses",
+    "sign-ups list",
+    "waivers",
+  ],
 } as const satisfies Record<AdminRouteId, readonly string[]>;
 
 /**
  * Rows a specific club never sees, keyed on the club's slug (not on its site
- * design, so a future cinematic@2 club is unaffected). Rose City outsources
- * tryouts, so its admin has no Registrations, and its public site never shows
- * standings, so it has no Standings either: no sidebar row, hub row, search
- * result or quick action, and /admin/registrations and
- * /admin/standings answer 404. The code, data, API routes and public pages stay
- * for the clubs that use them (Diverse City).
+ * design, so a future cinematic@2 club is unaffected). Rose City's public site
+ * never shows standings, so its admin has no Standings: no sidebar row, hub
+ * row or search result, and /admin/standings answers 404. The code, data and
+ * API routes stay for the clubs that use them.
  */
 export const ADMIN_ROUTES_HIDDEN_BY_CLUB: Readonly<Record<string, readonly AdminRouteId[]>> = {
-  "rose-city": ["registrations", "standings"],
+  "rose-city": ["standings"],
 };
 
 /** Whether this club's admin hides a row (see ADMIN_ROUTES_HIDDEN_BY_CLUB). */
@@ -636,12 +639,27 @@ export function canSeeSponsorInsights(
   return isProtectedAdminRole(context.role) && context.adminFlags?.[SPONSOR_INSIGHTS_FLAG] === true;
 }
 
+/** The admin_flags key that turns on Sign-ups v2 (forms and ways to pay). Off by default. */
+export const SIGNUPS_V2_FLAG = "signups_v2";
+
+/**
+ * SIGNUPS P3: the one gate for Sign-ups v2 (/admin/signups/** and /api/admin/signups/**), an owner
+ * or admin of a club whose admin_flags.signups_v2 is true. The sidebar, search and the page loader
+ * ask this; the API guard (lib/signups/admin-auth.ts) reads the same flag.
+ */
+export function canSeeSignupsV2(
+  context: Pick<AdminRouteAccessContext, "role" | "adminFlags">,
+): boolean {
+  return isProtectedAdminRole(context.role) && context.adminFlags?.[SIGNUPS_V2_FLAG] === true;
+}
+
 export function isAdminRouteVisible(
   route: AdminRouteDefinition,
   context: AdminRouteAccessContext,
 ): boolean {
   if (!isProtectedAdminRole(context.role)) return false;
   if (route.id === "insights" && !canSeeSponsorInsights(context)) return false;
+  if (route.id === "signups" && !canSeeSignupsV2(context)) return false;
   if (isAdminRouteHiddenForClub(context.clubSlug, route.id)) return false;
   const siteAdmin = codeSiteAdminFor(context);
   if (route.id === "programs" && !siteAdmin?.programs.routeVisible) return false;

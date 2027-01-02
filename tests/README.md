@@ -94,20 +94,26 @@ Commands:
   tests/contracts/editorial-admin-surface.test.ts` — mobile-first Add/Edit Match
   organization, fixed panel actions, semantic field groups, accessible labels,
   touch targets, and template-specific sponsor visibility
-- `npx vitest run lib/__tests__/registration-fields.test.ts
-  lib/__tests__/registration-export.test.ts
-  lib/__tests__/special-kickers-registration.test.ts
-  tests/contracts/registration-submit.test.ts
-  tests/database/registration-rls.test.ts` — participant-mode branching,
-  branch-scoped validation, combined CSV behavior, the local-only Special
-  Kickers draft definition, submission routing, and database enforcement
+- `npx vitest run tests/architecture/legacy-registration-removed.test.ts` — the
+  old registration system's tables, functions, routes and modules stay out of
+  app code, including raw SQL inside strings
 - `npx vitest run tests/contracts/diverse-city-programs-admin.test.ts
   tests/contracts/diverse-city-program-registration-admin.test.ts
   tests/contracts/diverse-city-tryouts-admin.test.ts
   tests/contracts/diverse-city-query-mutations.test.ts
-  tests/database/registration-form-links.test.ts` — optional tenant-safe
-  Program/Tryout form links, admin round-tripping, open native-modal precedence,
-  unchanged draft/closed/no-link fallbacks, and composite-FK enforcement
+  tests/contracts/programs-tryouts-signup-forms.test.ts
+  tests/database/registration-form-links.test.ts
+  tests/database/linked-signup-forms.test.ts` — optional tenant-safe
+  Program/Tryout links to sign-up forms, admin round-tripping, an open form's
+  precedence, "Full", unchanged draft/closed/no-link fallbacks, and composite-FK
+  enforcement
+- `npx vitest run tests/unit/analytics-redaction.test.ts
+  tests/unit/posthog-privacy.test.ts
+  tests/architecture/analytics-privacy-boundary.test.ts` — no family data or
+  private link tokens reach PostHog or Vercel analytics, proven against the
+  installed PostHog recorder
+- `npx vitest run tests/contracts/signups-off-clubs-unchanged.test.ts` — clubs
+  with `signups_v2` off: same admin, dashboard, routes and public pages
 - `ROSTER_MEDIA_BASE_URL=https://onzio-platform.vercel.app npm run test:browser:roster`
   — retained focused roster compatibility check
 - `SITE_MEDIA_BASE_URL=http://127.0.0.1:3000 npx playwright test

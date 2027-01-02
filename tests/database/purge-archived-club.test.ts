@@ -1,6 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
 import { Client } from "pg";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { emptyChickFilAContent } from "@/lib/chick-fil-a-content";
@@ -20,35 +18,15 @@ import { localPostgresConfig } from "../helpers/local-postgres";
 
 // Operator hard purge (onzio.purge_archived_club): one transaction that
 // deletes every row of an archived club and leaves every other club as it
-// was. Each test runs in a transaction that is rolled back, and applies the
-// migration inside it, so it runs whether or not the local database has it.
+// was. Each test runs in a transaction that is rolled back, against the
+// function the migrated database has. Never replay a migration's definition
+// here: it would replace the live one and test the wrong function.
 
-const MIGRATION = resolve(
-  __dirname,
-  "../../supabase/migrations/20261111080000_purge_archived_club.sql",
-);
-// Rose City (cinematic@2) redefines the function with its 15 tables; it
-// must win over the main definition above.
-const ROSE_CITY_MIGRATION = resolve(
-  __dirname,
-  "../../supabase/migrations/20261117020000_cinematic_purge_tables.sql",
-);
-// TELEMETRY-01 redefines it again with onzio.page_events, and TELEMETRY-02 with the three rollup
-// tables first; the latest definition must win over
-// both. Only the purge part of that migration is applied here: its tables
-// already exist in the local database.
-const TELEMETRY_MIGRATION = resolve(
-  __dirname,
-  "../../supabase/migrations/20261121230000_page_telemetry_rollups.sql",
-);
-function telemetryPurgeDefinition(): string {
-  const sql = readFileSync(TELEMETRY_MIGRATION, "utf8");
-  const start = sql.indexOf("create or replace function onzio_private.purge_archived_club");
-  if (start < 0) throw new Error("TELEMETRY-02 migration lost its purge definition");
-  return sql.slice(start);
-}
 const OPERATOR = USER_IDS.ownerAal2;
 const LEDGERS = ["onzio.audit_events", "onzio.stripe_events", "onzio.club_exports"];
+// SIGNUPS P2: private tables whose (club_id, form_id) foreign key cascades from onzio.forms, which the
+// purge deletes in its ordered list, so they are empty before it counts the unlisted private tables.
+const CASCADES_WITH_FORMS = ["onzio_private.form_snapshots"];
 
 // A JSON value as a jsonb literal. Media identity lives in FK columns, not
 // in the stored JSON, so assetId keys are dropped as the save functions do.
@@ -82,12 +60,21 @@ declare
   season uuid := gen_random_uuid();
   player uuid := gen_random_uuid();
   match uuid := gen_random_uuid();
-  form uuid := gen_random_uuid();
-  price uuid := gen_random_uuid();
   program uuid := gen_random_uuid();
   doc uuid := gen_random_uuid();
   digest text := repeat('d', 64);
   homepage_asset uuid := gen_random_uuid();
+  su_form uuid := gen_random_uuid();
+  su_price uuid := gen_random_uuid();
+  su_method uuid := gen_random_uuid();
+  su_waiver uuid := gen_random_uuid();
+  su_version uuid := gen_random_uuid();
+  su_signup uuid := gen_random_uuid();
+  su_request uuid := gen_random_uuid();
+  su_payment uuid := gen_random_uuid();
+  su_attempt uuid := gen_random_uuid();
+  su_body_digest text := encode(sha256(convert_to('Waiver body', 'UTF8')), 'hex');
+  su_key text := replace(c::text, '-', '');
 begin
   insert into onzio.clubs (id, slug, name, lifecycle, public_access, tier, archived_at)
   values (c, 'purge-' || left(c::text, 8), 'Purge Target', 'archived', 'suspended', 'starter', now());
@@ -137,14 +124,9 @@ begin
   insert into onzio.shop_carousel_photos (club_id, kit_variant, url, media_asset_id) values (c, 'home', 'https://example.com/c.png', asset);
   insert into onzio.shop_purchase_details (club_id) values (c);
 
-  insert into onzio.registration_forms (id, club_id, slug, title) values (form, c, 'join', 'Join');
-  insert into onzio.registration_form_fields (club_id, form_id, field_key, label, field_type) values (c, form, 'name', 'Name', 'name');
-  insert into onzio.registration_price_options (id, club_id, form_id, label, amount_cents) values (price, c, form, 'Full', 1000);
-  insert into onzio.registrations (club_id, form_id, answers, registrant_email, price_option_id, price_label, amount_cents, waiver_accepted_at, status_token_hash, participant_type)
-  values (c, form, '{}'::jsonb, 'parent@example.com', price, 'Full', 1000, now(), repeat('e', 64), 'adult');
-  insert into onzio.programs (id, club_id, slug, display_title, hero_media_asset_id, registration_form_id) values (program, c, 'youth', 'Youth', asset, form);
+  insert into onzio.programs (id, club_id, slug, display_title, hero_media_asset_id) values (program, c, 'youth', 'Youth', asset);
   insert into onzio.program_media (club_id, program_id, media_asset_id) values (c, program, asset);
-  insert into onzio.tryouts (club_id, program_id, registration_form_id, hero_media_asset_id) values (c, program, form, asset);
+  insert into onzio.tryouts (club_id, program_id, hero_media_asset_id) values (c, program, asset);
 
   insert into onzio.presentation_documents (id, club_id, version, schema_version, template_id, template_version, configuration, configuration_digest, created_by)
   values (doc, c, 1, 1, 'clubhouse', 1, '{}'::jsonb, digest, owner);
@@ -228,6 +210,40 @@ begin
   insert into onzio_private.club_grace_extensions (club_id, granted_until, reason, granted_by) values (c, now() + interval '1 day', 'fixture', 'fixture');
   -- G1.5 round 1 operator hold: the club delete's cascade removes it.
   insert into onzio_private.club_operator_holds (club_id, kind, reason, held_by) values (c, 'operator_suspend', 'fixture', 'fixture');
+  -- SIGNUPS P1 settings and records, with both circular references
+  -- (waivers.current_version_id, signup_payments.paid_attempt_id) set.
+  insert into onzio.forms (club_id, id, slug, title) values (c, su_form, 'join', 'Join');
+  -- SIGNUPS P10-1: a linked program and tryout must be purged before the form.
+  update onzio.programs set registration_form_id = su_form where club_id = c;
+  update onzio.tryouts set registration_form_id = su_form where club_id = c;
+  -- SIGNUPS P2 Undo snapshot: cascades with onzio.forms (and the club), no purge change.
+  insert into onzio_private.form_snapshots (club_id, form_id, revision, snapshot) values (c, su_form, 1, '{}'::jsonb);
+  insert into onzio.form_fields (club_id, form_id, field_key, label, field_type) values (c, su_form, 'name', 'Name', 'name');
+  insert into onzio.form_prices (club_id, id, form_id, label, amount_cents) values (c, su_price, su_form, 'Full', 1000);
+  insert into onzio.club_payment_methods (club_id, id, kind, label, instructions) values (c, su_method, 'manual', 'Cash', 'Pay at the field');
+  insert into onzio.form_payment_methods (club_id, form_id, method_id) values (c, su_form, su_method);
+  insert into onzio.waivers (club_id, id, title) values (c, su_waiver, 'Waiver');
+  insert into onzio.waiver_versions (club_id, id, waiver_id, version_number, body, content_sha256)
+    values (c, su_version, su_waiver, 1, 'Waiver body', su_body_digest);
+  update onzio.waivers set current_version_id = su_version where club_id = c and id = su_waiver;
+  insert into onzio.form_waivers (club_id, form_id, waiver_id) values (c, su_form, su_waiver);
+  insert into onzio.signups (club_id, id, form_id, submission_id, participant_type, answers, contact_email, price_option_id, price_label, amount_cents, status_token_hash)
+    values (c, su_signup, su_form, gen_random_uuid(), 'adult', '{}'::jsonb, 'parent@example.com', su_price, 'Full', 1000, encode(sha256(convert_to(su_key || ':status', 'UTF8')), 'hex'));
+  insert into onzio.waiver_requests (club_id, id, waiver_id, signup_id, recipient_email, token_hash, expires_at)
+    values (c, su_request, su_waiver, su_signup, 'parent@example.com', encode(sha256(convert_to(su_key || ':request', 'UTF8')), 'hex'), now() + interval '7 days');
+  insert into onzio.waiver_signatures (club_id, waiver_id, waiver_version_id, content_sha256, signer_email, typed_name, signup_id, request_id)
+    values (c, su_waiver, su_version, su_body_digest, 'parent@example.com', 'Pat Parent', su_signup, su_request);
+  insert into onzio.signup_payments (club_id, id, signup_id, amount_cents, status, method_kind, provider, provider_payment_id, confirmed_at, confirmed_via)
+    values (c, su_payment, su_signup, 1000, 'paid', 'provider', 'stripe', 'pi_' || su_key, now(), 'provider_event');
+  insert into onzio.signup_payment_attempts (club_id, id, payment_id, provider, environment, provider_checkout_id, expires_at, outcome)
+    values (c, su_attempt, su_payment, 'stripe', 'test', 'cs_' || su_key, now() + interval '1 hour', 'captured');
+  update onzio.signup_payments set paid_attempt_id = su_attempt where club_id = c and id = su_payment;
+  insert into onzio.signup_payment_events (club_id, payment_id, from_status, to_status, amount_cents, actor_type)
+    values (c, su_payment, 'unpaid', 'paid', 1000, 'provider');
+  insert into onzio_private.payment_provider_events (provider, event_id, club_id, environment, event_type, payload_digest)
+    values ('stripe', 'evt_signup_' || su_key, c, 'test', 'checkout.session.completed', repeat('a', 64));
+  insert into onzio_private.signup_action_receipts (club_id, operation_id, action, response)
+    values (c, gen_random_uuid(), 'submit', '{}'::jsonb);
 end
 $fixture$;
 `;
@@ -312,9 +328,6 @@ beforeEach(async () => {
   db = new Client(localPostgresConfig());
   await db.connect();
   await db.query("begin");
-  await db.query(readFileSync(MIGRATION, "utf8"));
-  await db.query(readFileSync(ROSE_CITY_MIGRATION, "utf8"));
-  await db.query(telemetryPurgeDefinition());
   club = randomUUID();
   slug = `purge-${club.slice(0, 8)}`;
   exportId = `export_${club}`;
@@ -342,7 +355,12 @@ describe("hard purge of an archived club", () => {
     expect(result.status).toBe("purged");
     expect(result.club_slug).toBe(slug);
     for (const table of tables.filter((name) => !LEDGERS.includes(name))) {
-      expect(result.rows_deleted[table], `${table} counted`).toBeGreaterThan(0);
+      if (CASCADES_WITH_FORMS.includes(table)) {
+        // Gone with onzio.forms (an earlier step), so the later count of unlisted private tables reads 0.
+        expect(result.rows_deleted[table], `${table} counted`).toBe(0);
+      } else {
+        expect(result.rows_deleted[table], `${table} counted`).toBeGreaterThan(0);
+      }
       expect(await count(table, "club_id = $1", [club]), `${table} emptied`).toBe(0);
     }
     expect(result.rows_deleted["onzio.clubs"]).toBe(1);

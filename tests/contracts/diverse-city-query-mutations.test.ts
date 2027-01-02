@@ -12,7 +12,7 @@ import {
 } from "@/lib/queries";
 
 const CLUB_ID = clubs.alpha.id;
-const REGISTRATION_FORM_ID = "77777777-7777-4777-8777-777777777701";
+const SIGNUP_FORM_ID = "77777777-7777-4777-8777-777777777701";
 
 function linkedProgramRow(overrides: Record<string, unknown> = {}) {
   return {
@@ -30,7 +30,7 @@ function linkedProgramRow(overrides: Record<string, unknown> = {}) {
     detail_media_asset_id: null,
     external_cta_label: "Register",
     external_cta_href: "https://registration.example.test/fallback",
-    registration_form_id: REGISTRATION_FORM_ID,
+    registration_form_id: SIGNUP_FORM_ID,
     registration_enabled: true,
     registration_eyebrow: "",
     registration_headline: "",
@@ -50,7 +50,7 @@ function linkedTryoutRow(overrides: Record<string, unknown> = {}) {
     id: "tryout-native",
     club_id: CLUB_ID,
     program_id: null,
-    registration_form_id: REGISTRATION_FORM_ID,
+    registration_form_id: SIGNUP_FORM_ID,
     status: "open",
     eyebrow: "Tryouts",
     headline: "Join the club",
@@ -72,18 +72,7 @@ function linkedTryoutRow(overrides: Record<string, unknown> = {}) {
   };
 }
 
-function openFormRow() {
-  return {
-    id: REGISTRATION_FORM_ID,
-    club_id: CLUB_ID,
-    slug: "native-registration",
-    title: "Native registration",
-    description: "Register with the club.",
-    participant_mode: "both",
-    waiver_text: "I accept the waiver.",
-    status: "open",
-  };
-}
+const openForm = { id: SIGNUP_FORM_ID, slug: "native-registration", amountsCents: [13_000], full: false };
 
 const { mockFrom, mockResolveMediaReferences } = vi.hoisted(() => ({
   mockFrom: vi.fn(),
@@ -189,87 +178,72 @@ describe("DCFC-204 tenant-scoped public query mappings", () => {
     expect(query.order).toHaveBeenCalledWith("sort_order", { ascending: true });
   });
 
-  it("hydrates a linked open program form while retaining the external fallback", async () => {
-    const queries = {
+  function programQueries() {
+    const queries: Record<string, ReturnType<typeof chain>> = {
       programs: chain({ data: [linkedProgramRow()], error: null }),
       program_media: chain({ data: [], error: null }),
-      registration_forms: chain({ data: [openFormRow()], error: null }),
-      registration_form_fields: chain({
-        data: [
-          {
-            id: "field-1",
-            form_id: REGISTRATION_FORM_ID,
-            field_key: "participant_first_name",
-            label: "First name",
-            field_type: "text",
-            options: [],
-            required: true,
-            is_core: true,
-            participant_scope: "participant",
-            position: 0,
-          },
-        ],
-        error: null,
-      }),
-      registration_price_options: chain({
-        data: [
-          {
-            id: "price-1",
-            form_id: REGISTRATION_FORM_ID,
-            label: "Registration",
-            amount_cents: 13_000,
-            position: 0,
-          },
-        ],
-        error: null,
-      }),
+      contact_profile: chain({ data: [], error: null }),
     };
-    mockFrom.mockImplementation(
-      (table: keyof typeof queries) => queries[table],
-    );
+    mockFrom.mockImplementation((table: string) => queries[table]);
+    return queries;
+  }
 
-    const [program] = await fetchPrograms(CLUB_ID);
-    expect(program.nativeRegistration).toMatchObject({
-      label: "Register",
-      form: {
-        slug: "native-registration",
-        title: "Native registration",
-        participantMode: "both",
-        prices: [{ id: "price-1", amountCents: 13_000 }],
-      },
-    });
-    expect(program.externalCta).toEqual({
+  it("points a program at its open sign-up form while retaining the external fallback", async () => {
+    const queries = programQueries();
+    const loadForms = vi.fn(async () => new Map([[SIGNUP_FORM_ID, openForm]]));
+
+    const program = await fetchProgramBySlug(CLUB_ID, "native-program", undefined, loadForms);
+    expect(loadForms).toHaveBeenCalledExactlyOnceWith(CLUB_ID, [SIGNUP_FORM_ID]);
+    expect(program?.signupForm).toEqual({ href: "/signup/native-registration", label: "Register", full: false });
+    expect(program?.externalCta).toEqual({
       label: "Register",
       href: "https://registration.example.test/fallback",
     });
-    expect(queries.registration_forms.eq).toHaveBeenCalledWith(
-      "status",
-      "open",
-    );
     for (const query of Object.values(queries)) {
       expect(query.eq).toHaveBeenCalledWith("club_id", CLUB_ID);
     }
   });
 
-  it("keeps a program's existing CTA when its linked form is draft, closed, or missing", async () => {
-    const queries = {
-      programs: chain({ data: [linkedProgramRow()], error: null }),
-      program_media: chain({ data: [], error: null }),
-      // The open-only public lookup returns no row for all three states.
-      registration_forms: chain({ data: [], error: null }),
-    };
-    mockFrom.mockImplementation(
-      (table: keyof typeof queries) => queries[table],
-    );
+  it("marks a program's sign-up form as full without calling its sign-ups closed", async () => {
+    programQueries();
+    const program = await fetchProgramBySlug(CLUB_ID, "native-program", undefined, async () =>
+      new Map([[SIGNUP_FORM_ID, { ...openForm, full: true }]]));
+    expect(program?.signupForm).toMatchObject({ full: true });
+    expect(program?.signUpsClosed).toBe(false);
+  });
 
-    const [program] = await fetchPrograms(CLUB_ID);
-    expect(program.nativeRegistration).toBeNull();
-    expect(program.externalCta).toEqual({
+  it("offers no form when the owner closed the program's sign-ups", async () => {
+    const queries = programQueries();
+    queries.programs = chain({ data: [linkedProgramRow({ sign_ups_closed: true })], error: null });
+    const program = await fetchProgramBySlug(CLUB_ID, "native-program", undefined, async () =>
+      new Map([[SIGNUP_FORM_ID, openForm]]));
+    expect(program?.signupForm).toBeNull();
+    expect(program?.externalCta).toBeNull();
+    expect(program?.signUpsClosed).toBe(true);
+  });
+
+  it("keeps a program's existing CTA when its linked form is draft, closed, archived or missing", async () => {
+    programQueries();
+    // The loader returns open forms only, so all four look the same here.
+    const program = await fetchProgramBySlug(CLUB_ID, "native-program", undefined, async () => new Map());
+    expect(program?.signupForm).toBeNull();
+    expect(program?.externalCta).toEqual({
       label: "Register",
       href: "https://registration.example.test/fallback",
     });
-    expect(mockFrom).not.toHaveBeenCalledWith("registration_form_fields");
-    expect(mockFrom).not.toHaveBeenCalledWith("registration_price_options");
+  });
+
+  it("never looks for forms when nothing is linked", async () => {
+    const queries = programQueries();
+    queries.programs = chain({ data: [linkedProgramRow({ registration_form_id: null })], error: null });
+    queries.tryouts = chain({ data: [linkedTryoutRow({ registration_form_id: null })], error: null });
+    const loadForms = vi.fn(async () => new Map());
+    await fetchProgramBySlug(CLUB_ID, "native-program", undefined, loadForms);
+    await fetchTryouts(CLUB_ID, undefined, "2026-08-01", loadForms);
+    expect(loadForms).not.toHaveBeenCalled();
+    expect([...new Set(mockFrom.mock.calls.map(([table]) => table))].sort()).toEqual([
+      "contact_profile", "program_media", "programs", "tryouts",
+    ]);
   });
 
   it("returns null for an unknown active program slug without dropping tenant scope", async () => {
@@ -462,12 +436,12 @@ describe("DCFC-204 tenant-scoped public query mappings", () => {
     ]);
     expect(tryoutsQuery.eq).toHaveBeenCalledWith("club_id", CLUB_ID);
     expect(contactQuery.eq).toHaveBeenCalledWith("club_id", CLUB_ID);
-    expect(result.every((tryout) => tryout.nativeRegistration === null)).toBe(
+    expect(result.every((tryout) => tryout.signupForm === null)).toBe(
       true,
     );
   });
 
-  it("hydrates an open native tryout form but never overrides a closed event", async () => {
+  it("points a tryout at its open sign-up form but never overrides a closed event", async () => {
     const queries = {
       tryouts: chain({
         data: [
@@ -480,37 +454,26 @@ describe("DCFC-204 tenant-scoped public query mappings", () => {
         data: [{ public_email: "tryouts@example.test" }],
         error: null,
       }),
-      registration_forms: chain({ data: [openFormRow()], error: null }),
-      registration_form_fields: chain({ data: [], error: null }),
-      registration_price_options: chain({ data: [], error: null }),
     };
     mockFrom.mockImplementation(
       (table: keyof typeof queries) => queries[table],
     );
 
-    const [openTryout, closedTryout] = await fetchTryouts(CLUB_ID);
-    expect(openTryout.nativeRegistration).toMatchObject({
-      label: "Register",
-      form: { slug: "native-registration" },
-    });
+    const [openTryout, closedTryout] = await fetchTryouts(CLUB_ID, undefined, undefined, async () =>
+      new Map([[SIGNUP_FORM_ID, openForm]]));
+    expect(openTryout.signupForm).toEqual({ href: "/signup/native-registration", label: "Register", full: false });
+    expect(openTryout.costText).toBe("$130");
     expect(openTryout.action).toEqual({
       kind: "registration",
       label: "Register",
       href: "https://registration.example.test/fallback",
     });
-    expect(closedTryout.nativeRegistration).toBeNull();
+    expect(closedTryout.signupForm).toBeNull();
     expect(closedTryout.action).toEqual({
       kind: "contact",
       label: "Contact the club",
       href: "mailto:tryouts@example.test",
     });
-  });
-
-  it("renders the native modal branch in the Academy public tryouts page", async () => {
-    const component = await readFile(resolve(process.cwd(), "components/sites/diverse-city/AcademyTryoutsPage.tsx"), "utf8");
-    expect(component).toContain("tryout.nativeRegistration");
-    expect(component).toContain("<RegistrationCtaButton");
-    expect(component).toContain(": tryout.action ? (");
   });
 
   it.each([

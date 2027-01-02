@@ -29,7 +29,7 @@ async function runFullSiteProof() {
     expect(journal.baseline.protectedSha256).toMatch(/^[a-f0-9]{64}$/);
     expect(journal.baseline.schemaSha256).toMatch(/^[a-f0-9]{64}$/);
     await expect(recoverCoordinationProof(proof.recoveryFile)).rejects.toThrow("Cannot recover a live proof owner");
-    for (const [table, minimum] of [["programs", 1], ["tryouts", 1], ["players", 2], ["staff", 1], ["matches", 2], ["shop_kit_section", 4], ["registration_forms", 1], ["club_subscriptions", 1], ["stripe_events", 1]] as const) {
+    for (const [table, minimum] of [["programs", 1], ["tryouts", 1], ["players", 2], ["staff", 1], ["matches", 2], ["shop_kit_section", 4], ["forms", 1], ["club_subscriptions", 1], ["stripe_events", 1]] as const) {
       expect((await proof.db.query(`select count(*)::int as count from onzio.${table} where club_id=$1`, [proof.clubId])).rows[0].count).toBeGreaterThanOrEqual(minimum);
     }
     expect((await proof.db.query("select environment from onzio.club_stripe_connect where club_id=$1", [proof.clubId])).rows).toEqual([{ environment: "test" }]);

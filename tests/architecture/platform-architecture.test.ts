@@ -202,10 +202,9 @@ describe("tenant and privileged-boundary architecture contract", () => {
       "lib/club-context.ts",
       "lib/authorization.ts",
       "lib/club-access.ts",
-      "lib/registration-route-auth.ts",
-      "lib/registration-service.ts",
-      "lib/registration-fields.ts",
+      "lib/club-admin-route-auth.ts",
       "lib/stripe-connect.ts",
+      "lib/stripe-connect-accounts.ts",
       "lib/stripe-event-routing.ts",
       "lib/stripe-portal.ts",
       "lib/billing-lifecycle.ts",
@@ -255,7 +254,26 @@ describe("tenant and privileged-boundary architecture contract", () => {
       /^lib\/billing-lifecycle\.ts$/,
       // Daily operator drift alert: read-only comparison of customer clubs against their subscriptions.
       /^lib\/billing-drift\.ts$/,
-      /^lib\/registration-service\.ts$/,
+      // P10-1: connected Stripe accounts and the stripe_events ledger; the table writes and
+      // onzio.apply_connect_account_event are granted to service_role only.
+      /^lib\/stripe-connect-accounts\.ts$/,
+      // SIGNUPS P3: reads onzio_private.form_snapshots (granted to service_role only) for one form,
+      // after user-scoped authorization and a user-scoped check that the form belongs to the club.
+      /^lib\/signups\/forms-service\.ts$/,
+      // P4: public waiver signing; onzio.sign_waiver is granted to service_role only.
+      /^lib\/waiver-service\.ts$/,
+      // P5: public sign-up submit; onzio.submit_signup is granted to service_role only.
+      /^lib\/signup-public-service\.ts$/,
+      // P6: sign-ups Stripe payments. The eight M1b payment RPCs (create_payment_attempt through
+      // apply_provider_refund_event) are granted to service_role only.
+      // Checkout creation: create_payment_attempt.
+      /^lib\/signups\/stripe-payment-provider\.ts$/,
+      // Connect webhook transitions and the payment-provider event inbox.
+      /^lib\/signups\/stripe-payment-service\.ts$/,
+      // Reconcile cron: reads stuck attempts, settles them through the same RPCs.
+      /^lib\/signups\/stripe-reconcile\.ts$/,
+      // Daily cron: onzio.close_due_forms is granted to service_role only.
+      /^lib\/signups\/close-due-forms\.ts$/,
       /^lib\/supabase-service-role\.ts$/,
     ];
     const violations: string[] = [];

@@ -12,6 +12,7 @@ import {
   referrerHostFrom,
 } from "@/lib/telemetry/classify";
 import { ingestSecret, signPayload } from "@/lib/telemetry/ingest";
+import { FAKE_TOKEN } from "@/tests/helpers/fake-secrets";
 import { createFixedWindowLimiter } from "@/lib/telemetry/rate-limit";
 import {
   clientIp,
@@ -109,6 +110,25 @@ describe("page telemetry classification", () => {
     expect(normalizeBeaconPath("/news/opening-day")).toBe("/news/opening-day");
     for (const bad of ["/admin", "/admin/analytics", "/api/t", "/_clubs/rose-city", "/%5Fclubs/x", "//evil.example", "schedule", "/a b", `/${"x".repeat(600)}`, 7, null]) {
       expect(normalizeBeaconPath(bad), String(bad)).toBeNull();
+    }
+  });
+
+  it("replaces private link tokens in every form a path can carry them", () => {
+    for (const [path, stored] of [
+      [`/waiver/${FAKE_TOKEN}`, "/waiver/[token]"],
+      [`/signup/status/${FAKE_TOKEN}/?paid=1#top`, "/signup/status/[token]"],
+      [`/signup/status/${FAKE_TOKEN}/extra`, "/signup/status/[token]/[token]"],
+      [`/WAIVER/${FAKE_TOKEN}`, "/WAIVER/[token]"],
+      [`/signup%2Fstatus%2F${FAKE_TOKEN}`, "/signup%2Fstatus%2F[token]"],
+      // Only visible once decoded, or too long to store once redacted: counted, with nothing of the path kept.
+      [`/%77aiver/${FAKE_TOKEN}`, "/[token]"],
+      [`/waiver${"/a".repeat(200)}`, "/[token]"],
+      // Ordinary pages stay as they are.
+      ["/waiver", "/waiver"],
+      ["/signup/summer-camp", "/signup/summer-camp"],
+      ["/news/caf%C3%A9-night", "/news/caf%C3%A9-night"],
+    ]) {
+      expect(normalizeBeaconPath(path), path).toBe(stored);
     }
   });
 

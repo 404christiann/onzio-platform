@@ -23,11 +23,12 @@ import { Textarea } from "@/components/ui/textarea";
 import { ADMIN_INPUT_CLASS } from "@/components/admin/form-styles";
 import { createClient } from "@/lib/admin-client";
 import { clubToday } from "@/lib/club-time";
-import type { DBContactProfile, DBProgram, DBRegistrationForm } from "@/lib/db-types";
+import type { DBContactProfile, DBProgram } from "@/lib/db-types";
 import { submitPageSave } from "@/lib/page-editor-save";
 import { capturePageEditorFocus } from "@/lib/page-editor-focus";
 import { mapTryout } from "@/lib/queries";
 import { compareTryoutsByDate } from "@/lib/sign-up-state";
+import { offersSignupFormChoice, signupFormChoices } from "@/lib/signups/linked-form-choices";
 import { emptyTryoutDraft, emptyTryoutsPageDraft, buildTryoutsPageMutationPayload,
   moveTryout, tryoutDraftToRow, tryoutsPageToDraft, validateTryoutDraft, validateTryoutsPageDraft,
   type TryoutDraft, type TryoutValidationErrors, type TryoutsPageDraft,
@@ -39,7 +40,6 @@ import styles from "./classic-tryouts.module.css";
 import { LINK_DESTINATION_HINT } from "@/lib/link-destination";
 
 type ProgramOption = Pick<DBProgram, "id" | "display_title">;
-type FormOption = Pick<DBRegistrationForm, "id" | "title" | "status">;
 type Group = "when" | "signup" | "photo";
 type Confirmation = { kind: "delete"; event: EventDraft } | { kind: "discard" } | { kind: "latest" };
 const phoneQuery = "(max-width: 767px)";
@@ -60,7 +60,7 @@ async function readSnapshot(): Promise<TryoutsSnapshot> {
 
 export default function ClassicTryoutsPageEditor({ policy }: { policy: { showProgramAndHeroFields: boolean; showHeroImageField: boolean } }) {
   const club = useClubContext();
-  const { timeZone } = useAdminPortal();
+  const { timeZone, flags } = useAdminPortal();
   const today = clubToday(timeZone);
   const [confirmed, setConfirmed] = useState<TryoutsSnapshot | null>(null);
   const [events, setEvents] = useState<EventDraft[]>([]);
@@ -68,7 +68,6 @@ export default function ClassicTryoutsPageEditor({ policy }: { policy: { showPro
   const [pageDirty, setPageDirty] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [programs, setPrograms] = useState<ProgramOption[]>([]);
-  const [forms, setForms] = useState<FormOption[]>([]);
   const [contactEmail, setContactEmail] = useState("");
   const [selected, setSelected] = useState<string | null>(null);
   const [group, setGroup] = useState<Group>("when");
@@ -147,19 +146,17 @@ export default function ClassicTryoutsPageEditor({ policy }: { policy: { showPro
   const load = useCallback(async () => {
     setLoading(true); setError(null);
     try {
-      const [snapshot, programResult, contactResult, formResult] = await Promise.all([
+      const [snapshot, programResult, contactResult] = await Promise.all([
         readSnapshot(),
         createClient().from("programs").select("id, display_title").order("sort_order", { ascending: true }),
         createClient().from("contact_profile").select("public_email").limit(1),
-        createClient().from("registration_forms").select("id,title,status").order("title", { ascending: true }),
       ]);
-      const queryError = programResult.error ?? contactResult.error ?? formResult.error;
+      const queryError = programResult.error ?? contactResult.error;
       if (queryError) throw new Error(queryError.message);
       if (!mounted.current) return;
       setConfirmed(snapshot); setEvents(snapshot.events.map(eventFromSnapshot));
       setPageCopy(tryoutsPageToDraft(snapshot.page)); setPageDirty(false); setDirty(false);
       setPrograms((programResult.data ?? []) as ProgramOption[]);
-      setForms((formResult.data ?? []) as FormOption[]);
       setContactEmail(((contactResult.data ?? []) as Pick<DBContactProfile, "public_email">[])[0]?.public_email ?? "");
       setPageErrors({}); setEventErrors({}); setSelected(null); setConflict(null);
       unsettled.current = null; setUnconfirmed(null);
@@ -223,7 +220,7 @@ export default function ClassicTryoutsPageEditor({ policy }: { policy: { showPro
       else void retireUpload(assetId);
     }
     const previous = current.current.events;
-    setConfirmed({ ...snapshot, registrationForms: snapshot.registrationForms ?? current.current.confirmed?.registrationForms });
+    setConfirmed({ ...snapshot, signupForms: snapshot.signupForms ?? current.current.confirmed?.signupForms });
     setEvents(snapshot.events.map((row) => {
       const next = eventFromSnapshot(row);
       if (!next.heroMediaPreviewUrl && next.heroMediaAssetId) next.heroMediaPreviewUrl =
@@ -236,7 +233,7 @@ export default function ClassicTryoutsPageEditor({ policy }: { policy: { showPro
   function applyDeletion(snapshot: TryoutsSnapshot, key: string) {
     const draft = current.current;
     const result = reconcileDeletedEvent(snapshot, draft.events, key, draft.pageDirty);
-    setConfirmed({ ...snapshot, registrationForms: snapshot.registrationForms ?? draft.confirmed?.registrationForms }); setEvents(result.events); setDirty(result.dirty);
+    setConfirmed({ ...snapshot, signupForms: snapshot.signupForms ?? draft.confirmed?.signupForms }); setEvents(result.events); setDirty(result.dirty);
     releaseUnusedDraftUploads(result.events);
     setSelected((value) => value === "event:" + key ? null : value);
     setEventErrors((errors) => { const next = { ...errors }; delete next[key]; return next; });
@@ -361,13 +358,13 @@ export default function ClassicTryoutsPageEditor({ policy }: { policy: { showPro
       ...events.map((event) => event.id && !latestIds.has(event.id) ? { ...event, id: null } : event),
       ...conflict.events.filter((event) => !draftIds.has(event.id)).map(eventFromSnapshot),
     ]));
-    setConfirmed({ ...conflict, registrationForms: conflict.registrationForms ?? confirmed?.registrationForms }); setConflict(null); setDirty(true);
+    setConfirmed({ ...conflict, signupForms: conflict.signupForms ?? confirmed?.signupForms }); setConflict(null); setDirty(true);
     setError("Your draft is ready to save over the reviewed page. Events added elsewhere are preserved. Select Save changes to continue.");
   }
 
   const previewTryouts = events.filter((event) => !event.signUp?.hidden).map((event) =>
     mapTryout({ ...tryoutDraftToRow({ ...event, id: event.id ?? event.clientKey }), ...(event.signUp ?? {}) },
-      contactEmail, event.registrationFormId ? confirmed?.registrationForms?.[event.registrationFormId] : undefined, today))
+      contactEmail, event.registrationFormId ? confirmed?.signupForms?.open[event.registrationFormId] : undefined, today))
     .sort(compareTryoutsByDate);
   const previewPageContent = resolveTryoutsPageContent(buildTryoutsPageMutationPayload(pageCopy));
   const errorFor = selectedEvent ? eventErrors[selectedEvent.clientKey] ?? {} : {};
@@ -450,8 +447,10 @@ export default function ClassicTryoutsPageEditor({ policy }: { policy: { showPro
             </>}
             {group === "signup" && <>
               <Field label="Sign-ups"><NativeSelect value={selectedEvent.status === "closed" ? "closed" : "open"} onChange={(event) => changeEvent("status", event.target.value as TryoutDraft["status"])}><NativeSelectOption value="open">Open, closes by itself the day after its date</NativeSelectOption><NativeSelectOption value="closed">Closed</NativeSelectOption></NativeSelect></Field>
-              <Field label="Onzio registration form"><NativeSelect value={selectedEvent.registrationFormId ?? ""} onChange={(event) => changeEvent("registrationFormId", event.target.value || null)}><NativeSelectOption value="">No native form — use the destination below</NativeSelectOption>{forms.map((form) => <NativeSelectOption key={form.id} value={form.id}>{form.title} — {form.status}</NativeSelectOption>)}</NativeSelect></Field>
-              <p className={styles.hint}>An open form launches native registration. Draft, closed, or unselected forms preserve the external or contact fallback. Submissions remain in Registrations.</p>
+              {offersSignupFormChoice(flags, selectedEvent.registrationFormId) && <>
+                <Field label="Sign-up form"><NativeSelect value={selectedEvent.registrationFormId ?? ""} onChange={(event) => changeEvent("registrationFormId", event.target.value || null)}><NativeSelectOption value="">No sign-up form, use the destination below</NativeSelectOption>{signupFormChoices(confirmed?.signupForms?.options ?? [], selectedEvent.registrationFormId).map((form) => <NativeSelectOption key={form.id} value={form.id}>{form.label}</NativeSelectOption>)}</NativeSelect></Field>
+                <p className={styles.hint}>The button opens this form while it is open, and says Full when every spot is taken. Visitors don&apos;t see a draft or closed form. Families who sign up appear under Sign-ups.</p>
+              </>}
               <Field label="Button text" error={errorFor.ctaLabel}><input className={ADMIN_INPUT_CLASS} value={selectedEvent.ctaLabel} onChange={(event) => changeEvent("ctaLabel", event.target.value)} maxLength={40} /></Field>
               <Field label="External registration destination" error={errorFor.registrationHref}><input className={ADMIN_INPUT_CLASS} value={selectedEvent.registrationHref} onChange={(event) => changeEvent("registrationHref", event.target.value)} maxLength={2048} /></Field>
               <p className={styles.hint}>{LINK_DESTINATION_HINT}</p>

@@ -34,11 +34,12 @@ describe("nested dynamic pages are on-demand ISR", () => {
 
 describe("per-visitor routes stay dynamic", () => {
   it.each([
-    "register/[formSlug]/page.tsx",
-    "register/[formSlug]/confirmation/page.tsx",
     "schedule/[fixtureId]/page.tsx",
     "roster/[playerId]/page.tsx",
     "r/[sponsor]/route.ts",
+    "waiver/[token]/page.tsx",
+    "signup/[formSlug]/page.tsx",
+    "signup/status/[token]/page.tsx",
   ])("%s keeps force-dynamic and gains no static params", (file) => {
     const route = source(file);
     expect(route).toContain('export const dynamic = "force-dynamic";');

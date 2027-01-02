@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { FAKE_TOKEN } from "@/tests/helpers/fake-secrets";
 
 const posthog = vi.hoisted(() => ({
   init: vi.fn(),
@@ -94,10 +95,119 @@ describe("initAdminAnalytics", () => {
       person_profiles: "identified_only",
       capture_pageview: false,
       capture_pageleave: true,
-      autocapture: { dom_event_allowlist: ["click"], element_attribute_ignorelist: ["value"] },
-      session_recording: { maskAllInputs: true },
+      autocapture: { dom_event_allowlist: ["click"], element_attribute_ignorelist: ["value"], capture_copied_text: false },
+      mask_all_text: true,
+      mask_all_element_attributes: true,
+      property_denylist: ["title", "$title"],
+      session_recording: {
+        maskAllInputs: true,
+        maskTextSelector: "*",
+        maskAllElementAttributes: false,
+        maskAttributeFn: expect.any(Function),
+        maskCapturedNetworkRequestFn: expect.any(Function),
+        slimDOMOptions: { comment: true, script: true },
+        recordHeaders: false,
+        recordBody: false,
+        captureCanvas: { recordCanvas: false },
+      },
+      disable_session_recording: false,
+      enable_recording_console_log: false,
+      capture_heatmaps: false,
+      capture_dead_clicks: false,
+      capture_exceptions: false,
+      capture_performance: false,
+      disable_surveys: true,
+      disable_conversations: true,
+      disable_product_tours: true,
+      disable_web_experiments: true,
+      opt_in_site_apps: false,
+      advanced_disable_feature_flags: true,
+      advanced_disable_feature_flags_on_first_load: true,
+      save_referrer: false,
+      save_campaign_params: false,
+      prepare_external_dependency_script: expect.any(Function),
       before_send: expect.any(Function),
     });
+  });
+
+  it("lets PostHog load the replay recorder and no other script", async () => {
+    const { initAdminAnalytics } = await load();
+    initAdminAnalytics(PRODUCTION);
+    const prepare = posthog.init.mock.calls[0][1].prepare_external_dependency_script as (script: { src: string }) => unknown;
+    const load_ = (name: string) => prepare({ src: `https://us-assets.i.posthog.com/static/${name}` });
+
+    for (const name of ["lazy-recorder.js?v=1.454.3", "1.454.3/lazy-recorder.js", "1.454.3/posthog-recorder.js", "recorder.js"]) {
+      expect(load_(name), name).not.toBeNull();
+    }
+    for (const name of [
+      "logs.js", "surveys.js", "toolbar.js", "exception-autocapture.js", "web-vitals.js", "dead-clicks-autocapture.js",
+      "conversations.js", "product-tours.js", "lazy-recorder.js/logs.js", "evil-lazy-recorder.js", "logs.js?x=/static/recorder.js",
+    ]) {
+      expect(load_(name), name).toBeNull();
+    }
+  });
+
+  it("before_send removes tokens and drops an event it cannot check", async () => {
+    const analytics = await load();
+    analytics.initAdminAnalytics(PRODUCTION);
+    const beforeSend = posthog.init.mock.calls[0][1].before_send as (event: unknown) => unknown;
+    const token = FAKE_TOKEN;
+
+    expect(beforeSend({ event: "$autocapture", properties: { $referrer: `https://club.example.test/waiver/${token}` } }))
+      .toEqual({ event: "$autocapture", properties: { $referrer: "https://club.example.test/waiver/[token]" } });
+
+    const unreadable = { event: "$autocapture", properties: {} as Record<string, unknown> };
+    Object.defineProperty(unreadable.properties, "$current_url", {
+      enumerable: true,
+      get() { throw new Error("boom"); },
+    });
+    expect(beforeSend(unreadable)).toBeNull();
+  });
+});
+
+describe("before_send: replay input events", () => {
+  async function beforeSend() {
+    const analytics = await load();
+    analytics.initAdminAnalytics(PRODUCTION);
+    return posthog.init.mock.calls[0][1].before_send as (event: unknown) => unknown;
+  }
+  const snapshot = (data: unknown) => ({ event: "$snapshot", properties: { $session_id: "s", $snapshot_data: data } });
+  const recorded = (event: unknown) => (event as { properties: { $snapshot_data: unknown[] } }).properties.$snapshot_data;
+  const input = { type: 3, timestamp: 1, data: { source: 5, id: 7, text: "C:\\fakepath\\kid.jpg", isChecked: true } };
+
+  it("masks the value, keeps the checked state, and leaves the recorder's own event alone", async () => {
+    const event = snapshot([input, { ...input, data: { source: 5, id: 8, text: "", isChecked: false } }]);
+    const before = structuredClone(event);
+
+    expect(recorded((await beforeSend())(event))).toEqual([
+      { type: 3, timestamp: 1, data: { source: 5, id: 7, text: "*", isChecked: true } },
+      { type: 3, timestamp: 1, data: { source: 5, id: 8, text: "", isChecked: false } },
+    ]);
+    expect(event).toEqual(before);
+  });
+
+  it("keeps no field of an input event that it does not know", async () => {
+    const event = snapshot([{ ...input, data: { ...input.data, selectedOptionIds: [3], label: "Sam Example" } }]);
+    expect(recorded((await beforeSend())(event))).toEqual([{ ...input, data: { source: 5, id: 7, text: "*", isChecked: true } }]);
+  });
+
+  it("drops plugin events and event types the recorder does not have", async () => {
+    const meta = { type: 4, timestamp: 1, data: { width: 1, height: 1 } };
+    const event = snapshot([meta, { type: 6, data: { plugin: "rrweb/console@1", payload: "Sam" } }, { type: 99, data: "Sam" }]);
+    expect(recorded((await beforeSend())(event))).toEqual([meta]);
+  });
+
+  it.each([
+    ["the recording is one compressed string", "\u001f\u008bSam"],
+    ["the recording is one event, not a list", input],
+    ["there is no recording", undefined],
+    ["an event is a compressed string", ["\u001f\u008bSam"]],
+    ["a change is a compressed string", [{ type: 3, cv: "2024-10", data: "\u001f\u008bSam" }]],
+    ["a change does not say what it is", [{ type: 3, data: { text: "Sam" } }]],
+    ["an input event is not for one field", [{ type: 3, data: { source: 5, id: "Sam", text: "Sam" } }]],
+    ["events are nested in a batch", [[input]]],
+  ])("sends nothing when %s", async (_label, data) => {
+    expect((await beforeSend())(snapshot(data))).toBeNull();
   });
 });
 
@@ -125,6 +235,57 @@ describe("identifyAdminSession", () => {
     for (const pii of ["owner@example.com", "Pat Owner", "billing@example.com", "555-0100"]) {
       expect(sent).not.toContain(pii);
     }
+  });
+});
+
+describe("session replay on Sign-ups pages", () => {
+  it("blocks the whole section and nothing else", async () => {
+    const { isReplayBlockedPath } = await load();
+    for (const path of ["/admin/signups", "/admin/signups/", "/admin/signups/responses/1", "/admin/signups/waivers"]) {
+      expect(isReplayBlockedPath(path), path).toBe(true);
+    }
+    for (const path of ["/admin", "/admin/homepage", "/admin/signups-help"]) expect(isReplayBlockedPath(path), path).toBe(false);
+  });
+
+  it("starts with recording off when the first page is a Sign-ups page", async () => {
+    browser.location.pathname = "/admin/signups/responses";
+    const { initAdminAnalytics } = await load();
+    initAdminAnalytics(PRODUCTION);
+    expect(posthog.init.mock.calls[0][1].disable_session_recording).toBe(true);
+  });
+
+  it("stops on the way in, starts on the way out, and does neither while moving within one side", async () => {
+    const analytics = await load();
+    analytics.updateSessionReplay("/admin/signups");
+    expect(postHogCalls()).toBe(0);
+    analytics.initAdminAnalytics(PRODUCTION);
+    analytics.updateSessionReplay("/admin/schedule");
+    analytics.updateSessionReplay("/admin/signups");
+    analytics.updateSessionReplay("/admin/signups/waivers");
+    expect(posthog.stopSessionRecording).toHaveBeenCalledTimes(1);
+    expect(posthog.startSessionRecording).not.toHaveBeenCalled();
+    analytics.updateSessionReplay("/admin/homepage");
+    expect(posthog.startSessionRecording).toHaveBeenCalledTimes(1);
+  });
+
+  it("stays off when the admin is reopened on a Sign-ups page", async () => {
+    const analytics = await load();
+    analytics.initAdminAnalytics(PRODUCTION);
+    analytics.pauseAdminAnalytics();
+    browser.location.pathname = "/admin/signups";
+    analytics.initAdminAnalytics(PRODUCTION);
+    expect(posthog.startSessionRecording).not.toHaveBeenCalled();
+    analytics.updateSessionReplay("/admin/homepage");
+    expect(posthog.startSessionRecording).toHaveBeenCalledTimes(1);
+  });
+
+  it("before_send drops a snapshot on a Sign-ups page and still sends other events", async () => {
+    const analytics = await load();
+    analytics.initAdminAnalytics(PRODUCTION);
+    const beforeSend = posthog.init.mock.calls[0][1].before_send as (event: unknown) => unknown;
+    browser.location.pathname = "/admin/signups/responses";
+    expect(beforeSend({ event: "$snapshot", properties: { $snapshot_data: [] } })).toBeNull();
+    expect(beforeSend({ event: "admin_tab_viewed", properties: {} })).not.toBeNull();
   });
 });
 
@@ -164,7 +325,7 @@ describe("leaving the classic admin", () => {
     const analytics = await load();
     analytics.initAdminAnalytics(PRODUCTION);
     const beforeSend = posthog.init.mock.calls[0][1].before_send as (event: unknown) => unknown;
-    const event = { event: "$snapshot" };
+    const event = { event: "$snapshot", properties: { $snapshot_data: [] } };
 
     expect(beforeSend(event)).toBe(event);
     for (const pathname of ["/admin/login", "/admin/login?error=session_expired", "/admin/auth/callback", "/", "/schedule"]) {

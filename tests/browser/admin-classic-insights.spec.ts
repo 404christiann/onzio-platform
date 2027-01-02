@@ -81,7 +81,7 @@ test.beforeAll(async () => {
     [BROKEN.id, ALPHA, BROKEN.name, BROKEN.logo],
   );
   await sql(
-    "insert into onzio.sponsor_daily_rollups (club_id, local_date, sponsor_id, logo_views, logo_viewers, clicks) values ($1, $2::date, $3, 50, 40, 1)",
+    "insert into onzio.sponsor_daily_rollups (club_id, local_date, sponsor_id, logo_views, logo_viewers, clicks, rule_version) values ($1, $2::date, $3, 50, 40, 1, 2)",
     [ALPHA, DAY, BROKEN.id],
   );
   await sql(
@@ -89,7 +89,7 @@ test.beforeAll(async () => {
     [ALPHA, DAY],
   );
   await sql(
-    "insert into onzio.sponsor_daily_rollups (club_id, local_date, sponsor_id, logo_views, logo_viewers, clicks) values ($1, $2::date, $3, 200, 130, 4)",
+    "insert into onzio.sponsor_daily_rollups (club_id, local_date, sponsor_id, logo_views, logo_viewers, clicks, rule_version) values ($1, $2::date, $3, 200, 130, 4, 2)",
     [ALPHA, DAY, SPONSOR.id],
   );
 });

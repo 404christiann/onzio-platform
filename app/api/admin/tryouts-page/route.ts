@@ -9,7 +9,7 @@ import { createClient } from "@/lib/supabase-server";
 import { revalidateClub } from "@/lib/revalidate-club";
 import { resolveMediaReferences } from "@/lib/media-assets";
 import { retirePublishedMedia } from "@/lib/media-processing";
-import { loadLinkedOpenRegistrationForms } from "@/lib/queries";
+import { loadEditorSignupForms } from "@/lib/signups/linked-forms";
 
 export const dynamic = "force-dynamic";
 
@@ -99,22 +99,16 @@ async function handle(request: Request, mutation: boolean) {
           onzio as unknown as Parameters<typeof resolveMediaReferences>[3]);
       } catch { /* A transient URL lookup does not invalidate the saved page. */ }
     }
-    // Use the same public form hydration as the live route. Include all open
-    // club forms so an unsaved change of linked form previews immediately.
+    // Include every form the club can link, so an unsaved change of form
+    // previews immediately.
     try {
-      const { data: openFormIds, error: formsError } = await onzio.from("registration_forms")
-        .select("id").eq("club_id", club.id).eq("status", "open").limit(500);
-      if (formsError) throw new Error(formsError.message);
-      const nativeForms = await loadLinkedOpenRegistrationForms(
-        (openFormIds ?? []).map((form) => ({ registration_form_id: form.id })),
-        club.id, onzio as Parameters<typeof loadLinkedOpenRegistrationForms>[2]);
-      data.registrationForms = Object.fromEntries(nativeForms);
+      data.signupForms = await loadEditorSignupForms(onzio, club.id);
     } catch (error) {
       // Preview enrichment cannot turn a confirmed transaction into a failed
       // Save. Omit the property so the editor retains its loaded form previews.
       // An initial load still fails instead of accepting an incomplete preview.
       if (!committed) throw error;
-      if (process.env.NODE_ENV !== "production") console.error("Tryouts registration preview refresh failed", {
+      if (process.env.NODE_ENV !== "production") console.error("Tryouts form preview refresh failed", {
         clubId: club.id, message: error instanceof Error ? error.message : "Preview unavailable",
       });
     }

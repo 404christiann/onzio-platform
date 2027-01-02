@@ -1,5 +1,5 @@
 import type { DBTryout, DBTryoutsPageContent } from "@/lib/db-types";
-import type { PublicRegistrationForm } from "@/lib/registration-public";
+import type { EditorSignupForms } from "@/lib/signups/linked-form-choices";
 import { buildTryoutMutationPayload, buildTryoutsPageMutationPayload, tryoutToDraft,
   type TryoutDraft, type TryoutsPageDraft } from "@/lib/tryout-admin";
 import type { TryoutsPageSaveRequest } from "@/lib/tryouts-page-editor/contract";
@@ -12,7 +12,7 @@ export type TryoutsSnapshot = {
   revision: string;
   page: Partial<DBTryoutsPageContent>;
   events: DBTryout[];
-  registrationForms?: Record<string, PublicRegistrationForm>;
+  signupForms?: EditorSignupForms;
   operation?: { status: "committed" | "not-committed"; receipt?: TryoutsSnapshot };
 };
 export type TryoutsCommand =

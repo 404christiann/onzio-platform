@@ -88,6 +88,9 @@ shell and an old package cannot replace it. Regenerate from a revision that
 includes the module and accept the new digest. That includes the accepted package
 recorded in [the Academy acceptance](pilot-academy-acceptance.md).
 
+Packages that retain the old registration page and confirmation page (removed with
+the rest of the old registration system in SIGNUPS P10-2) must also be regenerated.
+
 Legacy homepage capabilities are retained as binding metadata. Reconstruction
 refuses a changed capability implementation instead of overwriting current save
 or editor policy. SQL authorization, receipts and content revisions remain current.

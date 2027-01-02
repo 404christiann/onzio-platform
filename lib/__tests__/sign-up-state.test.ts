@@ -8,9 +8,9 @@ import {
   publicTryoutStatus,
   signUpWay,
   tryoutSignUp,
+  type LinkedSignupForm,
 } from "@/lib/sign-up-state";
 import { mapTryout, type HydratedTryout } from "@/lib/queries";
-import type { PublicRegistrationForm } from "@/lib/registration-public";
 
 // ADMIN-RE-12b: the sign-up state follows the sign-up way and the date
 // (decision 0003); the public price comes from the form (decision 0004).
@@ -36,8 +36,8 @@ describe("tryoutSignUp", () => {
 
   it("stays open on its date and closes by itself the day after", () => {
     const withForm = { ...tryout, hasOpenForm: true };
-    expect(tryoutSignUp(withForm, "2026-03-07")).toEqual({ state: "taking", way: "form", closedByDate: false });
-    expect(tryoutSignUp(withForm, "2026-03-08")).toEqual({ state: "closed", way: "form", closedByDate: true });
+    expect(tryoutSignUp(withForm, "2026-03-07")).toEqual({ state: "taking", way: "form", closedByDate: false, full: false });
+    expect(tryoutSignUp(withForm, "2026-03-08")).toEqual({ state: "closed", way: "form", closedByDate: true, full: false });
   });
 
   it("never closes by itself without a date, and stays open once reopened", () => {
@@ -51,7 +51,16 @@ describe("tryoutSignUp", () => {
       state: "closed",
       way: "link",
       closedByDate: false,
+      full: false,
     });
+  });
+
+  it("closes a full form, unless the tryout is already hidden or closed for another reason", () => {
+    const full = { ...tryout, hasOpenForm: true, formFull: true };
+    expect(tryoutSignUp(full, "2026-03-01")).toEqual({ state: "closed", way: "form", closedByDate: false, full: true });
+    expect(tryoutSignUp({ ...full, status: "closed" }, "2026-03-01")).toMatchObject({ state: "closed", full: false });
+    expect(tryoutSignUp(full, "2026-03-08")).toMatchObject({ state: "closed", closedByDate: true, full: false });
+    expect(tryoutSignUp({ ...full, hidden: true }, "2026-03-01")).toMatchObject({ state: "hidden", full: false });
   });
 
   it("puts hidden before every other state", () => {
@@ -65,6 +74,13 @@ describe("programSignUp", () => {
     expect(programSignUp({ status: "active", signUpsClosed: true, ...none, hasOpenForm: true }).state).toBe("closed");
     expect(programSignUp({ status: "active", signUpsClosed: false, ...none, hasOpenForm: true }).state).toBe("taking");
     expect(programSignUp({ status: "active", signUpsClosed: false, ...none }).state).toBe("not-yet");
+  });
+
+  it("closes a full form, unless the program is hidden or its owner closed sign-ups", () => {
+    const full = { status: "active", signUpsClosed: false, ...none, hasOpenForm: true, formFull: true };
+    expect(programSignUp(full)).toEqual({ state: "closed", way: "form", full: true });
+    expect(programSignUp({ ...full, signUpsClosed: true })).toMatchObject({ state: "closed", full: false });
+    expect(programSignUp({ ...full, status: "hidden" })).toMatchObject({ state: "hidden", full: false });
   });
 });
 
@@ -129,18 +145,7 @@ describe("mapTryout (the public card)", () => {
     created_at: "2026-01-01T00:00:00Z",
     updated_at: "2026-01-01T00:00:00Z",
   } satisfies HydratedTryout;
-  const form: PublicRegistrationForm = {
-    slug: "spring",
-    title: "Spring tryouts 2027",
-    description: "",
-    participantMode: "minor_only",
-    waiverText: "I agree.",
-    fields: [],
-    prices: [
-      { id: "a", label: "Player", amountCents: 4000 },
-      { id: "b", label: "Sibling", amountCents: 2500 },
-    ],
-  };
+  const form: LinkedSignupForm = { id: "f", slug: "spring", amountsCents: [4000, 2500], full: false };
 
   it("keeps the link and prints Open while the date has not passed", () => {
     const card = mapTryout(row, "club@example.test", undefined, "2026-03-07");
@@ -154,15 +159,29 @@ describe("mapTryout (the public card)", () => {
     const card = mapTryout({ ...row, registration_form_id: "f" }, "club@example.test", form, "2026-03-08");
     expect(card.status).toBe("closed");
     expect(card.closedByDate).toBe(true);
-    expect(card.nativeRegistration).toBeNull();
+    expect(card.signupForm).toBeNull();
     expect(card.action).toEqual({ kind: "contact", label: "Contact the club", href: "mailto:club@example.test" });
     expect(card.costText).toBe("Contact the club");
   });
 
   it("shows the form's price as the cost while the form takes sign-ups", () => {
     const card = mapTryout({ ...row, registration_form_id: "f" }, "club@example.test", form, "2026-03-01");
-    expect(card.nativeRegistration?.form.slug).toBe("spring");
+    expect(card.signupForm).toEqual({ href: "/signup/spring", label: "Sign up", full: false });
     expect(card.costText).toBe("From $25");
+  });
+
+  it("keeps the price and offers no way in when the form is full", () => {
+    const card = mapTryout({ ...row, registration_form_id: "f" }, "club@example.test", { ...form, full: true }, "2026-03-01");
+    expect(card.signupForm).toMatchObject({ full: true });
+    expect(card.status).toBe("closed");
+    expect(card.closedByDate).toBe(false);
+    expect(card.action?.kind).not.toBe("registration");
+    expect(card.costText).toBe("From $25");
+  });
+
+  it("keeps the typed cost for a form without prices", () => {
+    const card = mapTryout({ ...row, registration_form_id: "f" }, "", { ...form, amountsCents: [] }, "2026-03-01");
+    expect(card.costText).toBe("Contact the club");
   });
 
   it("prints Upcoming, not Open, when there is no way to sign up", () => {
