@@ -97,6 +97,8 @@ export function useAssistantChat({ onWrite }: { onWrite: () => void }) {
     const total_ms = Math.round(performance.now() - began);
     if (!result.ok) {
       const limit = result.code === "ASSISTANT_CLUB_LIMIT" || result.code === "ASSISTANT_TOTAL_LIMIT";
+      // Only Onzio can add credit, so sending it again won't help.
+      const noCredit = result.code === "ASSISTANT_OUT_OF_CREDIT";
       const refused = result.status === 400 || result.status === 404 || result.status === 422 || result.code === "ASSISTANT_OPTION_GONE";
       trackAdminEvent("admin_assistant_message", { outcome: limit ? "limit" : refused ? "refused" : "failed", cards: 0, total_ms });
       // It never leaves the page again, so it can't block the next message.
@@ -104,8 +106,8 @@ export function useAssistantChat({ onWrite }: { onWrite: () => void }) {
         state: "failed",
         problem: {
           text: result.code === "NETWORK_ERROR" ? "I can't reach Onzio. Check your connection, then send it again." : result.message,
-          again: !limit && !refused,
-          builder: limit || result.code === "ASSISTANT_DOWN",
+          again: !limit && !noCredit && !refused,
+          builder: limit || noCredit || result.code === "ASSISTANT_DOWN",
         },
       }));
     }

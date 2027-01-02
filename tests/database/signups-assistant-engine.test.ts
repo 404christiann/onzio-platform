@@ -701,7 +701,7 @@ describe("the chat", () => {
     expect(timeout.result).toMatchObject({ code: "ASSISTANT_DOWN" });
     expect(timeout.calls.map(highest)).toEqual([true]);
     expect(await run(failing(refusedBy(401)))).toMatchObject({ result: { code: "ASSISTANT_DOWN" }, calls: [{ cost: 0 }] });
-    expect(await run(failing(refusedBy(400, "Your credit balance is too low")))).toMatchObject({ result: { code: "ASSISTANT_TOTAL_LIMIT", status: 429 }, calls: [{ cost: 0 }] });
+    expect(await run(failing(refusedBy(400, "Your credit balance is too low")))).toMatchObject({ result: { code: "ASSISTANT_OUT_OF_CREDIT", status: 503 }, calls: [{ cost: 0 }] });
     for (const message of [{ stop_reason: "refusal" }, { stop_reason: "max_tokens" }, { stop_reason: "end_turn", content: [{ type: "text", text: "sure" }] }]) {
       expect(await run(answering(message))).toMatchObject({ result: { ok: true, reply: { kind: "unclear", card: null } }, calls: [{ cost: COST }] });
     }

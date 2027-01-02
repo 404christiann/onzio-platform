@@ -18,8 +18,10 @@ conversation and one box to type or talk in, in the style of the Ask Onzio chat 
 3. **The card is the truth.** The server computes it from the form as it is now. The AI never writes what is on it.
 4. **When more than one reading fits, it asks.** It never picks a likely form or price and hopes.
 5. **It says what it did not do.** A part of a request that it cannot do is named, never dropped quietly.
-6. **Families' data is never sent to the AI.** No sign-ups, answers, signatures or payments are in any request to it.
-7. **What staff type or say is not stored by Onzio,** in the database, logs, analytics or error reports.
+6. **Onzio never adds families' data to what the AI gets.** No sign-ups, answers, signatures or payments are in any
+   request. What staff type does go to it, also when that has a family's name, email or phone number in it.
+7. **Onzio does not store the messages,** in the database, server logs, analytics or error reports. Words that become part of a
+   change are stored with its card, [applied or not](#what-the-outside-companies-see).
 8. **Undo, history and the form builder work without the AI.**
 
 ## From a request to a card
@@ -293,7 +295,8 @@ trust than that. The model name and its settings are fixed in code, and changing
   person's name or a payment handle.
 - **Staff can type names, emails and phone numbers,** and those go to Anthropic with the message. Christian decided this on
   January 2, 2027. Only a card number is refused: it is never needed here. Every staff message that would be sent, not
-  only the newest, is checked for one before anything goes to Anthropic. A refused message leaves the conversation, so it does not
+  only the newest, is checked for one before anything goes to Anthropic, however it is spaced. Lists of
+  years, dates and phone numbers are not taken for one. A refused message leaves the conversation, so it does not
   block the next one.
 - **Talking is different:** the speech service hears everything that is said. The check runs on the words that come
   back, so it protects what goes to Anthropic, not what the speech service heard.
@@ -301,8 +304,12 @@ trust than that. The model name and its settings are fixed in code, and changing
   days](https://privacy.claude.com/en/articles/7996866-how-long-do-you-store-my-organization-s-data), longer if
   flagged for misuse or required by law, and says retained data is [not used for training without express
   permission](https://platform.claude.com/docs/en/manage-claude/api-and-data-retention).
-- **Onzio stores none of the conversation.** It lives in the open page and is gone on reload. The action log keeps the
+- **Onzio does not store the conversation.** It lives in the open page and is gone on reload. The action log keeps the
   change and the card, as today, with `source: "chat"` in place of `"picker"`.
+- **Words that become part of a change are stored.** A new title, question, choice or price name is in the action log from
+  the moment a card that can be applied is shown, also when staff cancel it or never press Apply. Recent changes
+  does not show those cards. The log cannot be edited and has no end date: only deleting the whole club removes it. The club's
+  owners and admins can read it. An applied change also stays in the form's version history, as with any edit, also after Undo.
 - Before the first club gets it, the club is told in writing which companies process what, and that their terms cover
   it.
 
@@ -361,7 +368,8 @@ allowed answer would take about 17.
 
 **No lists, not even as a backup.** The screen says "I can't think right now. You can still change this in the form
 builder", with a link to the forms, and keeps what was typed so it can be sent again. A spent limit says so and when it
-resets. Undo and history stay on the page and work.
+resets. Used-up Anthropic credit says only that the assistant is not available right now, because it comes back when Onzio adds
+more, not on a date. Undo and history stay on the page and work.
 
 - **The form builder is not a stopgap.** It is the main tool for these forms, makes every one of these changes, and does
   not depend on any AI.
@@ -509,7 +517,7 @@ final words.
 - A chat message never writes a form. The only row it adds to the action log is the card's, as a preview does today.
 - Architecture: `lib/assistant/chat/` cannot import the form writes, the log or a database client; only
   `lib/assistant/service.ts` reads the log, as today's boundary test demands. The SDK never reaches the browser.
-- No words from staff in logs, analytics or errors, including when the model call throws.
+- No words from staff in server logs, analytics or errors, including when the model call throws.
 - Browser run: request, question, card, Apply, Undo; six cards in a row, stopping after two; a form changed
   meanwhile; AI down; keyboard and screen reader; 390 and 1440 pixels wide.
 

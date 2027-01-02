@@ -118,6 +118,7 @@ export const SIGNUPS_ERROR_MESSAGES: Readonly<Record<string, string>> = {
   ASSISTANT_OPTION_GONE: "That one is gone now. Say it another way.",
   ASSISTANT_STILL_THINKING: "I'm still working on that one. Give me a moment, then send it again.",
   ASSISTANT_DOWN: "I can't think right now. You can still change this in the form builder.",
+  ASSISTANT_OUT_OF_CREDIT: "The assistant isn't available right now. You can still change this in the form builder.",
   ASSISTANT_CLUB_LIMIT: "Your club has used all of this month's assistant. It starts again on the 1st. You can still change this in the form builder.",
   ASSISTANT_TOTAL_LIMIT: "The assistant has reached its limit for this month. It starts again on the 1st. You can still change this in the form builder.",
   REOPEN_CONFIRMATION_REQUIRED: "Undoing this can let families sign up again, now or later. Confirm to continue.",

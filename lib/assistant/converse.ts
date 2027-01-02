@@ -140,7 +140,7 @@ export async function answerMessage(
   if (!parsed.success) return refuse("INVALID_ASSISTANT_REQUEST", 400);
   const { messageId, said: words, turns } = parsed.data;
   if ("text" in words && words.text.length > MAX_MESSAGE) return refuse("ASSISTANT_MESSAGE_TOO_LONG", 422);
-  const typed = [words, ...turns].flatMap((item) => ("text" in item ? [item.text] : []));
+  const typed = [words, ...turns.filter((item) => item.from === "staff")].flatMap((item) => ("text" in item ? [item.text] : []));
   if (typed.some(hasCardNumber)) return refuse("ASSISTANT_CARD_NUMBER", 422);
   if (JSON.stringify([words, turns]).length > MAX_CONVERSATION) return refuse("ASSISTANT_CONVERSATION_TOO_LONG", 422);
 
@@ -198,7 +198,7 @@ export async function answerMessage(
 
   if (!result.ok && !("usage" in result)) {
     console.error(event("chat_failed", { reason: result.reason, status: result.status }));
-    return result.reason === "out_of_money" ? refuse("ASSISTANT_TOTAL_LIMIT", 429) : refuse("ASSISTANT_DOWN", 503);
+    return result.reason === "out_of_money" ? refuse("ASSISTANT_OUT_OF_CREDIT", 503) : refuse("ASSISTANT_DOWN", 503);
   }
   const outcome: ChatOutcome = result.ok ? translateAnswer(result.answer, result.names, chatClub) : { kind: "unusable", problem: result.reason };
   const extra = { times, half: start.half };

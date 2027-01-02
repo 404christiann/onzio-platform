@@ -17,7 +17,11 @@ type UserClient = Awaited<ReturnType<typeof createClient>>;
 
 export type AssistantActionStatus = "previewed" | "applied" | "undone" | "conflicted";
 
-/** What staff asked for, kept as picks. What they typed is never stored. */
+/**
+ * What staff asked for, kept as picks. The message itself is not stored, but words from it that became part of a change are,
+ * such as a new title, question, choice or price name. They are stored once the card is shown, applied or not, and stay as
+ * long as the club does. Its owners and admins can read them.
+ */
 export type ChatCardRequest = {
   source: "chat";
   asked: StatusChoice | PendingItem[];
