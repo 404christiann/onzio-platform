@@ -425,6 +425,9 @@ words again would not improve it, so each case runs once.
 model. Then each of the three models takes the kept-aside cases once. If none passes and we change the instructions, those
 cases become practice and new ones are written before the next try.
 
+Round 1 did not follow this in two ways, to save money: Opus did not take the kept-aside cases, and Sonnet was tried with
+one thinking setting, not three.
+
 The cases are about 500 messages. Three thinking settings on the practice cases cost about $25 for all three models, and
 the kept-aside cases about $30, so a full round is about $55. The test gets a ceiling of $90, and we stop and ask before
 going over. It runs by hand when the model, the instructions or the answer shape change, and never in the automatic
@@ -432,7 +435,7 @@ checks, which use recorded answers and need no key.
 
 **Round 1 chose Claude Sonnet 5.6 with low thinking:** 98.8% right and no dangerous mistake, after one expected result was
 corrected with Christian's agreement. Haiku had 95.3% and five cases with a dangerous mistake. Opus was left out to save
-money, because it could not win. The details are in [the test's README](../../scripts/assistant-test/README.md).
+money. The details are in [the test's README](../../scripts/assistant-test/README.md).
 
 ### After release
 

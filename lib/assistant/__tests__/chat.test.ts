@@ -4,6 +4,8 @@ import { describe, expect, it, vi } from "vitest";
 import { ANSWER_JSON_SCHEMA, parseChatAnswer, type ChatAction, type ChatAnswer } from "@/lib/assistant/chat/answer-shape";
 import { nameEverything, nextDays, saidDays, type ChatRequest } from "@/lib/assistant/chat/club-data";
 import { askModel, CHAT_MODELS, MAX_ANSWER_TOKENS, modelRequest } from "@/lib/assistant/chat/model";
+import { buildChange } from "@/lib/assistant/form-change";
+import { settingsChangeFor } from "@/lib/assistant/picker";
 import { translateAnswer } from "@/lib/assistant/chat/translate";
 import { caseClub, caseNow } from "@/scripts/assistant-test/case";
 
@@ -68,7 +70,7 @@ describe("what the server works out", () => {
     const add = (label: string, place: string): ChatAction => ({ do: "question_add", label, type: "short_text", choices: [], required: false, who: "all", place });
     expect(picks(academy, add("A", "start"), add("B", "end"), add("C", "f1.q4"))).toMatchObject([{ after: null }, { label: "B" }, { after: key("Position") }]);
     expect(picks(academy, add("B", "end"))).not.toHaveProperty("0.after");
-    expect(picks(academy, { do: "question_move", item: "f1.q5", to: "end" })).toEqual([{ field: "question.move", key: key("School"), after: key("Shirt size") }]);
+    expect(picks(academy, { do: "question_move", item: "f1.q5", to: "end" })).toEqual([{ field: "question.move", key: key("School"), after: key("Shirt size"), last: true }]);
   });
 
   it("whole lists of choices, from one that is added, dropped or renamed", () => {
@@ -116,6 +118,51 @@ describe("no part is lost", () => {
       [{ do: "open" }, { do: "close" }],
     ];
     for (const pair of pairs) expect(run(prices, ["f1", pair])).toMatchObject({ kind: "question", about: "meaning" });
+  });
+
+  it("asks in either order, also when one of the two changes nothing", () => {
+    const pairs: [ChatAction, ChatAction][] = [
+      [{ do: "waiver_add", item: "w1" }, { do: "waiver_remove", item: "w1" }],
+      [{ do: "pay_way_add", item: "m1" }, { do: "pay_way_remove", item: "m1" }],
+    ];
+    for (const [a, b] of pairs) for (const pair of [[a, b], [b, a]]) expect(run(prices, ["f1", pair])).toMatchObject({ kind: "question", about: "meaning" });
+    const spots: ChatAction[] = [{ do: "spots", how: "raise_by", number: 5 }, { do: "spots", how: "set", number: 50 }];
+    const noLimit = { ...academy, forms: academy.forms.map((form) => ({ ...form, draft: { ...form.draft, capacity: null } })) };
+    for (const pair of [spots, spots.toReversed()]) expect(run(noLimit, ["f1", pair])).toMatchObject({ kind: "question", about: "meaning" });
+    expect(run(noLimit, ["f1", [spots[0]]])).toMatchObject({ cards: [], already: [expect.stringMatching(/already no spot limit/)] });
+  });
+
+  it("asks when a whole new list of choices would wipe what came before it", () => {
+    const replace = (...choices: string[]): ChatAction => ({ do: "choices_replace", item: "f1.q4", choices });
+    const add = (to: string): ChatAction => ({ do: "choice_add", item: "f1.q4", to });
+    for (const pair of [[add("Winger"), replace("X", "Y")], [add("Goalkeeper"), replace("X", "Y")], [replace("P", "Q"), replace("X", "Y")]]) {
+      expect(run(academy, ["f1", pair])).toMatchObject({ kind: "question", about: "meaning" });
+    }
+    expect(picks(academy, replace("X", "Y"), replace("X", "Y"), add("Z"))).toMatchObject([{ options: ["X", "Y", "Z"] }]);
+  });
+
+  it("places new and moved questions in the order they were asked for", () => {
+    const add = (label: string, place: string): ChatAction => ({ do: "question_add", label, type: "short_text", choices: [], required: false, who: "all", place });
+    const move = (item: string, to: string): ChatAction => ({ do: "question_move", item, to });
+    const order = (...actions: ChatAction[]) => {
+      const asked = picks(academy, ...actions);
+      if (typeof asked === "string") throw new Error(asked);
+      const form = academy.forms[0];
+      const change = settingsChangeFor({ form, paymentMethods: [], waivers: [], timeZone: academy.timeZone }, asked);
+      const built = buildChange(form, change, { methods: [...academy.paymentMethods], waivers: [...academy.waivers], spotsTaken: 0, timeZone: academy.timeZone }, caseNow({}));
+      if (!built.ok || !("fields" in built.rpcRequest)) throw new Error(JSON.stringify(built));
+      return built.rpcRequest.fields.map((field) => field.label);
+    };
+    expect(order(move("f1.q5", "end"), add("Grade", "f1.q5")).slice(-2)).toEqual(["School", "Grade"]);
+    expect(order(add("Grade", "end"), move("f1.q5", "end")).slice(-2)).toEqual(["Grade", "School"]);
+    expect(order(move("f1.q5", "end"), add("Grade", "end")).slice(-2)).toEqual(["School", "Grade"]);
+    expect(order(add("Grade", "f1.q4"), move("f1.q5", "f1.q4")).slice(3, 6)).toEqual(["Position", "School", "Grade"]);
+  });
+
+  it("closes a form before it archives it, and refuses a form with nothing asked of it", () => {
+    expect(run(prices, ["f1", [{ do: "archive" }, { do: "close" }]])).toMatchObject({ cards: [{ asked: "close" }, { asked: "archive" }] });
+    expect(run(prices, ["f1", []], ["f2", [{ do: "close" }]])).toEqual({ kind: "unusable", problem: "nothing_for_a_form" });
+    expect(run(prices)).toMatchObject({ kind: "cards", cards: [] });
   });
 
   it("names what is already that way, next to a card for the rest", () => {

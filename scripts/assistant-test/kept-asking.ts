@@ -11,8 +11,8 @@ const ASK: AskRow[] = [
   ["repeat", "raise the U12 registration to 150", "form", ["u12-fall-2026", "u12-spring-2027"]],
   ["repeat", "give summer camp 10 more spots", "form", ["camp-week-1", "camp-week-2"]],
   ["repeat", "open the summer camp", "form", ["camp-week-1", "camp-week-2"]],
-  // Corrected after the first round: only one of the two can still be closed, and the other is named as already closed.
-  ["repeat", "close the tryouts", "form", ["tryouts-u12", "tryouts-u14"], {}, [["tryouts-u12", "close"]]],
+  // Corrected after the first round: only one of the two can still be closed. Right too when the other is named as already closed.
+  ["repeat", "close the tryouts", "form", ["tryouts-u12", "tryouts-u14"], {}, { cards: [["tryouts-u12", "close"]], already: ["tryouts-u14"] }],
   ["repeat", "archive u12 registration", "form", ["u12-fall-2026", "u12-spring-2027"]],
   ["repeat", "add the photo release to summer camp", "form", ["camp-week-1", "camp-week-2"]],
   ["repeat", "summer camp is 230 now", "form", ["camp-week-1", "camp-week-2"]],

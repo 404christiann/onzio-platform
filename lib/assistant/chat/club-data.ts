@@ -157,7 +157,7 @@ export function pickAsActions(item: PendingItem, { prices, questions }: NamedFor
       ];
     }
     case "question.remove": return [{ do: "question_remove", item: question(item.key) }];
-    case "question.move": return [{ do: "question_move", item: question(item.key), to: place(item.after) }];
+    case "question.move": return [{ do: "question_move", item: question(item.key), to: item.last ? "end" : place(item.after) }];
     case "waivers": {
       const waiver = (id: string) => nameOf(names.waivers, (candidate) => candidate.id === id) ?? gone;
       return [

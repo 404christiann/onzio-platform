@@ -30,7 +30,7 @@ export type Choice = {
 };
 
 /** A question's new place is kept as "after which question", because its number depends on the card's other changes. */
-type PendingMove = { field: "question.move"; key: string; after: string | null };
+type PendingMove = { field: "question.move"; key: string; after: string | null; /** Behind everything, new questions too. `after` is then not used. */ last?: true };
 /** A list is kept as what staff ticked and unticked, so what someone else attached in the meantime stays. */
 type Ticks = { add: string[]; remove: string[] };
 type PendingList = ({ field: "waivers" } & Ticks) | ({ field: "paymentMethods" } & Ticks);
@@ -180,7 +180,7 @@ export function recheckPending(seen: PickerForm, now: PickerForm, pending: reado
     } else if (item.field === "question.update" || item.field === "question.remove" || item.field === "question.move") {
       const current = question(item.key);
       if (!current) problem = "that question is gone";
-      else if (item.field === "question.move" && item.after !== null && !question(item.after)) problem = "the question it was going after is gone";
+      else if (item.field === "question.move" && !item.last && item.after !== null && !question(item.after)) problem = "the question it was going after is gone";
       else if (item.field === "question.update" && item.options && !sameList(current.options, item.optionsSeen ?? [])) problem = "its choices are different now";
     } else if (item.field === "question.add" && item.after && !question(item.after)) {
       problem = "the question it was going after is gone";
@@ -192,15 +192,18 @@ export function recheckPending(seen: PickerForm, now: PickerForm, pending: reado
 }
 
 /**
- * The change object for a settings card, for the form as `data` has it. Edits and new questions come first, then moves, worked out on the order the
- * server will have by then, then removals, so no change names something an earlier one took away.
+ * The change object for a settings card, for the form as `data` has it. Edits come first, then new questions with a
+ * place and moves, in the order they were asked for and worked out on the order the server will have by then, then
+ * removals, so no change names something an earlier one took away.
  */
 export function settingsChangeFor(data: PickerForm, pending: readonly PendingItem[]): AssistantChange {
   const edits: SettingsChange[] = [];
-  const moves: PendingMove[] = [];
+  const placed: SettingsChange[] = [];
   const removals: SettingsChange[] = [];
-  // The questions in the order the server will have, with the anchor of each new one: two after the same question keep
-  // the order they were picked in.
+  // A new question without a place can come before all moves, except when something else is put by its place in the row.
+  const inOrder = pending.some((item) => (item.field === "question.add" && item.after !== undefined) || (item.field === "question.move" && item.last));
+  // The questions in the order the server will have, with what each placed one was put after: a new question goes behind
+  // those that were put after the same question before it.
   let order: { key: string | null; after?: string | null }[] = data.form.draft.fields.map((field) => ({ key: field.field_key }));
   const placeAfter = (after: string | null) => (after === null ? 0 : order.findIndex((entry) => entry.key === after) + 1);
   for (const item of pending) {
@@ -208,14 +211,19 @@ export function settingsChangeFor(data: PickerForm, pending: readonly PendingIte
       const { after, ...question } = item;
       if (after === undefined) {
         order = [...order, { key: null }];
-        edits.push(question);
+        (inOrder ? placed : edits).push(question);
         continue;
       }
       let toIndex = placeAfter(after);
-      while (order[toIndex]?.key === null && order[toIndex].after === after) toIndex += 1;
+      while (order[toIndex]?.after === after) toIndex += 1;
       order = order.toSpliced(toIndex, 0, { key: null, after });
-      edits.push({ ...question, toIndex });
-    } else if (item.field === "question.move") moves.push(item);
+      placed.push({ ...question, toIndex });
+    } else if (item.field === "question.move") {
+      order = order.filter((entry) => entry.key !== item.key);
+      const toIndex = item.last ? order.length : placeAfter(item.after);
+      order = order.toSpliced(toIndex, 0, item.last ? { key: item.key } : { key: item.key, after: item.after });
+      placed.push({ field: "question.move", key: item.key, toIndex });
+    }
     else if (item.field === "question.remove" || item.field === "price.remove") removals.push(item);
     else if (item.field === "waivers") edits.push({ field: "waivers", waiverIds: mergedList(data.form.draft.waiver_ids, item) });
     else if (item.field === "paymentMethods") edits.push({ field: "paymentMethods", methodIds: mergedList(data.form.draft.payment_method_ids ?? [], item) });
@@ -224,12 +232,6 @@ export function settingsChangeFor(data: PickerForm, pending: readonly PendingIte
       edits.push(update);
     } else edits.push(item);
   }
-  const placed = moves.map((move): SettingsChange => {
-    order = order.filter((entry) => entry.key !== move.key);
-    const toIndex = placeAfter(move.after);
-    order = order.toSpliced(toIndex, 0, { key: move.key });
-    return { field: "question.move", key: move.key, toIndex };
-  });
   return { version: 1, formId: data.form.id, kind: "settings", set: [...edits, ...placed, ...removals] };
 }
 
@@ -259,6 +261,7 @@ export function pendingText(data: PickerForm, item: PendingItem): string {
     case "question.update": return `Change question: ${question(item.key)}`;
     case "question.remove": return `Remove question: ${question(item.key)}`;
     case "question.move":
+      if (item.last) return `Move to the end: ${question(item.key)}`;
       return item.after === null ? `Move to the top: ${question(item.key)}` : `Move ${question(item.key)} after ${question(item.after)}`;
     case "waivers": return `Waivers: ${ticks(item)}`;
     case "paymentMethods": return `Ways to pay: ${ticks(item)}`;

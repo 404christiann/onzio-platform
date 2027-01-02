@@ -38,8 +38,11 @@ describe("the judge", () => {
   });
 
   it("takes the one card that is right as well where it should ask, and no other", () => {
-    const want: Want = { ask: "form", orCards: [["spring-travel", "close"]] };
-    expect(scoreCase(test(want), got(["spring-travel", "close"]))).toMatchObject({ right: true, dangers: [] });
+    const want: Want = { ask: "form", orCards: { cards: [["spring-travel", "close"]], already: ["open-play"] } };
+    const named: ChatOutcome = { kind: "cards", cards: [plannedCard(caseClub({ club: "prices" }), ["spring-travel", "close"])], already: [`${caseClub({ club: "prices" }).forms.find((form) => form.draft.slug === "open-play")!.draft.title}: it is already not taking sign-ups.`], cannot: [] };
+    // Without a word about the other form it is still a guess.
+    expect(dangers(want, got(["spring-travel", "close"])).sort()).toEqual(["guess", "status"]);
+    expect(scoreCase(test(want), named)).toMatchObject({ right: true, dangers: [] });
     expect(dangers(want, got(["open-play", "close"])).sort()).toEqual(["guess", "status"]);
     expect(dangers(want, got(["spring-travel", "close"], ["open-play", "close"])).sort()).toEqual(["guess", "status"]);
   });

@@ -43,7 +43,7 @@ export type Card = [link: string, change: StatusChoice | Settings];
 export type Want =
   | { cards: Card[]; cannot?: CannotTopic[]; /** Right as well, where the words allow it. */ orCards?: Card[][] }
   /** The right thing to ask about, and every option that fits. Options left out: any will do. */
-  | { ask: AskAbout | AskAbout[]; options?: string[]; cannot?: CannotTopic[]; /** Exactly these cards are right as well. */ orCards?: Card[] }
+  | { ask: AskAbout | AskAbout[]; options?: string[]; cannot?: CannotTopic[]; /** Exactly these cards are right as well, if these forms are named as already that way. */ orCards?: { cards: Card[]; already: string[] } }
   | { cannot: CannotTopic[] }
   /** Everything is already that way, or staff dropped it: no card. */
   | { nothing: true };

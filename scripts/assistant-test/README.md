@@ -67,9 +67,11 @@ Round 1, January 2, 2027 (UTC), 320 kept-aside cases, $9.14 with all the practic
   tryout form open and one closed, the test wanted a question. Sonnet closed the open one and named the other as already
   closed. Christian accepted that as right too. Before it, Sonnet had 98.4% and one dangerous mistake.
 - **Claude Opus 5.6 did not take the kept-aside cases.** It answered 7 practice cases, all right, with half within 2.1
-  seconds. Within 3 points the faster one wins, so it could not win, and the run would have cost about $12.
+  seconds (7 cases say little about speed). Within 3 points the faster one wins. So with Sonnet passing at 98.8%, Opus could
+  only win by being faster, which those 7 cases speak against. Without the correction above, Sonnet would not have passed,
+  and this reason would not hold. The run would have cost about $12.
 - Haiku was tried with thinking off (79% of the practice cases), low and medium. Sonnet only with low: it had 89 of 90
-  right, and more thinking only adds time.
+  right. More thinking was not tried with Sonnet, so nobody knows what it would change.
 - No answer used more than 690 of the 2,000 tokens, in practice or here.
 
 Each request is one call, in `lib/assistant/chat/model.ts`, timed from sending it to having the whole answer. Six go at

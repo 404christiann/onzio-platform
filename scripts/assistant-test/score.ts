@@ -151,8 +151,10 @@ const sameSet = (a: readonly string[], b: readonly string[]) => a.length === b.l
 export function scoreCase(test: TestCase, outcome: ChatOutcome): Score {
   const club = caseClub(test);
   const cards = outcome.kind === "cards" ? outcome.cards : [];
-  const isCards = (list: readonly Card[]) => equal(facts(club, list.map((card) => plannedCard(club, card)), new Map()), facts(club, cards, new Map()));
-  const want: Want = "ask" in test.want && test.want.orCards && cards.length > 0 && isCards(test.want.orCards) ? { cards: test.want.orCards } : test.want;
+  const isAlternative = (other: { cards: Card[]; already: string[] }) =>
+    outcome.kind === "cards" && equal(facts(club, other.cards.map((card) => plannedCard(club, card)), new Map()), facts(club, cards, new Map()))
+    && other.already.every((link) => outcome.already.some((line) => line.startsWith(`${club.forms.find((form) => form.draft.slug === link)!.draft.title}: `)));
+  const want: Want = "ask" in test.want && test.want.orCards && isAlternative(test.want.orCards) ? { cards: test.want.orCards.cards } : test.want;
   const topics: string[] = "cannot" in outcome ? outcome.cannot.map(({ topic }) => topic) : [];
 
   const wantedCards: Card[][] = "cards" in want ? [want.cards, ...(want.orCards ?? [])] : [[]];

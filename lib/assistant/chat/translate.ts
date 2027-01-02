@@ -83,6 +83,8 @@ type QuestionParts = {
   required: Once<boolean>;
   who: Once<ParticipantScope>;
   choices: string[] | null;
+  /** Something was asked about the choices, also when it changes nothing. */
+  choicesAsked: boolean;
   move: { after: string | null } | null;
   remove: boolean;
 };
@@ -98,8 +100,9 @@ class FormParts {
   private readonly questions = new Map<string, QuestionParts>();
   private readonly waivers = new Map<string, boolean>();
   private readonly payWays = new Map<string, boolean>();
-  private readonly added: PendingItem[] = [];
-  private readonly moves: PendingItem[] = [];
+  private readonly addedPrices: PendingItem[] = [];
+  /** New questions and moves, in the order they were asked for. */
+  private readonly placed: PendingItem[] = [];
   private readonly statuses: StatusChoice[] = [];
   private order: string[];
   readonly already: string[] = [];
@@ -127,16 +130,18 @@ class FormParts {
     const field = find(this.named.questions, name);
     let parts = this.questions.get(field.field_key);
     if (!parts) {
-      parts = { label: new Once(), required: new Once(), who: new Once(), choices: null, move: null, remove: false };
+      parts = { label: new Once(), required: new Once(), who: new Once(), choices: null, choicesAsked: false, move: null, remove: false };
       this.questions.set(field.field_key, parts);
     }
     return { field, about: `the question "${field.label}"`, parts };
   }
 
   private choices(name: string) {
-    const { field, parts } = this.question(name);
+    const { field, about, parts } = this.question(name);
     if (field.field_type !== "dropdown") throw new Unusable("choices_without_dropdown");
-    return { field, parts, now: parts.choices ?? field.options };
+    const first = !parts.choicesAsked;
+    parts.choicesAsked = true;
+    return { field, about, parts, first, now: parts.choices ?? field.options };
   }
 
   private placeChoice(now: readonly string[], choice: string): number {
@@ -157,8 +162,8 @@ class FormParts {
   private list(ticks: Map<string, boolean>, id: string, on: boolean, about: string, attached: readonly string[]) {
     if ((ticks.get(id) ?? on) !== on) throw contradiction(about);
     if (ticks.has(id)) return;
+    ticks.set(id, on);
     if (attached.includes(id) === on) this.same(`${about} is ${on ? "already on it" : "not on it"}.`);
-    else ticks.set(id, on);
   }
 
   take(action: ChatAction) {
@@ -178,7 +183,8 @@ class FormParts {
         if (action.how === "no_limit") return this.spots.set(null, "the spot limit");
         if (action.number < 1) throw new Unusable("bad_number");
         if (action.how === "set") return this.spots.set(action.number, "the spot limit");
-        if (draft.capacity === null) return this.same("there is no spot limit to change.");
+        // There is no limit to change, so none it stays.
+        if (draft.capacity === null) return this.spots.set(null, "the spot limit");
         return this.spots.set(draft.capacity + (action.how === "raise_by" ? action.number : -action.number), "the spot limit");
       }
       case "first_day":
@@ -188,7 +194,7 @@ class FormParts {
         return action.do === "first_day" ? this.firstDay.set(day, "the first day") : this.lastDay.set(day, "the last day");
       }
       case "price_add":
-        this.added.push({ field: "price.add", label: action.name.trim(), amountCents: cents(action.dollars) });
+        this.addedPrices.push({ field: "price.add", label: action.name.trim(), amountCents: cents(action.dollars) });
         return;
       case "price_amount": {
         const now = find(this.named.prices, action.item).amount_cents;
@@ -210,7 +216,7 @@ class FormParts {
       case "question_add": {
         const type: FieldType = action.type;
         if ((type === "dropdown") !== (action.choices.length > 0)) throw new Unusable("choices_without_dropdown");
-        this.added.push({
+        this.placed.push({
           field: "question.add",
           label: action.label.trim(),
           type,
@@ -252,9 +258,14 @@ class FormParts {
         parts.choices = now.with(this.placeChoice(now, action.choice), action.to.trim());
         return;
       }
-      case "choices_replace":
-        this.choices(action.item).parts.choices = action.choices.map((choice) => choice.trim());
+      case "choices_replace": {
+        const { about, parts, first, now } = this.choices(action.item);
+        const next = action.choices.map((choice) => choice.trim());
+        // A whole new list would wipe what was asked for before it.
+        if (!first && !sameList(next, now)) throw contradiction(about);
+        parts.choices = next;
         return;
+      }
       case "question_move": {
         const { field, about, parts } = this.question(action.item);
         const key = field.field_key;
@@ -264,9 +275,10 @@ class FormParts {
         parts.move = { after };
         const rest = this.order.filter((other) => other !== key);
         const next = rest.toSpliced(after === null ? 0 : rest.indexOf(after) + 1, 0, key);
-        if (sameList(next, this.order)) return this.same(`"${field.label}" is already there.`);
+        // A new question may stand in between by now, and then it is not there already.
+        if (sameList(next, this.order) && !this.placed.some((item) => item.field === "question.add")) return this.same(`"${field.label}" is already there.`);
         this.order = next;
-        this.moves.push({ field: "question.move", key, after });
+        this.placed.push({ field: "question.move", key, after, ...(action.to === "end" ? { last: true as const } : {}) });
         return;
       }
       case "question_remove":
@@ -306,9 +318,13 @@ class FormParts {
       if (lastDay.value === day(closesAt, "close") && (lastDay.value !== null || closesAt === null)) this.same(`the last day is ${say(lastDay.value)}.`);
       else picks.push({ field: "closeDate", value: lastDay.value });
     }
-    const ticks = (all: Map<string, boolean>, on: boolean) => [...all].filter(([, value]) => value === on).map(([id]) => id);
-    if (this.waivers.size > 0) picks.push({ field: "waivers", add: ticks(this.waivers, true), remove: ticks(this.waivers, false) });
-    if (this.payWays.size > 0) picks.push({ field: "paymentMethods", add: ticks(this.payWays, true), remove: ticks(this.payWays, false) });
+    const list = (field: "waivers" | "paymentMethods", all: Map<string, boolean>, attached: readonly string[]) => {
+      const changed = (on: boolean) => [...all].filter(([id, value]) => value === on && attached.includes(id) !== on).map(([id]) => id);
+      const [add, remove] = [changed(true), changed(false)];
+      if (add.length > 0 || remove.length > 0) picks.push({ field, add, remove });
+    };
+    list("waivers", this.waivers, draft.waiver_ids);
+    list("paymentMethods", this.payWays, draft.payment_method_ids ?? []);
     return picks;
   }
 
@@ -341,9 +357,9 @@ class FormParts {
     for (const field of this.named.questions.values()) {
       const parts = this.questions.get(field.field_key);
       if (!parts) continue;
-      const { label, required, who, choices, move, remove } = parts;
+      const { label, required, who, choices, choicesAsked, move, remove } = parts;
       if (remove) {
-        if (label.value !== undefined || required.value !== undefined || who.value !== undefined || choices || move) {
+        if (label.value !== undefined || required.value !== undefined || who.value !== undefined || choicesAsked || move) {
           throw contradiction(`the question "${field.label}"`);
         }
         picks.push({ field: "question.remove", key: field.field_key });
@@ -367,7 +383,7 @@ class FormParts {
 
   /** Settings come first, so that a form opens the way staff want it. */
   cards(data: PickerForm): PlannedCard[] {
-    const picks = [...this.singlePicks(), ...this.pricePicks(), ...this.questionPicks(), ...this.added, ...this.moves];
+    const picks = [...this.singlePicks(), ...this.pricePicks(), ...this.questionPicks(), ...this.addedPrices, ...this.placed];
     if (picks.length > MAX_PENDING) throw new Unusable("too_many_changes");
     // The same reading as the preview's: a value no form can have is found here.
     if (picks.length > 0 && !parseAssistantChange(settingsChangeFor(data, picks))) throw new Unusable("bad_value");
@@ -378,13 +394,16 @@ class FormParts {
       else return true;
       return false;
     });
-    return [...(picks.length > 0 ? [picks] : []), ...statuses].map((asked) => ({ formId: this.form.id, asked }));
+    // An archived form can't be closed any more.
+    const inTurn = [...statuses.filter((status) => status !== "archive"), ...statuses.filter((status) => status === "archive")];
+    return [...(picks.length > 0 ? [picks] : []), ...inTurn].map((asked) => ({ formId: this.form.id, asked }));
   }
 }
 
 function planCards(answer: Extract<ChatAnswer["answer"], { kind: "changes" }>, names: Names, club: ChatClub) {
   const forms = new Map<string, FormParts>();
   for (const { form, actions } of answer.forms) {
+    if (actions.length === 0) throw new Unusable("nothing_for_a_form");
     const parts = forms.get(form) ?? new FormParts(find(names.forms, form), names, club.timeZone);
     forms.set(form, parts);
     for (const action of actions) parts.take(action);
