@@ -17,6 +17,14 @@ export const CHAT_MODELS = {
 export type Thinking = "off" | "low" | "medium" | "high";
 export type ChatModelConfig = { model: (typeof CHAT_MODELS)[keyof typeof CHAT_MODELS]; thinking: Thinking };
 
+/** What the test chose (scripts/assistant-test/README.md). Its scores hold for this model at this setting only. */
+export const CHAT_CONFIG: ChatModelConfig = { model: CHAT_MODELS.sonnet, thinking: "low" };
+/**
+ * For a connection that hangs, not for a slow answer. The slowest of 320 answers took 2.6 seconds, and the longest one
+ * allowed would take about 17.
+ */
+export const CUT_OFF_MS = 20_000;
+
 /** The longest answer, thinking included: what stops a runaway answer from costing more. */
 export const MAX_ANSWER_TOKENS = 2_000;
 

@@ -1,7 +1,7 @@
 # Onzio assistant chat (Plan 3)
 
 Status: approved January 2, 2027 (UTC). Written against `main` at `7d84dd6d` (#315). Nothing in this document is built, except
-where it says "today". It adds to [onzio-assistant.md](onzio-assistant.md), whose rules all still hold.
+package C1, the understanding and its test, and where it says "today". It adds to [onzio-assistant.md](onzio-assistant.md), whose rules all still hold.
 
 ## What it is
 
@@ -232,6 +232,9 @@ settings tested there.
 - Anthropic may have to compile the answer shape again now and then. That is part of the measured time.
 - The mascot reacts at once. That is good manners, and does not count towards the target.
 
+**C1 measured the model part of 320 cases:** Claude Sonnet 5.6 with low thinking has half within 1.10 seconds and 95% within
+1.80, without caching. That is inside the target. The other rows of the table are for C2.
+
 **How we measure it:**
 
 - **C1** times the model part of every test case, with the tokens it wrote, for each model.
@@ -251,13 +254,13 @@ Claude, through Anthropic's own API and SDK, called from our server only. Prices
 
 | Model | In | Out | One request | Club with 30 a month | 100 a month | 300 a month |
 | --- | --- | --- | --- | --- | --- | --- |
-| Claude Haiku 5.5 | $0.10 | $0.50 | $0.001 | $0.04 | $0.13 | $0.38 |
-| Claude Sonnet 5.6 | $2 | $10 | $0.025 | $0.75 | $2.50 | $7.50 |
-| Claude Opus 5.6 | $4 | $20 | $0.050 | $1.50 | $5.00 | $15.00 |
+| Claude Haiku 5.5 | $0.10 | $0.50 | $0.001 | $0.03 | $0.10 | $0.30 |
+| **Claude Sonnet 5.6, chosen** | $2 | $10 | $0.019 | $0.58 | $1.93 | $5.79 |
+| Claude Opus 5.6 | $4 | $20 | $0.036 | $1.07 | $3.57 | $10.71 |
 
-These are estimates, not measurements. One request is taken as one model call of 10,000 tokens in and 500 out, thinking
-included, with no caching discount. That is high on purpose: the speed target allows far fewer out. A club with 40 forms would send about twice as much. Voice adds about $0.15 to $0.43
-per 100 requests of 15 seconds. Package C1 replaces this table with measured numbers.
+Measured by C1: Haiku and Sonnet over the 320 kept-aside cases, Opus over 7 practice cases only. One request is one model
+call of about 9,000 tokens in and 100 out, thinking included, with no caching discount. The average is over made-up clubs
+from one form to 40 forms. Voice adds about $0.15 to $0.43 per 100 requests of 15 seconds.
 
 **We use the model that understands best, not the cheapest that passes.** All three take the
 [test](#how-we-know-it-understands-people). Among those that pass, the one with the most right answers wins. If two are
@@ -328,7 +331,7 @@ that reason is listed [below](#limits-and-workarounds-checked).
 | --- | --- | --- |
 | All clubs together | $50 a month | Money: a bug or a stolen login could run up a bill |
 | One club | $10 a month | Money: one club cannot use up the others' share |
-| Longest answer, thinking included | 2,000 tokens | Money: stops a runaway answer. C1 checks that no right answer comes near it |
+| Longest answer, thinking included | 2,000 tokens | Money: stops a runaway answer. The longest in C1's test was 690 |
 | Message length | 2,000 characters | Privacy: stops a pasted list of families. A minute of talking is about 1,000 |
 | Everything still being discussed | 20,000 characters | Money: stops a script from growing one conversation forever. Staff are told to start again. Forms do not count |
 | Microphone | 60 seconds, then it stops and keeps the words | Privacy: a forgotten microphone should not keep listening |
@@ -337,7 +340,7 @@ that reason is listed [below](#limits-and-workarounds-checked).
   the longest answer, for each try. It is corrected to the known cost afterwards; a call with no answer keeps its highest
   cost. If the server stops in between, the higher number stays. Two messages at once cannot both slip under a limit.
 - **Normal use should never reach a limit.** At half of either one, an event is recorded that we can set an alert on, so we
-  can raise it or find the cause before staff are stopped. At the Sonnet estimate, $10 is about 400 requests for one club.
+  can raise it or find the cause before staff are stopped. At what Sonnet costs, $10 is about 500 requests for one club.
 - Months run on UTC, as Anthropic's do.
 - If the counter cannot be read, the model is not called.
 - The Anthropic account gets its own workspace with a [monthly spend
@@ -354,7 +357,8 @@ that reason is listed [below](#limits-and-workarounds-checked).
 Down means an error, a refusal, a spent limit, no key set, or no answer before a cut-off. The cut-off is there because a
 broken connection can hang forever, not to hide slow answers. C1 sets it from what it measures: above the slowest right
 answer, and above the time the longest allowed answer takes. If Anthropic turns a request away at once because it is
-busy, the server sends it once more.
+busy, the server sends it once more. C1 set it to 20 seconds: the slowest of 320 answers took 2.6, and the longest
+allowed answer would take about 17.
 
 **No lists, not even as a backup.** The screen says "I can't think right now. You can still change this in the form
 builder", with a link to the forms, and keeps what was typed so it can be sent again. A spent limit says so and when it
@@ -425,6 +429,10 @@ The cases are about 500 messages. Three thinking settings on the practice cases 
 the kept-aside cases about $30, so a full round is about $55. The test gets a ceiling of $90, and we stop and ask before
 going over. It runs by hand when the model, the instructions or the answer shape change, and never in the automatic
 checks, which use recorded answers and need no key.
+
+**Round 1 chose Claude Sonnet 5.6 with low thinking:** 98.8% right and no dangerous mistake, after one expected result was
+corrected with Christian's agreement. Haiku had 95.3% and five cases with a dangerous mistake. Opus was left out to save
+money, because it could not win. The details are in [the test's README](../../scripts/assistant-test/README.md).
 
 ### After release
 

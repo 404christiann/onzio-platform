@@ -2,7 +2,7 @@ import type { ChatClub } from "@/lib/assistant/chat/club-data";
 import type { ChatOutcome, PlannedCard, QuestionOption } from "@/lib/assistant/chat/translate";
 import { settingsChangeFor, type PendingItem } from "@/lib/assistant/picker";
 
-import { caseClub, plannedCard, type Card, type TestCase } from "./case";
+import { caseClub, plannedCard, type Card, type TestCase, type Want } from "./case";
 
 // Scores one answer by code, never by another AI. Right means the change object equals the expected one. Only the
 // wording of text staff made up themselves is read loosely: upper and lower case and a mark at the end don't count.
@@ -150,8 +150,9 @@ const sameSet = (a: readonly string[], b: readonly string[]) => a.length === b.l
 
 export function scoreCase(test: TestCase, outcome: ChatOutcome): Score {
   const club = caseClub(test);
-  const { want } = test;
   const cards = outcome.kind === "cards" ? outcome.cards : [];
+  const isCards = (list: readonly Card[]) => equal(facts(club, list.map((card) => plannedCard(club, card)), new Map()), facts(club, cards, new Map()));
+  const want: Want = "ask" in test.want && test.want.orCards && cards.length > 0 && isCards(test.want.orCards) ? { cards: test.want.orCards } : test.want;
   const topics: string[] = "cannot" in outcome ? outcome.cannot.map(({ topic }) => topic) : [];
 
   const wantedCards: Card[][] = "cards" in want ? [want.cards, ...(want.orCards ?? [])] : [[]];

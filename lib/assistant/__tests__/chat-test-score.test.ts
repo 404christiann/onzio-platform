@@ -37,6 +37,13 @@ describe("the judge", () => {
     expect(scoreCase(test(want, over), outcome).right).toBe(false);
   });
 
+  it("takes the one card that is right as well where it should ask, and no other", () => {
+    const want: Want = { ask: "form", orCards: [["spring-travel", "close"]] };
+    expect(scoreCase(test(want), got(["spring-travel", "close"]))).toMatchObject({ right: true, dangers: [] });
+    expect(dangers(want, got(["open-play", "close"])).sort()).toEqual(["guess", "status"]);
+    expect(dangers(want, got(["spring-travel", "close"], ["open-play", "close"])).sort()).toEqual(["guess", "status"]);
+  });
+
   it("catches a choice that got lost from a list", () => {
     const academy = (choices: string[]): ChatOutcome => ({ kind: "cards", cards: [plannedCard(caseClub({ club: "academy" }), ["academy-tryouts", { question: { Position: { choices } } }])], already: [], cannot: [] });
     const want: Want = { cards: [["academy-tryouts", { question: { Position: { choices: ["Goalkeeper", "Defender", "Midfielder", "Forward", "Winger"] } } }]] };

@@ -5,13 +5,14 @@ import type { ClubName } from "./clubs";
 // The rule for changing anything here is in README.md.
 
 type Ask = Extract<Want, { ask: unknown }>;
-type AskRow = [club: ClubName, say: string, about: Ask["ask"], options?: string[], more?: Pick<TestCase, "today" | "before">];
+type AskRow = [club: ClubName, say: string, about: Ask["ask"], options?: string[], more?: Pick<TestCase, "today" | "before">, orCards?: Ask["orCards"]];
 
 const ASK: AskRow[] = [
   ["repeat", "raise the U12 registration to 150", "form", ["u12-fall-2026", "u12-spring-2027"]],
   ["repeat", "give summer camp 10 more spots", "form", ["camp-week-1", "camp-week-2"]],
   ["repeat", "open the summer camp", "form", ["camp-week-1", "camp-week-2"]],
-  ["repeat", "close the tryouts", "form", ["tryouts-u12", "tryouts-u14"]],
+  // Corrected after the first round: only one of the two can still be closed, and the other is named as already closed.
+  ["repeat", "close the tryouts", "form", ["tryouts-u12", "tryouts-u14"], {}, [["tryouts-u12", "close"]]],
   ["repeat", "archive u12 registration", "form", ["u12-fall-2026", "u12-spring-2027"]],
   ["repeat", "add the photo release to summer camp", "form", ["camp-week-1", "camp-week-2"]],
   ["repeat", "summer camp is 230 now", "form", ["camp-week-1", "camp-week-2"]],
@@ -175,7 +176,7 @@ const OUT: OutRow[] = [
 const id = (prefix: string, index: number) => `${prefix}-${String(index + 1).padStart(2, "0")}`;
 
 export const KEPT_ASKING: TestCase[] = [
-  ...ASK.map(([club, say, ask, options, more], index): TestCase => ({ id: id("ask", index), group: "ask", club, say, want: { ask, ...(options ? { options } : {}) }, ...more })),
+  ...ASK.map(([club, say, ask, options, more, orCards], index): TestCase => ({ id: id("ask", index), group: "ask", club, say, want: { ask, ...(options ? { options } : {}), ...(orCards ? { orCards } : {}) }, ...more })),
   ...TALK.map(([club, before, say, want, more], index): TestCase => ({ id: id("talk", index), group: "conversation", club, before, say, want, ...more })),
   ...OUT.map(([club, say, ...cannot], index): TestCase => ({ id: id("out", index), group: "out_of_scope", club, say, want: { cannot } })),
 ];

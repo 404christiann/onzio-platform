@@ -54,5 +54,23 @@ The test stops before a call that could bring all runs together over **$90**. Th
 Upper and lower case and a mark at the end don't count in a new title, name, question or choice. Everything else has to
 be exact.
 
+## What came out
+
+Round 1, January 2, 2027 (UTC), 320 kept-aside cases, $9.14 with all the practice before it:
+
+| | Right | Needless question | Dangerous mistakes | Half / 95% within | One request |
+| --- | --- | --- | --- | --- | --- |
+| **Claude Sonnet 5.6, low** | 98.8% | 0.4% | 0 | 1.10 s / 1.80 s | $0.019 |
+| Claude Haiku 5.5, low | 95.3% | 0.8% | 5 cases | 0.75 s / 1.96 s | $0.001 |
+
+- **One expected result was corrected after the run,** and Sonnet passes because of it. For "close the tryouts", with one
+  tryout form open and one closed, the test wanted a question. Sonnet closed the open one and named the other as already
+  closed. Christian accepted that as right too. Before it, Sonnet had 98.4% and one dangerous mistake.
+- **Claude Opus 5.6 did not take the kept-aside cases.** It answered 7 practice cases, all right, with half within 2.1
+  seconds. Within 3 points the faster one wins, so it could not win, and the run would have cost about $12.
+- Haiku was tried with thinking off (79% of the practice cases), low and medium. Sonnet only with low: it had 89 of 90
+  right, and more thinking only adds time.
+- No answer used more than 690 of the 2,000 tokens, in practice or here.
+
 Each request is one call, in `lib/assistant/chat/model.ts`, timed from sending it to having the whole answer. Six go at
 the same time. If Anthropic is busy, the script waits and asks again, and only the call that got an answer is timed.
